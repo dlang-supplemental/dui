@@ -1,0 +1,780 @@
+/// Desktop & solid-ui-inspired component library built on `dew` + `dui.theme`.
+module dui.components;
+
+import dew;
+import dui.state;
+import dui.theme;
+import dui.theme_paint;
+import dui.editor;
+
+private ClickHandler makeSelectHandler(State!size_t* statePtr, size_t idx) @trusted
+{
+    return () @trusted { *statePtr = idx; };
+}
+
+private ClickHandler makeComboSelectHandler(State!size_t* statePtr, State!bool* openPtr, size_t idx) @trusted
+{
+    return () @trusted {
+        *statePtr = idx;
+        *openPtr = false;
+    };
+}
+
+private ClickHandler makeAccordionToggleHandler(State!size_t* statePtr, size_t idx) @trusted
+{
+    return () @trusted {
+        *statePtr = ((*statePtr).value == idx) ? size_t.max : idx;
+    };
+}
+
+private ClickHandler makeBreadcrumbHandler(void delegate(size_t) @safe cb, size_t idx) @safe
+{
+    return () @safe {
+        if (cb !is null)
+            cb(idx);
+    };
+}
+
+private ClickHandler makeMenuItemHandler(State!bool* openPtr, ClickHandler cb) @trusted
+{
+    return () @trusted {
+        *openPtr = false;
+        if (cb !is null)
+            cb();
+    };
+}
+
+// ---------------------------------------------------------------------------
+// Typography & Buttons
+// ---------------------------------------------------------------------------
+
+/// Styled text label using `LabelStyle` tokens.
+Widget Label(const(char)[] text, LabelStyle style = LabelStyle.body) @safe
+{
+    float size = 13;
+    bool isBold = false;
+    final switch (style)
+    {
+    case LabelStyle.largeTitle:
+        size = 24;
+        isBold = true;
+        break;
+    case LabelStyle.title1:
+        size = 20;
+        isBold = true;
+        break;
+    case LabelStyle.title2:
+        size = 16;
+        isBold = true;
+        break;
+    case LabelStyle.title3:
+        size = 14;
+        isBold = true;
+        break;
+    case LabelStyle.headline:
+        size = 13;
+        isBold = true;
+        break;
+    case LabelStyle.body:
+        size = 13;
+        break;
+    case LabelStyle.secondary:
+        size = 12;
+        break;
+    case LabelStyle.tertiary:
+        size = 11;
+        break;
+    case LabelStyle.caption:
+        size = 10;
+        break;
+    }
+    return hintLabel(Text(text).fontSize(size).bold(isBold), style);
+}
+
+/// Button with explicit `ButtonVariant` (`accent`, `secondary`, `destructive`, `plain`, `bordered`, `segmented`).
+Widget StyledButton(const(char)[] label, ButtonVariant variant = ButtonVariant.accent,
+    ClickHandler onClick = null, bool disabled = false, bool selected = false) @safe
+{
+    auto w = Button(label)
+        .fontSize(13)
+        .padding(6)
+        .height(28)
+        .focusable(!disabled)
+        .touchFriendly(!disabled);
+    if (!disabled && onClick !is null)
+        w = w.onClick(onClick);
+    return hintButton(w, variant, disabled, selected);
+}
+
+/// Compact square icon/glyph button (toolbar, close, overflow actions).
+Widget IconButton(const(char)[] glyph, ClickHandler onClick = null,
+    ButtonVariant variant = ButtonVariant.plain, bool disabled = false) @safe
+{
+    return StyledButton(glyph, variant, onClick, disabled)
+        .width(28)
+        .height(28)
+        .padding(4);
+}
+
+// ---------------------------------------------------------------------------
+// Layout & Shell Chrome
+// ---------------------------------------------------------------------------
+
+/// Horizontal or vertical 1px divider line.
+Widget Separator(bool vertical = false) @safe
+{
+    auto w = vertical
+        ? Container().width(1).height(Length.percent(100))
+        : Container().width(Length.percent(100)).height(1);
+    return hintSurface(w, SurfaceRole.divider);
+}
+
+/// Elevated card surface with crisp border and padding.
+Widget Card(Widget[] kids...) @safe
+{
+    return hintSurface(
+        VStack(kids).spacing(8).padding(12).width(Length.percent(100)).alignItems(AlignItems.Stretch),
+        SurfaceRole.card, true);
+}
+
+/// Standard card title + optional muted subtitle header.
+Widget CardHeader(const(char)[] title, const(char)[] subtitle = null) @safe
+{
+    if (subtitle.length)
+        return VStack(
+            Label(title, LabelStyle.title3),
+            Label(subtitle, LabelStyle.secondary)
+        ).spacing(2).alignItems(AlignItems.Stretch);
+    return Label(title, LabelStyle.title3);
+}
+
+/// Top desktop toolbar strip (`HorizontalLayout` + spacer + actions).
+Widget Toolbar(Widget[] kids...) @safe
+{
+    return hintSurface(
+        HStack(kids)
+            .spacing(8)
+            .padding(6)
+            .width(Length.percent(100))
+            .height(40)
+            .alignItems(AlignItems.Center),
+        SurfaceRole.toolbar, true);
+}
+
+/// Qt-style bottom status bar.
+Widget StatusBar(Widget left, Widget right) @safe
+{
+    return hintSurface(
+        HStack(left, Spacer(), right)
+            .spacing(8)
+            .padding(6)
+            .width(Length.percent(100))
+            .height(26)
+            .alignItems(AlignItems.Center),
+        SurfaceRole.toolbar, true);
+}
+
+/// Navigation sidebar with stacked selectable items (defaults to 200px width).
+Widget Sidebar(const(char)[][] items, ref State!size_t activeIndex, float sidebarWidth = 200) @trusted
+{
+    Widget[] rows;
+    rows.reserve(items.length);
+    auto ptr = &activeIndex;
+    foreach (idx, item; items)
+    {
+        const isSelected = activeIndex.value == idx;
+        rows ~= StyledButton(item, ButtonVariant.plain, makeSelectHandler(ptr, idx), false, isSelected)
+            .width(Length.percent(100));
+    }
+    return hintSurface(
+        VStack(rows)
+            .spacing(4)
+            .padding(8)
+            .width(sidebarWidth)
+            .height(Length.percent(100))
+            .alignItems(AlignItems.Stretch),
+        SurfaceRole.sidebar, true);
+}
+
+/// Two-pane horizontal split view with a 1px divider.
+Widget SplitView(Widget left, Widget right) @safe
+{
+    return HStack(
+        left,
+        Separator(true),
+        Container(right).flexGrow(1).height(Length.percent(100))
+    ).width(Length.percent(100)).flexGrow(1).alignItems(AlignItems.Stretch);
+}
+
+/// Stacked page switcher (replaces `dlangui` `FrameLayout`); renders only `pages[activeIndex]`.
+Widget PageStack(size_t activeIndex, Widget[] pages...) @safe
+{
+    if (!pages.length)
+        return Container().flexGrow(1);
+    const clamped = activeIndex < pages.length ? activeIndex : 0;
+    return Container(pages[clamped])
+        .width(Length.percent(100))
+        .flexGrow(1);
+}
+
+/// Themed scroll panel bound to `State!float scrollY`.
+Widget ScrollPanel(ref State!float scrollY, float viewportHeight, Widget[] kids...) @safe
+{
+    auto sv = ScrollView(kids)
+        .width(Length.percent(100))
+        .height(viewportHeight)
+        .scrollOffset(0, scrollY.value)
+        .spacing(6)
+        .padding(8)
+        .alignItems(AlignItems.Stretch);
+    return hintSurface(sv, SurfaceRole.none);
+}
+
+// ---------------------------------------------------------------------------
+// Selection & Navigation (Tabs, List, Table, Segmented, Breadcrumb)
+// ---------------------------------------------------------------------------
+
+/// Horizontal tab strip bound to `State!size_t activeTab`.
+Widget TabBar(const(char)[][] tabs, ref State!size_t activeTab) @trusted
+{
+    Widget[] buttons;
+    buttons.reserve(tabs.length);
+    auto ptr = &activeTab;
+    foreach (idx, label; tabs)
+    {
+        const active = activeTab.value == idx;
+        buttons ~= StyledButton(label, ButtonVariant.segmented, makeSelectHandler(ptr, idx), false, active);
+    }
+    return hintSurface(
+        HStack(buttons).spacing(4).padding(4).alignItems(AlignItems.Center),
+        SurfaceRole.muted, true);
+}
+
+/// Tab bar + active tab content panel (replaces `TabWidget`).
+Widget TabView(const(char)[][] tabs, ref State!size_t activeTab, Widget[] panels...) @safe
+{
+    return VStack(
+        TabBar(tabs, activeTab),
+        PageStack(activeTab.value, panels)
+    ).spacing(8).width(Length.percent(100)).alignItems(AlignItems.Stretch);
+}
+
+/// Selectable vertical list of items (replaces `ListWidget`).
+Widget ListView(const(char)[][] items, ref State!size_t selectedIndex, float rowHeight = 28) @trusted
+{
+    Widget[] rows;
+    rows.reserve(items.length);
+    auto ptr = &selectedIndex;
+    foreach (idx, item; items)
+    {
+        const selected = selectedIndex.value == idx;
+        auto btn = StyledButton(item, ButtonVariant.plain, makeSelectHandler(ptr, idx), false, selected)
+            .width(Length.percent(100))
+            .height(rowHeight);
+        rows ~= btn;
+    }
+    return hintSurface(
+        VStack(rows).spacing(2).padding(4).width(Length.percent(100)).alignItems(AlignItems.Stretch),
+        SurfaceRole.card, true);
+}
+
+/// Qt/shadcn-style data table with column headers and selectable rows.
+Widget DataTable(const(char)[][] columns, const(char)[][][] rows, ref State!size_t selectedRow) @trusted
+{
+    Widget[] tableRows;
+    tableRows.reserve(rows.length + 2);
+    auto ptr = &selectedRow;
+
+    Widget[] headerCells;
+    headerCells.reserve(columns.length);
+    foreach (col; columns)
+        headerCells ~= Label(col, LabelStyle.headline).flexGrow(1);
+    tableRows ~= hintSurface(
+        HStack(headerCells).spacing(8).padding(6).width(Length.percent(100)).height(28).alignItems(AlignItems.Center),
+        SurfaceRole.muted);
+    tableRows ~= Separator(false);
+
+    foreach (rIdx, row; rows)
+    {
+        const selected = selectedRow.value == rIdx;
+        Widget[] cells;
+        cells.reserve(row.length);
+        foreach (cell; row)
+            cells ~= Label(cell, LabelStyle.body).flexGrow(1);
+        auto rowBox = HStack(cells)
+            .spacing(8)
+            .padding(6)
+            .width(Length.percent(100))
+            .height(28)
+            .alignItems(AlignItems.Center)
+            .onClick(makeSelectHandler(ptr, rIdx));
+        tableRows ~= hintSurface(rowBox, selected ? SurfaceRole.listRowSelected : SurfaceRole.listRow);
+    }
+
+    return hintSurface(
+        VStack(tableRows).spacing(2).padding(4).width(Length.percent(100)).alignItems(AlignItems.Stretch),
+        SurfaceRole.card, true);
+}
+
+/// Horizontal segmented control bound to `State!size_t`.
+Widget SegmentedControl(const(char)[][] options, ref State!size_t selectedIndex) @safe
+{
+    return TabBar(options, selectedIndex);
+}
+
+/// Clickable breadcrumb trail (`Home / Section / Page`).
+Widget Breadcrumb(const(char)[][] crumbs, void delegate(size_t) @safe onSelect = null) @safe
+{
+    Widget[] items;
+    foreach (idx, crumb; crumbs)
+    {
+        if (idx > 0)
+            items ~= Label("/", LabelStyle.tertiary);
+        if (idx + 1 == crumbs.length)
+            items ~= Label(crumb, LabelStyle.headline);
+        else
+            items ~= StyledButton(crumb, ButtonVariant.plain, makeBreadcrumbHandler(onSelect, idx))
+                .height(24).padding(2);
+    }
+    return HStack(items).spacing(4).alignItems(AlignItems.Center);
+}
+
+// ---------------------------------------------------------------------------
+// Forms & Inputs (RadioGroup, Switch, ComboBox/Select, Slider, TextArea)
+// ---------------------------------------------------------------------------
+
+/// Exclusive radio button group (replaces `RadioButton`).
+Widget RadioGroup(const(char)[][] options, ref State!size_t selectedIndex) @trusted
+{
+    Widget[] rows;
+    rows.reserve(options.length);
+    auto ptr = &selectedIndex;
+    foreach (idx, opt; options)
+    {
+        const selected = selectedIndex.value == idx;
+        auto prefix = selected ? "(o) " : "( ) ";
+        rows ~= StyledButton(prefix ~ opt, ButtonVariant.plain, makeSelectHandler(ptr, idx), false, selected)
+            .width(Length.percent(100));
+    }
+    return VStack(rows).spacing(4).width(Length.percent(100)).alignItems(AlignItems.Stretch);
+}
+
+/// shadcn/solid-ui toggle switch bound to `State!bool`.
+Widget SwitchControl(ref State!bool on, const(char)[] label = null) @safe
+{
+    const active = on.value;
+    auto thumb = hintSurface(Container().width(14).height(14), SurfaceRole.switchThumb, false, 7);
+    auto track = hintSurface(
+        HStack(active ? Spacer() : Container().width(0), thumb, active ? Container().width(0) : Spacer())
+            .padding(3)
+            .width(36)
+            .height(20)
+            .alignItems(AlignItems.Center)
+            .focusable()
+            .onClick(() { on = !on.value; }),
+        active ? SurfaceRole.switchTrackOn : SurfaceRole.switchTrackOff,
+        false, 10);
+
+    if (label.length)
+        return HStack(track, Label(label, LabelStyle.body))
+            .spacing(8)
+            .alignItems(AlignItems.Center);
+    return track;
+}
+
+/// Dropdown select / combo box (replaces `ComboBox`).
+Widget ComboBox(const(char)[][] options, ref State!size_t selectedIndex, ref State!bool open,
+    const(char)[] placeholder = "Select...") @trusted
+{
+    const(char)[] currentLabel = (selectedIndex.value < options.length)
+        ? options[selectedIndex.value]
+        : placeholder;
+    auto trigger = StyledButton(currentLabel ~ (open.value ? " ^" : " v"),
+        ButtonVariant.bordered, () { open = !open.value; })
+        .width(Length.percent(100));
+
+    if (!open.value)
+        return VStack(trigger).width(Length.percent(100)).alignItems(AlignItems.Stretch);
+
+    Widget[] menuRows;
+    menuRows.reserve(options.length);
+    auto idxPtr = &selectedIndex;
+    auto openPtr = &open;
+    foreach (idx, opt; options)
+    {
+        const isSel = selectedIndex.value == idx;
+        menuRows ~= StyledButton(opt, ButtonVariant.plain, makeComboSelectHandler(idxPtr, openPtr, idx), false, isSel)
+            .width(Length.percent(100));
+    }
+
+    auto dropdown = hintSurface(
+        VStack(menuRows).spacing(2).padding(4).width(Length.percent(100)).alignItems(AlignItems.Stretch),
+        SurfaceRole.popover, true);
+
+    return VStack(trigger, dropdown)
+        .spacing(4)
+        .width(Length.percent(100))
+        .alignItems(AlignItems.Stretch);
+}
+
+/// Horizontal range slider with step controls bound to `State!float`.
+Widget Slider(ref State!float value, float minVal = 0, float maxVal = 100, float step = 5) @safe
+{
+    const span = maxVal > minVal ? (maxVal - minVal) : 1f;
+    float frac = (value.value - minVal) / span;
+    if (frac < 0)
+        frac = 0;
+    if (frac > 1)
+        frac = 1;
+
+    auto dec = IconButton("-", () {
+        const next = value.value - step;
+        value = next < minVal ? minVal : next;
+    }, ButtonVariant.bordered);
+    auto inc = IconButton("+", () {
+        const next = value.value + step;
+        value = next > maxVal ? maxVal : next;
+    }, ButtonVariant.bordered);
+
+    return HStack(dec, ProgressBar(frac, 8).flexGrow(1), inc)
+        .spacing(8)
+        .width(Length.percent(100))
+        .alignItems(AlignItems.Center);
+}
+
+/// Themed multiline text area (replaces `EditBox`).
+Widget TextArea(ref State!string text, const(char)[] placeholder = "Type here...", float boxHeight = 120) @safe
+{
+    return boundTextArea(text, placeholder).height(boxHeight);
+}
+
+// ---------------------------------------------------------------------------
+// Overlays & Feedback (Dialog, PopupMenu, Badge, Alert, Progress, Accordion, Tooltip)
+// ---------------------------------------------------------------------------
+
+/// Modal dialog overlay (replaces `Dialog`). Returns empty container when `!open.value`.
+Widget Dialog(ref State!bool open, const(char)[] title, Widget bodyContent, Widget[] actions...) @safe
+{
+    if (!open.value)
+        return Container().width(0).height(0);
+
+    auto header = HStack(
+        Label(title, LabelStyle.title2),
+        Spacer(),
+        IconButton("X", () { open = false; }, ButtonVariant.plain)
+    ).width(Length.percent(100)).alignItems(AlignItems.Center);
+
+    Widget[] dialogKids = [header, Separator(false), bodyContent];
+    if (actions.length)
+        dialogKids ~= HStack(Spacer(), HStack(actions).spacing(8))
+            .width(Length.percent(100))
+            .alignItems(AlignItems.Center);
+
+    auto surface = hintSurface(
+        VStack(dialogKids).spacing(12).padding(16).width(420).alignItems(AlignItems.Stretch),
+        SurfaceRole.dialogSurface, true);
+
+    return hintSurface(
+        VStack(surface)
+            .padding(24)
+            .width(Length.percent(100))
+            .height(Length.percent(100))
+            .alignItems(AlignItems.Center)
+            .justifyContent(JustifyContent.Center),
+        SurfaceRole.dialogBackdrop);
+}
+
+/// Single entry in a `PopupMenu`.
+struct MenuItemSpec
+{
+    const(char)[] label;
+    ClickHandler onSelect;
+    bool destructive;
+    bool disabled;
+    bool separator;
+}
+
+/// Popover action menu (replaces `PopupMenu` / `MenuItem`).
+Widget PopupMenu(ref State!bool open, MenuItemSpec[] items) @trusted
+{
+    if (!open.value)
+        return Container().width(0).height(0);
+
+    Widget[] rows;
+    rows.reserve(items.length);
+    auto openPtr = &open;
+    foreach (item; items)
+    {
+        if (item.separator)
+        {
+            rows ~= Separator(false);
+            continue;
+        }
+        auto variant = item.destructive ? ButtonVariant.destructive : ButtonVariant.plain;
+        rows ~= StyledButton(item.label, variant, makeMenuItemHandler(openPtr, item.onSelect), item.disabled)
+            .width(Length.percent(100));
+    }
+
+    return hintSurface(
+        VStack(rows).spacing(2).padding(4).width(200).alignItems(AlignItems.Stretch),
+        SurfaceRole.popover, true);
+}
+
+enum BadgeVariant : ubyte
+{
+    default_,
+    secondary,
+    accent,
+    destructive,
+    outline,
+}
+
+/// Compact pill/tag badge.
+Widget Badge(const(char)[] text, BadgeVariant variant = BadgeVariant.secondary) @safe
+{
+    SurfaceRole role;
+    final switch (variant)
+    {
+    case BadgeVariant.default_:
+    case BadgeVariant.secondary:
+        role = SurfaceRole.badge;
+        break;
+    case BadgeVariant.accent:
+        role = SurfaceRole.badgeAccent;
+        break;
+    case BadgeVariant.destructive:
+        role = SurfaceRole.badgeDestructive;
+        break;
+    case BadgeVariant.outline:
+        role = SurfaceRole.badgeOutline;
+        break;
+    }
+    auto lbl = hintSurface(Label(text, LabelStyle.caption), role);
+    return hintSurface(
+        HStack(lbl).padding(4).alignItems(AlignItems.Center),
+        role, variant == BadgeVariant.outline, 10);
+}
+
+enum AlertVariant : ubyte
+{
+    info,
+    success,
+    warning,
+    destructive,
+}
+
+/// Inline status callout banner.
+Widget Alert(const(char)[] title, const(char)[] message, AlertVariant variant = AlertVariant.info) @safe
+{
+    SurfaceRole role;
+    final switch (variant)
+    {
+    case AlertVariant.info:
+        role = SurfaceRole.alertInfo;
+        break;
+    case AlertVariant.success:
+        role = SurfaceRole.alertSuccess;
+        break;
+    case AlertVariant.warning:
+        role = SurfaceRole.alertWarning;
+        break;
+    case AlertVariant.destructive:
+        role = SurfaceRole.alertDestructive;
+        break;
+    }
+    return hintSurface(
+        VStack(
+            Label(title, LabelStyle.headline),
+            Label(message, LabelStyle.secondary)
+        ).spacing(4).padding(12).width(Length.percent(100)).alignItems(AlignItems.Stretch),
+        role, true);
+}
+
+/// Determinate progress bar (`value01` clamped to `[0, 1]`).
+Widget ProgressBar(float value01, float barHeight = 8) @safe
+{
+    float pct = value01;
+    if (pct < 0)
+        pct = 0;
+    if (pct > 1)
+        pct = 1;
+    auto fill = hintSurface(
+        Container().width(Length.percent(pct * 100f)).height(barHeight),
+        SurfaceRole.progressFill, false, barHeight * 0.5f);
+    return hintSurface(
+        HStack(fill).width(Length.percent(100)).height(barHeight).alignItems(AlignItems.Stretch),
+        SurfaceRole.progressTrack, false, barHeight * 0.5f);
+}
+
+/// Single collapsible section in an `Accordion`.
+struct AccordionSection
+{
+    const(char)[] title;
+    Widget content;
+}
+
+/// Collapsible accordion bound to `State!size_t openIndex` (`size_t.max` = all closed).
+Widget Accordion(AccordionSection[] sections, ref State!size_t openIndex) @trusted
+{
+    Widget[] rows;
+    auto ptr = &openIndex;
+    foreach (idx, sec; sections)
+    {
+        const isOpen = openIndex.value == idx;
+        rows ~= StyledButton((isOpen ? "v " : "> ") ~ sec.title, ButtonVariant.plain,
+            makeAccordionToggleHandler(ptr, idx), false, isOpen).width(Length.percent(100));
+        if (isOpen)
+            rows ~= Container(sec.content).padding(8).width(Length.percent(100));
+        if (idx + 1 < sections.length)
+            rows ~= Separator(false);
+    }
+    return hintSurface(
+        VStack(rows).spacing(4).padding(6).width(Length.percent(100)).alignItems(AlignItems.Stretch),
+        SurfaceRole.card, true);
+}
+
+/// Inline tooltip wrapper (renders tip pill below trigger when `visible`).
+Widget Tooltip(Widget trigger, const(char)[] tipText, bool visible) @safe
+{
+    if (!visible)
+        return trigger;
+    auto pill = hintSurface(
+        HStack(hintSurface(Label(tipText, LabelStyle.caption), SurfaceRole.tooltip))
+            .padding(4)
+            .alignItems(AlignItems.Center),
+        SurfaceRole.tooltip, false, 4);
+    return VStack(trigger, pill).spacing(4);
+}
+
+// ---------------------------------------------------------------------------
+// Unittests
+// ---------------------------------------------------------------------------
+
+unittest
+{
+    import dui.app;
+
+    State!size_t navIdx = State!size_t(0);
+    State!size_t tabIdx = State!size_t(0);
+    State!size_t listIdx = State!size_t(0);
+    State!size_t radioIdx = State!size_t(0);
+    State!bool swOn = State!bool(false);
+    State!size_t comboIdx = State!size_t(0);
+    State!bool comboOpen = State!bool(true);
+    State!bool dlgOpen = State!bool(false);
+    State!bool menuOpen = State!bool(false);
+    State!size_t accIdx = State!size_t(0);
+    State!float sliderVal = State!float(50);
+
+    DuiApp app;
+    app.bind(navIdx);
+    app.bind(tabIdx);
+    app.bind(listIdx);
+    app.bind(radioIdx);
+    app.bind(swOn);
+    app.bind(comboIdx);
+    app.bind(comboOpen);
+    app.bind(dlgOpen);
+    app.bind(menuOpen);
+    app.bind(accIdx);
+    app.bind(sliderVal);
+
+    app.init((ref UiBuilder ui) {
+        return VStack(
+            Toolbar(
+                Label("DevCentr", LabelStyle.title3),
+                Spacer(),
+                StyledButton("Save", ButtonVariant.accent),
+                StyledButton("Cancel", ButtonVariant.secondary),
+                StyledButton("Delete", ButtonVariant.destructive),
+                StyledButton("Ghost", ButtonVariant.plain)
+            ),
+            SplitView(
+                Sidebar(["Overview", "Projects", "Settings"], navIdx),
+                VStack(
+                    PageStack(navIdx.value,
+                        Card(
+                            CardHeader("Overview", "Clean solid-ui defaults"),
+                            TabView(["General", "Advanced"], tabIdx,
+                                ListView(["Alpha", "Beta"], listIdx),
+                                RadioGroup(["Opt A", "Opt B"], radioIdx)
+                            ),
+                            SwitchControl(swOn, "Dark mode"),
+                            ComboBox(["One", "Two"], comboIdx, comboOpen),
+                            Slider(sliderVal, 0, 100, 10),
+                            Badge("v0.1.6", BadgeVariant.accent),
+                            Alert("Ready", "Migration components wired", AlertVariant.success),
+                            Accordion([AccordionSection("Details", Label("Body"))], accIdx),
+                            Tooltip(Label("Hover"), "Hint text", true)
+                        ),
+                        Label("Projects"),
+                        Label("Settings")
+                    ),
+                    Dialog(dlgOpen, "Confirm", Label("Proceed?"), StyledButton("OK")),
+                    PopupMenu(menuOpen, [MenuItemSpec("Refresh"), MenuItemSpec(null, null, false, false, true), MenuItemSpec("Quit", null, true)])
+                ).spacing(8).padding(12)
+            ),
+            StatusBar(Label("Ready", LabelStyle.caption), Label("tgc 0.2.0", LabelStyle.caption))
+        ).width(Length.percent(100)).height(Length.percent(100));
+    }, new SoftwareBackend(960, 720));
+
+    app.dew.resize(960, 720);
+    app.frame();
+
+    // Verify ThemePaintHints were populated for styled buttons & surfaces.
+    assert(app.paintHints.hints.length > 0);
+    bool sawPlainButton;
+    bool sawDestructiveButton;
+    foreach (i, ref n; app.dew.ui.store.nodes)
+    {
+        if (n.kind == NodeKind.Button)
+        {
+            const h = app.paintHints.lookup(NodeId(cast(uint) i));
+            if (h.hasButtonVariant && h.buttonVariant == ButtonVariant.plain)
+                sawPlainButton = true;
+            if (h.hasButtonVariant && h.buttonVariant == ButtonVariant.destructive)
+                sawDestructiveButton = true;
+        }
+    }
+    assert(sawPlainButton);
+    assert(sawDestructiveButton);
+
+    // Click the "Projects" sidebar item and verify PageStack switches.
+    float px, py, pw, ph;
+    bool foundProjects;
+    foreach (ref n; app.dew.ui.store.nodes)
+    {
+        if (n.kind == NodeKind.Button && n.text == "Projects")
+        {
+            px = n.x;
+            py = n.y;
+            pw = n.w;
+            ph = n.h;
+            foundProjects = true;
+            break;
+        }
+    }
+    assert(foundProjects);
+    assert(app.tap(px + pw * 0.5f, py + ph * 0.5f));
+    assert(navIdx.value == 1);
+}
+
+unittest
+{
+    import dui.app;
+
+    State!size_t selectedRow = State!size_t(0);
+    DuiApp app;
+    app.bind(selectedRow);
+    app.init((ref UiBuilder ui) {
+        return DataTable(
+            ["Name", "Status"],
+            [["dew", "0.1.9"], ["dui", "0.1.6"]],
+            selectedRow
+        );
+    }, new SoftwareBackend(400, 200));
+
+    app.dew.resize(400, 200);
+    app.frame();
+    assert(app.dew.list.cmds.length > 0);
+}

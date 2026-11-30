@@ -1,4 +1,4 @@
-/// macOS-inspired design tokens, light/dark themes, and color transitions.
+/// Clean solid-ui / desktop design tokens, light/dark themes, and color transitions.
 module dui.theme;
 
 import dew;
@@ -10,7 +10,8 @@ enum ThemeMode
 }
 
 /**
- * Semantic colors (HIG-style names). No vibrancy/blur tokens — solid fills only.
+ * Semantic colors (solid-ui + desktop HIG names). Solid fills only — crisp borders,
+ * neutral surfaces, subtle hover/pressed states, and accessible focus rings.
  */
 struct ThemeColors
 {
@@ -40,9 +41,22 @@ struct ThemeColors
     ColorRgba switchTrackOff;
     ColorRgba switchTrackOn;
     ColorRgba switchThumb;
+
+    // Extended solid-ui / desktop semantic tokens
+    ColorRgba cardBackground;
+    ColorRgba cardBorder;
+    ColorRgba popoverBackground;
+    ColorRgba mutedBackground;
+    ColorRgba hoverBackground;
+    ColorRgba pressedBackground;
+    ColorRgba disabledBackground;
+    ColorRgba disabledLabel;
+    ColorRgba success;
+    ColorRgba warning;
+    ColorRgba backdrop;
 }
 
-/// SF-like type scale + dense desktop spacing (logical px).
+/// Clean desktop type scale + spacing (logical px).
 struct ThemeMetrics
 {
     float insetTight = 4;
@@ -52,26 +66,26 @@ struct ThemeMetrics
     float insetSection = 16;
     float insetWindow = 20;
 
-    float controlHeight = 22;
-    float toolbarHeight = 38;
+    float controlHeight = 28;
+    float toolbarHeight = 40;
     float titleBarHeight = 28;
-    float rowHeight = 20;
+    float rowHeight = 28;
     float sidebarWidth = 200;
     float splitDivider = 1;
 
-    float radiusControl = 5;
-    float radiusGroup = 6;
+    float radiusControl = 6;
+    float radiusGroup = 8;
     float radiusSheet = 10;
 
-    float fontLargeTitle = 26;
-    float fontTitle1 = 22;
-    float fontTitle2 = 17;
-    float fontTitle3 = 15;
+    float fontLargeTitle = 24;
+    float fontTitle1 = 20;
+    float fontTitle2 = 16;
+    float fontTitle3 = 14;
     float fontHeadline = 13;
     float fontBody = 13;
     float fontCallout = 12;
     float fontSubheadline = 11;
-    float fontFootnote = 10;
+    float fontFootnote = 11;
     float fontCaption = 10;
 }
 
@@ -117,7 +131,7 @@ enum LabelStyle : ubyte
     caption,
 }
 
-/// macOS-style push button roles.
+/// Push button roles (covers primary/accent, secondary, destructive, plain/transparent, bordered, segmented).
 enum ButtonVariant : ubyte
 {
     accent,
@@ -170,6 +184,17 @@ ThemeColors lerpThemeColors(ThemeColors from, ThemeColors to, float t) @safe @no
     out_.switchTrackOff = lerpColor(from.switchTrackOff, to.switchTrackOff, t);
     out_.switchTrackOn = lerpColor(from.switchTrackOn, to.switchTrackOn, t);
     out_.switchThumb = lerpColor(from.switchThumb, to.switchThumb, t);
+    out_.cardBackground = lerpColor(from.cardBackground, to.cardBackground, t);
+    out_.cardBorder = lerpColor(from.cardBorder, to.cardBorder, t);
+    out_.popoverBackground = lerpColor(from.popoverBackground, to.popoverBackground, t);
+    out_.mutedBackground = lerpColor(from.mutedBackground, to.mutedBackground, t);
+    out_.hoverBackground = lerpColor(from.hoverBackground, to.hoverBackground, t);
+    out_.pressedBackground = lerpColor(from.pressedBackground, to.pressedBackground, t);
+    out_.disabledBackground = lerpColor(from.disabledBackground, to.disabledBackground, t);
+    out_.disabledLabel = lerpColor(from.disabledLabel, to.disabledLabel, t);
+    out_.success = lerpColor(from.success, to.success, t);
+    out_.warning = lerpColor(from.warning, to.warning, t);
+    out_.backdrop = lerpColor(from.backdrop, to.backdrop, t);
     return out_;
 }
 
@@ -234,66 +259,92 @@ struct ThemeController
 
 private ThemeTokens lightTokens() @safe @nogc pure nothrow
 {
+    // Zinc/neutral solid-ui inspired light palette with crisp 1px borders.
     ThemeTokens t;
-    t.colors.windowBackground = ColorRgba.rgb(236, 236, 236);
+    t.colors.windowBackground = ColorRgba.rgb(250, 250, 250);
     t.colors.controlBackground = ColorRgba.rgb(255, 255, 255);
-    t.colors.groupedBackground = ColorRgba.rgb(246, 246, 248);
-    t.colors.sidebarBackground = ColorRgba.rgb(228, 228, 230);
-    t.colors.toolbarBackground = ColorRgba.rgb(246, 246, 248);
-    t.colors.label = ColorRgba.rgb(0, 0, 0);
-    t.colors.secondaryLabel = ColorRgba.rgb(60, 60, 67);
-    t.colors.tertiaryLabel = ColorRgba.rgb(90, 90, 98);
-    t.colors.quaternaryLabel = ColorRgba.rgb(142, 142, 147);
-    t.colors.separator = ColorRgba.rgb(198, 198, 200);
-    t.colors.accent = ColorRgba.rgb(0, 122, 255);
-    t.colors.accentPressed = ColorRgba.rgb(0, 100, 210);
-    t.colors.onAccent = ColorRgba.rgb(255, 255, 255);
-    t.colors.controlBorder = ColorRgba.rgb(190, 190, 194);
-    t.colors.focusRing = ColorRgba.rgb(0, 122, 255);
-    t.colors.destructive = ColorRgba.rgb(255, 59, 48);
+    t.colors.groupedBackground = ColorRgba.rgb(244, 244, 245);
+    t.colors.sidebarBackground = ColorRgba.rgb(244, 244, 245);
+    t.colors.toolbarBackground = ColorRgba.rgb(255, 255, 255);
+    t.colors.label = ColorRgba.rgb(9, 9, 11);
+    t.colors.secondaryLabel = ColorRgba.rgb(82, 82, 91);
+    t.colors.tertiaryLabel = ColorRgba.rgb(113, 113, 122);
+    t.colors.quaternaryLabel = ColorRgba.rgb(161, 161, 170);
+    t.colors.separator = ColorRgba.rgb(228, 228, 231);
+    t.colors.accent = ColorRgba.rgb(24, 24, 27);
+    t.colors.accentPressed = ColorRgba.rgb(39, 39, 42);
+    t.colors.onAccent = ColorRgba.rgb(250, 250, 250);
+    t.colors.controlBorder = ColorRgba.rgb(228, 228, 231);
+    t.colors.focusRing = ColorRgba.rgb(59, 130, 246);
+    t.colors.destructive = ColorRgba.rgb(220, 38, 38);
     t.colors.onDestructive = ColorRgba.rgb(255, 255, 255);
     t.colors.textFieldBackground = ColorRgba.rgb(255, 255, 255);
-    t.colors.searchFieldBackground = ColorRgba.rgb(232, 232, 234);
-    t.colors.selectedContentBackground = ColorRgba.rgb(0, 122, 255);
-    t.colors.selectedText = ColorRgba.rgb(255, 255, 255);
-    t.colors.checkboxStroke = ColorRgba.rgb(120, 120, 128);
-    t.colors.checkboxFill = ColorRgba.rgb(0, 122, 255);
-    t.colors.switchTrackOff = ColorRgba.rgb(190, 190, 194);
-    t.colors.switchTrackOn = ColorRgba.rgb(52, 199, 89);
+    t.colors.searchFieldBackground = ColorRgba.rgb(244, 244, 245);
+    t.colors.selectedContentBackground = ColorRgba.rgb(228, 228, 231);
+    t.colors.selectedText = ColorRgba.rgb(9, 9, 11);
+    t.colors.checkboxStroke = ColorRgba.rgb(161, 161, 170);
+    t.colors.checkboxFill = ColorRgba.rgb(24, 24, 27);
+    t.colors.switchTrackOff = ColorRgba.rgb(212, 212, 216);
+    t.colors.switchTrackOn = ColorRgba.rgb(24, 24, 27);
     t.colors.switchThumb = ColorRgba.rgb(255, 255, 255);
+
+    t.colors.cardBackground = ColorRgba.rgb(255, 255, 255);
+    t.colors.cardBorder = ColorRgba.rgb(228, 228, 231);
+    t.colors.popoverBackground = ColorRgba.rgb(255, 255, 255);
+    t.colors.mutedBackground = ColorRgba.rgb(244, 244, 245);
+    t.colors.hoverBackground = ColorRgba.rgb(244, 244, 245);
+    t.colors.pressedBackground = ColorRgba.rgb(228, 228, 231);
+    t.colors.disabledBackground = ColorRgba.rgb(244, 244, 245);
+    t.colors.disabledLabel = ColorRgba.rgb(161, 161, 170);
+    t.colors.success = ColorRgba.rgb(22, 163, 74);
+    t.colors.warning = ColorRgba.rgb(217, 119, 6);
+    t.colors.backdrop = ColorRgba(0, 0, 0, 110);
     return t;
 }
 
 private ThemeTokens darkTokens() @safe @nogc pure nothrow
 {
+    // Zinc/neutral solid-ui inspired dark palette with crisp subtle borders.
     ThemeTokens t;
     t.metrics = lightTokens().metrics;
-    t.colors.windowBackground = ColorRgba.rgb(30, 30, 30);
-    t.colors.controlBackground = ColorRgba.rgb(44, 44, 46);
-    t.colors.groupedBackground = ColorRgba.rgb(28, 28, 30);
-    t.colors.sidebarBackground = ColorRgba.rgb(36, 36, 38);
-    t.colors.toolbarBackground = ColorRgba.rgb(40, 40, 42);
-    t.colors.label = ColorRgba.rgb(255, 255, 255);
-    t.colors.secondaryLabel = ColorRgba.rgb(172, 172, 178);
-    t.colors.tertiaryLabel = ColorRgba.rgb(142, 142, 148);
-    t.colors.quaternaryLabel = ColorRgba.rgb(99, 99, 102);
-    t.colors.separator = ColorRgba.rgb(72, 72, 74);
-    t.colors.accent = ColorRgba.rgb(10, 132, 255);
-    t.colors.accentPressed = ColorRgba.rgb(0, 110, 220);
-    t.colors.onAccent = ColorRgba.rgb(255, 255, 255);
-    t.colors.controlBorder = ColorRgba.rgb(90, 90, 94);
-    t.colors.focusRing = ColorRgba.rgb(10, 132, 255);
-    t.colors.destructive = ColorRgba.rgb(255, 69, 58);
+    t.colors.windowBackground = ColorRgba.rgb(9, 9, 11);
+    t.colors.controlBackground = ColorRgba.rgb(24, 24, 27);
+    t.colors.groupedBackground = ColorRgba.rgb(18, 18, 20);
+    t.colors.sidebarBackground = ColorRgba.rgb(18, 18, 20);
+    t.colors.toolbarBackground = ColorRgba.rgb(18, 18, 20);
+    t.colors.label = ColorRgba.rgb(250, 250, 250);
+    t.colors.secondaryLabel = ColorRgba.rgb(161, 161, 170);
+    t.colors.tertiaryLabel = ColorRgba.rgb(113, 113, 122);
+    t.colors.quaternaryLabel = ColorRgba.rgb(82, 82, 91);
+    t.colors.separator = ColorRgba.rgb(39, 39, 42);
+    t.colors.accent = ColorRgba.rgb(250, 250, 250);
+    t.colors.accentPressed = ColorRgba.rgb(212, 212, 216);
+    t.colors.onAccent = ColorRgba.rgb(9, 9, 11);
+    t.colors.controlBorder = ColorRgba.rgb(39, 39, 42);
+    t.colors.focusRing = ColorRgba.rgb(96, 165, 250);
+    t.colors.destructive = ColorRgba.rgb(239, 68, 68);
     t.colors.onDestructive = ColorRgba.rgb(255, 255, 255);
-    t.colors.textFieldBackground = ColorRgba.rgb(30, 30, 32);
-    t.colors.searchFieldBackground = ColorRgba.rgb(52, 52, 54);
-    t.colors.selectedContentBackground = ColorRgba.rgb(10, 132, 255);
-    t.colors.selectedText = ColorRgba.rgb(255, 255, 255);
-    t.colors.checkboxStroke = ColorRgba.rgb(120, 120, 128);
-    t.colors.checkboxFill = ColorRgba.rgb(10, 132, 255);
-    t.colors.switchTrackOff = ColorRgba.rgb(72, 72, 74);
-    t.colors.switchTrackOn = ColorRgba.rgb(48, 209, 88);
-    t.colors.switchThumb = ColorRgba.rgb(255, 255, 255);
+    t.colors.textFieldBackground = ColorRgba.rgb(24, 24, 27);
+    t.colors.searchFieldBackground = ColorRgba.rgb(24, 24, 27);
+    t.colors.selectedContentBackground = ColorRgba.rgb(39, 39, 42);
+    t.colors.selectedText = ColorRgba.rgb(250, 250, 250);
+    t.colors.checkboxStroke = ColorRgba.rgb(82, 82, 91);
+    t.colors.checkboxFill = ColorRgba.rgb(250, 250, 250);
+    t.colors.switchTrackOff = ColorRgba.rgb(39, 39, 42);
+    t.colors.switchTrackOn = ColorRgba.rgb(250, 250, 250);
+    t.colors.switchThumb = ColorRgba.rgb(9, 9, 11);
+
+    t.colors.cardBackground = ColorRgba.rgb(18, 18, 20);
+    t.colors.cardBorder = ColorRgba.rgb(39, 39, 42);
+    t.colors.popoverBackground = ColorRgba.rgb(24, 24, 27);
+    t.colors.mutedBackground = ColorRgba.rgb(24, 24, 27);
+    t.colors.hoverBackground = ColorRgba.rgb(39, 39, 42);
+    t.colors.pressedBackground = ColorRgba.rgb(63, 63, 70);
+    t.colors.disabledBackground = ColorRgba.rgb(24, 24, 27);
+    t.colors.disabledLabel = ColorRgba.rgb(82, 82, 91);
+    t.colors.success = ColorRgba.rgb(34, 197, 94);
+    t.colors.warning = ColorRgba.rgb(245, 158, 11);
+    t.colors.backdrop = ColorRgba(0, 0, 0, 150);
     return t;
 }
 
@@ -301,11 +352,11 @@ unittest
 {
     ThemeController ctrl;
     ctrl.reset(ThemeMode.light);
-    assert(ctrl.current.colors.windowBackground.r == 236);
+    assert(ctrl.current.colors.windowBackground.r == 250);
 
     ctrl.setMode(ThemeMode.dark, 200f);
     ctrl.tick(100f);
     ctrl.tick(100f);
     assert(!ctrl.animating);
-    assert(ctrl.current.colors.windowBackground.r == 30);
+    assert(ctrl.current.colors.windowBackground.r == 9);
 }

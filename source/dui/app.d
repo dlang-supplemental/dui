@@ -19,6 +19,8 @@ struct DuiApp
     bool themedPaint = true;
     ThemeController theme;
     ThemePaintHints paintHints;
+    NodeId hoveredNode;
+    NodeId pressedNode;
 
     void init(RootBuilder builder, RenderBackend backend = null) @safe
     {
@@ -39,8 +41,13 @@ struct DuiApp
     void rebuild() @safe
     {
         paintHints.clear();
+        hoveredNode = NodeId.init;
+        pressedNode = NodeId.init;
         dew.ui.store.clear();
         beginUi(dew.ui);
+        beginPaintHints(paintHints);
+        scope (exit)
+            endPaintHints();
         if (buildRoot !is null)
             dew.setRoot(buildRoot(dew.ui));
         needsRebuild = false;
@@ -67,7 +74,8 @@ struct DuiApp
             dew.contentScale = dew.scaleSource.contentScale();
         layoutTree(dew.ui.store, dew.root, dew.width, dew.height);
         dew.list.clear();
-        paintThemedTree(dew.ui.store, dew.root, dew.list, theme.current, paintHints);
+        auto interaction = PaintInteractionState(dew.focused, hoveredNode, pressedNode);
+        paintThemedTree(dew.ui.store, dew.root, dew.list, theme.current, paintHints, interaction);
         dew.list.applyContentScale(dew.contentScale);
         if (dew.backend !is null)
             dew.backend.present(dew.list, cast(uint) dew.physicalWidth, cast(uint) dew.physicalHeight);
@@ -76,6 +84,19 @@ struct DuiApp
     /// Dispatch pointer; handlers may dirty state — next `frame` rebuilds.
     bool pointer(PointerEvent ev) @safe
     {
+        auto hitId = hitTestInteractive(dew.ui.store, dew.root, ev.x, ev.y);
+        if (ev.phase == PointerPhase.Move)
+            hoveredNode = hitId;
+        else if (ev.phase == PointerPhase.Down)
+        {
+            hoveredNode = hitId;
+            pressedNode = hitId;
+        }
+        else if (ev.phase == PointerPhase.Up || ev.phase == PointerPhase.Cancel)
+        {
+            pressedNode = NodeId.init;
+            hoveredNode = ev.phase == PointerPhase.Up ? hitId : NodeId.init;
+        }
         return dew.pointer(ev);
     }
 
@@ -112,6 +133,31 @@ struct DuiApp
     }
 }
 
+private NodeId hitTestInteractive(ref NodeStore store, NodeId id, float px, float py) @safe @nogc nothrow
+{
+    if (!id.valid)
+        return NodeId.init;
+    ref Node n = store[id];
+    const inside = px >= n.x && py >= n.y && px <= n.x + n.w && py <= n.y + n.h;
+    if (!inside && n.clipContent)
+        return NodeId.init;
+
+    NodeId found;
+    for (auto ch = n.firstChild; ch.valid; ch = store[ch].nextSibling)
+    {
+        auto sub = hitTestInteractive(store, ch, px, py);
+        if (sub.valid)
+            found = sub;
+    }
+    if (found.valid)
+        return found;
+
+    if (inside && (n.kind == NodeKind.Button || n.kind == NodeKind.TextField
+            || n.kind == NodeKind.CheckBox || n.onClick !is null || n.onPointer !is null))
+        return id;
+    return NodeId.init;
+}
+
 unittest
 {
     import std.format : format;
@@ -134,7 +180,6 @@ unittest
     float bx, by, bw, bh;
     bool found;
     foreach (ref n; app.dew.ui.store.nodes)
-    {
         if (n.kind == NodeKind.Button)
         {
             bx = n.x;
@@ -144,7 +189,6 @@ unittest
             found = true;
             break;
         }
-    }
     assert(found);
     assert(bw > 0 && bh > 0);
 
@@ -155,7 +199,6 @@ unittest
     // Second tap
     found = false;
     foreach (ref n; app.dew.ui.store.nodes)
-    {
         if (n.kind == NodeKind.Button)
         {
             bx = n.x;
@@ -165,7 +208,6 @@ unittest
             found = true;
             break;
         }
-    }
     assert(found);
     assert(app.tap(bx + bw * 0.5f, by + bh * 0.5f));
     assert(clicks.value == 2);

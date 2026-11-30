@@ -1,8 +1,8 @@
 /**
  * dui — app-kit on top of dew.
  *
- * Tagline lives on the engine (`dewSlogan`); this package adds state helpers
- * and opinionated app scaffolding. Touch primitives stay in dew.
+ * Tagline lives on the engine (`dewSlogan`); this package adds state helpers,
+ * opinionated app scaffolding, light/dark themes, and desktop UI components.
  */
 module dui;
 
@@ -18,6 +18,7 @@ public import dui.undo;
 public import dui.clipboard;
 public import dui.theme;
 public import dui.theme_paint;
+public import dui.components;
 
 enum string duiVersion = {
     import std.string : strip;

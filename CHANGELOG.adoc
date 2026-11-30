@@ -5,6 +5,8 @@
 === tgc 0.2.0
 
 * Version 0.1.6 bumps `tgc` to `~>0.2.0` and `dew` to `~>0.1.9`.
+* Wired `ThemePaintHints` (`ButtonVariant`, `LabelStyle`, `SurfaceRole`, hover/pressed/focus-ring/disabled states) into `DuiApp` and `paintThemedTree` with solid-ui-inspired light and dark defaults.
+* Added `dui.components` desktop component library: `Label`, `StyledButton`, `IconButton`, `Separator`, `Card`, `CardHeader`, `Toolbar`, `StatusBar`, `Sidebar`, `SplitView`, `PageStack`, `ScrollPanel`, `TabBar`, `TabView`, `ListView`, `DataTable`, `SegmentedControl`, `Breadcrumb`, `RadioGroup`, `SwitchControl`, `ComboBox`, `Slider`, `TextArea`, `Dialog`, `PopupMenu`, `Badge`, `Alert`, `ProgressBar`, `Accordion`, and `Tooltip`.
 
 == 2026-11-10
 
