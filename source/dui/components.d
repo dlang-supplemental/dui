@@ -91,13 +91,15 @@ Widget Label(const(char)[] text, LabelStyle style = LabelStyle.body) @safe
     return hintLabel(Text(text).fontSize(size).bold(isBold), style);
 }
 
-/// Button with explicit `ButtonVariant` (`accent`, `secondary`, `destructive`, `plain`, `bordered`, `segmented`).
+/// Button with explicit `ButtonVariant` (`accent`, `secondary`, `destructive`, `plain`, `bordered`, `segmented`, `link`).
 Widget StyledButton(const(char)[] label, ButtonVariant variant = ButtonVariant.accent,
     ClickHandler onClick = null, bool disabled = false, bool selected = false) @safe
 {
+    const isBold = variant == ButtonVariant.accent || variant == ButtonVariant.destructive || selected;
     auto w = Button(label)
         .fontSize(13)
-        .padding(6)
+        .bold(isBold)
+        .paddingXY(10, 5)
         .height(28)
         .focusable(!disabled)
         .touchFriendly(!disabled);
@@ -110,10 +112,103 @@ Widget StyledButton(const(char)[] label, ButtonVariant variant = ButtonVariant.a
 Widget IconButton(const(char)[] glyph, ClickHandler onClick = null,
     ButtonVariant variant = ButtonVariant.plain, bool disabled = false) @safe
 {
-    return StyledButton(glyph, variant, onClick, disabled)
+    auto w = StyledButton(glyph, variant, onClick, disabled)
         .width(28)
         .height(28)
         .padding(4);
+    return hintCenteredText(w, true);
+}
+
+/// Inline vector icon widget (`dew.icon.IconGlyph`).
+Widget VectorIcon(const(IconGlyph)* glyph, float size = 16, SurfaceRole role = SurfaceRole.none) @safe
+{
+    auto ic = Icon(glyph, size).width(size).height(size);
+    return role == SurfaceRole.none ? ic : hintSurface(ic, role);
+}
+
+/// Clickable square vector icon button with theme-aware hover/pressed surface.
+Widget VectorIconButton(const(IconGlyph)* glyph, ClickHandler onClick = null,
+    ButtonVariant variant = ButtonVariant.plain, bool disabled = false,
+    float boxSize = 30, float iconSz = 16, SurfaceRole hoverRole = SurfaceRole.listRow) @safe
+{
+    const pad = (boxSize - iconSz) * 0.5f;
+    auto ic = Icon(glyph, iconSz).width(iconSz).height(iconSz);
+    if (disabled)
+        hintButton(ic, variant, true);
+    auto box = HStack(ic)
+        .width(boxSize)
+        .height(boxSize)
+        .padding(pad > 0 ? pad : 0)
+        .alignItems(AlignItems.Center)
+        .justifyContent(JustifyContent.Center);
+    if (!disabled)
+    {
+        box = box.focusable(true).touchFriendly(true);
+        if (onClick !is null)
+            box = box.onClick(onClick);
+    }
+    SurfaceRole role = hoverRole;
+    if (variant == ButtonVariant.accent)
+        role = SurfaceRole.badgeAccent;
+    else if (variant == ButtonVariant.bordered || variant == ButtonVariant.secondary)
+        return hintSurface(box, role, true, 6);
+    return hintSurface(box, role, false, 6);
+}
+
+/// Clickable button pairing a vector icon and a text label (e.g. top-bar Feedback, Back).
+Widget IconLabelButton(const(IconGlyph)* glyph, const(char)[] label, ClickHandler onClick = null,
+    ButtonVariant variant = ButtonVariant.plain, bool disabled = false, float iconSz = 14) @safe
+{
+    auto lbl = Label(label, LabelStyle.secondary);
+    if (variant == ButtonVariant.accent)
+        lbl = hintSurface(lbl, SurfaceRole.badgeAccent);
+    auto ic = Icon(glyph, iconSz).width(iconSz).height(iconSz);
+    if (variant == ButtonVariant.accent)
+        ic = hintSurface(ic, SurfaceRole.badgeAccent);
+    auto row = HStack(ic, lbl)
+        .spacing(6)
+        .paddingXY(10, 5)
+        .height(28)
+        .alignItems(AlignItems.Center);
+    if (!disabled)
+    {
+        row = row.focusable(true).touchFriendly(true);
+        if (onClick !is null)
+            row = row.onClick(onClick);
+    }
+    SurfaceRole role = SurfaceRole.listRow;
+    bool border = false;
+    if (variant == ButtonVariant.accent)
+        role = SurfaceRole.badgeAccent;
+    else if (variant == ButtonVariant.bordered || variant == ButtonVariant.secondary)
+    {
+        role = SurfaceRole.tabActive;
+        border = true;
+    }
+    return hintSurface(row, role, border, 6);
+}
+
+/// Interactive text link (turns accent color and underlines on hover).
+Widget Hyperlink(const(char)[] label, ClickHandler onClick,
+    LabelStyle style = LabelStyle.tertiary, bool alwaysAccent = false) @safe
+{
+    float size = 11;
+    if (style == LabelStyle.body)
+        size = 13;
+    else if (style == LabelStyle.secondary)
+        size = 12;
+    else if (style == LabelStyle.caption)
+        size = 10;
+    auto w = Button(label)
+        .fontSize(size)
+        .bold(false)
+        .paddingXY(2, 2)
+        .height(22)
+        .focusable(true)
+        .touchFriendly(true);
+    if (onClick !is null)
+        w = w.onClick(onClick);
+    return hintButton(w, ButtonVariant.link, false, alwaysAccent);
 }
 
 // ---------------------------------------------------------------------------
@@ -148,6 +243,49 @@ Widget CardHeader(const(char)[] title, const(char)[] subtitle = null) @safe
     return Label(title, LabelStyle.title3);
 }
 
+/// Rimless-ready window control callbacks.
+struct WindowControlActions
+{
+    ClickHandler onMinimize;
+    ClickHandler onMaximizeRestore;
+    ClickHandler onClose;
+    bool isMaximized;
+}
+
+/// Reusable top title/action bar working identically in `native_` and `rimless` chrome modes.
+Widget WindowTitleBar(WindowChromeMode chromeMode, Widget[] leftKids, Widget[] rightKids,
+    WindowControlActions winActions = WindowControlActions.init, float barHeight = 44f) @safe
+{
+    Widget[] row;
+    foreach (k; leftKids)
+        row ~= k;
+    row ~= Spacer().windowDragRegion(chromeMode == WindowChromeMode.rimless);
+    foreach (k; rightKids)
+        row ~= k;
+    if (chromeMode == WindowChromeMode.rimless)
+    {
+        row ~= Container().width(6).height(1);
+        row ~= VectorIconButton(&iconWinMinimize, winActions.onMinimize, ButtonVariant.plain,
+            winActions.onMinimize is null, 32, 14, SurfaceRole.listRow)
+            .hitTestRole(HitTestRole.minimizeButton);
+        row ~= VectorIconButton(winActions.isMaximized ? &iconWinRestore : &iconWinMaximize,
+            winActions.onMaximizeRestore, ButtonVariant.plain,
+            winActions.onMaximizeRestore is null, 32, 14, SurfaceRole.listRow)
+            .hitTestRole(HitTestRole.maximizeButton);
+        row ~= VectorIconButton(&iconWinClose, winActions.onClose, ButtonVariant.plain,
+            winActions.onClose is null, 34, 14, SurfaceRole.windowCloseHover)
+            .hitTestRole(HitTestRole.closeButton);
+    }
+    return hintSurface(
+        HStack(row)
+            .spacing(6)
+            .paddingXY(10, 6)
+            .width(Length.percent(100))
+            .height(barHeight)
+            .alignItems(AlignItems.Center)
+            .windowDragRegion(chromeMode == WindowChromeMode.rimless),
+        SurfaceRole.titleBar, false);
+}
 /// Top desktop toolbar strip (`HorizontalLayout` + spacer + actions).
 Widget Toolbar(Widget[] kids...) @safe
 {
@@ -329,14 +467,33 @@ Widget Breadcrumb(const(char)[][] crumbs, void delegate(size_t) @safe onSelect =
     foreach (idx, crumb; crumbs)
     {
         if (idx > 0)
-            items ~= Label("/", LabelStyle.tertiary);
+            items ~= VectorIcon(&iconChevronRight, 13);
         if (idx + 1 == crumbs.length)
             items ~= Label(crumb, LabelStyle.headline);
         else
             items ~= StyledButton(crumb, ButtonVariant.plain, makeBreadcrumbHandler(onSelect, idx))
-                .height(24).padding(2);
+                .height(24).paddingXY(6, 2);
     }
     return HStack(items).spacing(4).alignItems(AlignItems.Center);
+}
+
+/// Standard page navigation header bar: Back arrow button + optional Forward + clickable breadcrumb trail.
+Widget BreadcrumbBar(const(char)[][] crumbs, void delegate(size_t) @safe onSelect,
+    ClickHandler onBack, bool canBack, ClickHandler onForward = null, bool canForward = false) @safe
+{
+    Widget[] items;
+    items ~= VectorIconButton(&iconBack, onBack, ButtonVariant.bordered, !canBack, 26, 14);
+    if (canForward && onForward !is null)
+        items ~= VectorIconButton(&iconForward, onForward, ButtonVariant.plain, false, 26, 14);
+    items ~= Breadcrumb(crumbs, onSelect);
+    return hintSurface(
+        HStack(items)
+            .spacing(8)
+            .paddingXY(12, 6)
+            .width(Length.percent(100))
+            .height(36)
+            .alignItems(AlignItems.Center),
+        SurfaceRole.toolbar, false);
 }
 
 // ---------------------------------------------------------------------------
@@ -529,7 +686,7 @@ enum BadgeVariant : ubyte
     outline,
 }
 
-/// Compact pill/tag badge.
+/// Compact pill/tag badge with comfortable horizontal padding.
 Widget Badge(const(char)[] text, BadgeVariant variant = BadgeVariant.secondary) @safe
 {
     SurfaceRole role;
@@ -549,9 +706,9 @@ Widget Badge(const(char)[] text, BadgeVariant variant = BadgeVariant.secondary) 
         role = SurfaceRole.badgeOutline;
         break;
     }
-    auto lbl = hintSurface(Label(text, LabelStyle.caption), role);
+    auto lbl = hintSurface(Label(text, LabelStyle.tertiary), role);
     return hintSurface(
-        HStack(lbl).padding(4).alignItems(AlignItems.Center),
+        HStack(lbl).paddingXY(10, 4).alignItems(AlignItems.Center),
         role, variant == BadgeVariant.outline, 10);
 }
 

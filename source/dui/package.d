@@ -12,6 +12,7 @@ public import dui.state;
 public import dui.forms;
 public import dui.focus;
 public import dui.nav;
+public import dui.deep_link;
 public import dui.gesture;
 public import dui.editor;
 public import dui.undo;

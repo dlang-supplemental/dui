@@ -35,6 +35,9 @@ enum SurfaceRole : ubyte
     alertSuccess,
     alertWarning,
     alertDestructive,
+    highlightTarget,
+    titleBar,
+    windowCloseHover,
 }
 
 /// Per-node styling hints attached during `DuiApp.rebuild()`.
@@ -48,6 +51,7 @@ struct NodePaintHint
     bool disabled;
     bool selected;
     bool border;
+    bool centerText;
     float radiusOverride = -1;
 }
 
@@ -139,6 +143,17 @@ Widget hintSurface(Widget w, SurfaceRole role, bool border = false, float radius
         h.surfaceRole = role;
         h.border = border;
         h.radiusOverride = radiusOverride;
+    }
+    return w;
+}
+
+/// Mark a button's label as horizontally centered (used by `IconButton`).
+Widget hintCenteredText(Widget w, bool centered = true) @trusted nothrow
+{
+    if (activeHints !is null && w.id.valid)
+    {
+        ref h = activeHints.getOrCreate(w.id);
+        h.centerText = centered;
     }
     return w;
 }
@@ -271,6 +286,19 @@ private void paintSurfaceRole(ref DisplayList list, ref Node n, const ref NodePa
         list.fillRoundedRect(n.x, n.y, n.w, n.h, m.radiusGroup, c.mutedBackground);
         list.strokeRect(n.x, n.y, n.w, n.h, c.destructive);
         break;
+    case SurfaceRole.highlightTarget:
+        list.fillRoundedRect(n.x, n.y, n.w, n.h, m.radiusGroup, c.highlightTint);
+        list.strokeRect(n.x, n.y, n.w, n.h, c.focusRing, 2);
+        break;
+    case SurfaceRole.titleBar:
+        list.fillRect(n.x, n.y, n.w, n.h, c.toolbarBackground);
+        break;
+    case SurfaceRole.windowCloseHover:
+        if (pressed)
+            list.fillRoundedRect(n.x, n.y, n.w, n.h, 4, lerpColor(c.destructive, ColorRgba.rgb(0, 0, 0), 0.2f));
+        else if (hovered)
+            list.fillRoundedRect(n.x, n.y, n.w, n.h, 4, c.destructive);
+        break;
     }
 }
 
@@ -300,16 +328,29 @@ private void paintButtonNode(ref DisplayList list, ref Node n, const ref NodePai
     const m = tokens.metrics;
     const variant = h.hasButtonVariant ? h.buttonVariant : ButtonVariant.accent;
     const radius = h.radiusOverride >= 0 ? h.radiusOverride : m.radiusControl;
+    const bool boldText = variant == ButtonVariant.accent || variant == ButtonVariant.destructive || h.selected || n.bold;
+
+    float textXFor(const(char)[] txt) @safe nothrow
+    {
+        if (h.centerText)
+        {
+            const tw = measureText(txt, n.fontSize, boldText, n.fontFamily);
+            return n.x + (n.w - tw) * 0.5f;
+        }
+        if (variant == ButtonVariant.link)
+            return n.x + n.padX;
+        return n.x + n.padX + 8;
+    }
 
     if (h.disabled)
     {
-        if (variant != ButtonVariant.plain)
+        if (variant != ButtonVariant.plain && variant != ButtonVariant.link)
         {
             list.fillRoundedRect(n.x, n.y, n.w, n.h, radius, c.disabledBackground);
             list.strokeRect(n.x, n.y, n.w, n.h, c.controlBorder);
         }
-        list.textRun(n.x + n.padding + 8, n.y + n.h * 0.5f + n.fontSize * 0.35f,
-            n.fontSize, n.bold, n.text, c.disabledLabel);
+        list.textRun(textXFor(n.text), n.y + n.h * 0.5f + n.fontSize * 0.35f,
+            n.fontSize, boldText, n.text, c.disabledLabel, n.fontFamily);
         return;
     }
 
@@ -318,6 +359,7 @@ private void paintButtonNode(ref DisplayList list, ref Node n, const ref NodePai
     ColorRgba fg;
     bool drawBg = true;
     bool drawBorder = false;
+    bool drawUnderline = false;
 
     final switch (variant)
     {
@@ -376,6 +418,23 @@ private void paintButtonNode(ref DisplayList list, ref Node n, const ref NodePai
         fg = h.selected ? c.label : c.secondaryLabel;
         drawBorder = h.selected;
         break;
+    case ButtonVariant.link:
+        drawBg = false;
+        if (pressed)
+        {
+            fg = lerpColor(c.link, c.label, 0.2f);
+            drawUnderline = true;
+        }
+        else if (hovered)
+        {
+            fg = c.link;
+            drawUnderline = true;
+        }
+        else
+        {
+            fg = h.selected ? c.link : c.secondaryLabel;
+        }
+        break;
     }
 
     if (drawBg)
@@ -385,9 +444,14 @@ private void paintButtonNode(ref DisplayList list, ref Node n, const ref NodePai
     if (focused)
         paintFocusRing(list, n, c);
 
-    const bool boldText = variant == ButtonVariant.accent || variant == ButtonVariant.destructive || h.selected || n.bold;
-    list.textRun(n.x + n.padding + 8, n.y + n.h * 0.5f + n.fontSize * 0.35f,
-        n.fontSize, boldText, n.text, fg);
+    const tx = textXFor(n.text);
+    const ty = n.y + n.h * 0.5f + n.fontSize * 0.35f;
+    list.textRun(tx, ty, n.fontSize, boldText, n.text, fg, n.fontFamily);
+    if (drawUnderline && n.text.length)
+    {
+        const tw = measureText(n.text, n.fontSize, boldText, n.fontFamily);
+        list.line(tx, ty + 2.0f, tx + tw, ty + 2.0f, 1.0f, fg);
+    }
 }
 
 private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList list,
@@ -400,6 +464,9 @@ private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList lis
     const bool hovered = interaction.hovered.valid && interaction.hovered.index == id.index;
     const bool pressed = interaction.pressed.valid && interaction.pressed.index == id.index;
 
+    const hasTransform = !n.transform.isIdentity();
+    if (hasTransform)
+        list.pushTransform(n.transform, n.x, n.y, n.w, n.h);
     const clip = n.clipContent || n.kind == NodeKind.ScrollView;
     if (clip)
         list.clipPush(n.x, n.y, n.w, n.h);
@@ -418,6 +485,30 @@ private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList lis
         paintSurfaceRole(list, n, h, tokens, hovered, pressed);
         if (focused && n.focusable)
             paintFocusRing(list, n, c);
+        break;
+    case NodeKind.Icon:
+        paintSurfaceRole(list, n, h, tokens, hovered, pressed);
+        if (n.icon !is null)
+        {
+            IconPalette pal;
+            pal.fg = c.label;
+            pal.muted = c.secondaryLabel;
+            pal.accent = c.focusRing;
+            pal.danger = c.destructive;
+            pal.success = c.success;
+            pal.warning = c.warning;
+            if (h.surfaceRole == SurfaceRole.badgeAccent || h.surfaceRole == SurfaceRole.tooltip
+                || (h.surfaceRole == SurfaceRole.windowCloseHover && (hovered || pressed)))
+                pal.fg = c.onAccent;
+            if (h.disabled)
+            {
+                pal.fg = c.disabledLabel;
+                pal.muted = c.disabledLabel;
+                pal.accent = c.disabledLabel;
+            }
+            emitIcon(list, n.icon, n.x + n.padX, n.y + n.padY,
+                n.w - n.padX * 2, n.h - n.padY * 2, pal);
+        }
         break;
     case NodeKind.Canvas:
         list.fillRect(n.x, n.y, n.w, n.h,
@@ -438,8 +529,22 @@ private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList lis
             col = c.onAccent;
         else if (h.surfaceRole == SurfaceRole.badgeDestructive)
             col = c.onDestructive;
-        list.textRun(n.x + n.padding, n.y + n.padding + n.fontSize,
-            n.fontSize, n.bold, n.text, col);
+        if (n.wrap && n.w > 0)
+        {
+            auto lines = wrapTextLines(n.text, n.w - n.padX * 2, n.fontSize, n.bold, n.fontFamily);
+            const lineH = n.fontSize * (n.bold ? 1.4f : 1.3f);
+            float ly = n.y + n.padY + n.fontSize;
+            foreach (line; lines)
+            {
+                list.textRun(n.x + n.padX, ly, n.fontSize, n.bold, line, col, n.fontFamily);
+                ly += lineH;
+            }
+        }
+        else
+        {
+            list.textRun(n.x + n.padX, n.y + n.padY + n.fontSize,
+                n.fontSize, n.bold, n.text, col, n.fontFamily);
+        }
         break;
     case NodeKind.Button:
         paintButtonNode(list, n, h, tokens, focused, hovered, pressed);
@@ -455,23 +560,23 @@ private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList lis
         if (n.multiline)
         {
             const lineH = n.fontSize * 1.35f;
-            float ly = n.y + n.padding + n.fontSize;
+            float ly = n.y + n.padY + n.fontSize;
             size_t start = 0;
             foreach (i, ch; shown)
             {
                 if (ch == '\n')
                 {
-                    list.textRun(n.x + n.padding + 6, ly, n.fontSize, n.bold, shown[start .. i], tcol);
+                    list.textRun(n.x + n.padX + 6, ly, n.fontSize, n.bold, shown[start .. i], tcol, n.fontFamily);
                     ly += lineH;
                     start = i + 1;
                 }
             }
-            list.textRun(n.x + n.padding + 6, ly, n.fontSize, n.bold, shown[start .. $], tcol);
+            list.textRun(n.x + n.padX + 6, ly, n.fontSize, n.bold, shown[start .. $], tcol, n.fontFamily);
         }
         else
         {
-            list.textRun(n.x + n.padding + 6, n.y + n.h * 0.5f + n.fontSize * 0.35f,
-                n.fontSize, n.bold, shown, tcol);
+            list.textRun(n.x + n.padX + 6, n.y + n.h * 0.5f + n.fontSize * 0.35f,
+                n.fontSize, n.bold, shown, tcol, n.fontFamily);
         }
         break;
     case NodeKind.CheckBox:
@@ -484,12 +589,14 @@ private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList lis
 
     if (clip)
         list.clipPop();
+    if (hasTransform)
+        list.popTransform();
 }
 
 private void paintCheckBox(ref DisplayList list, ref Node n, const ref ThemeColors c, bool focused) @safe nothrow
 {
     const box = n.fontSize;
-    const bx = n.x + n.padding;
+    const bx = n.x + n.padX;
     const by = n.y + (n.h - box) * 0.5f;
     list.strokeRect(bx, by, box, box, focused ? c.focusRing : c.checkboxStroke);
     if (n.checked)
@@ -501,6 +608,6 @@ private void paintCheckBox(ref DisplayList list, ref Node n, const ref ThemeColo
         list.pathLineTo(bx + box * 0.8f, by + box * 0.28f);
         list.pathStroke(2, c.onAccent);
     }
-    list.textRun(n.x + n.padding + box + 6, n.y + n.h * 0.5f + n.fontSize * 0.35f,
-        n.fontSize, false, n.text, c.label);
+    list.textRun(n.x + n.padX + box + 6, n.y + n.h * 0.5f + n.fontSize * 0.35f,
+        n.fontSize, false, n.text, c.label, n.fontFamily);
 }

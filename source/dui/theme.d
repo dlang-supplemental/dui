@@ -54,6 +54,8 @@ struct ThemeColors
     ColorRgba success;
     ColorRgba warning;
     ColorRgba backdrop;
+    ColorRgba link;
+    ColorRgba highlightTint;
 }
 
 /// Clean desktop type scale + spacing (logical px).
@@ -140,6 +142,7 @@ enum ButtonVariant : ubyte
     plain,
     bordered,
     segmented,
+    link,
 }
 
 ColorRgba lerpColor(ColorRgba a, ColorRgba b, float t) @safe @nogc pure nothrow
@@ -195,6 +198,8 @@ ThemeColors lerpThemeColors(ThemeColors from, ThemeColors to, float t) @safe @no
     out_.success = lerpColor(from.success, to.success, t);
     out_.warning = lerpColor(from.warning, to.warning, t);
     out_.backdrop = lerpColor(from.backdrop, to.backdrop, t);
+    out_.link = lerpColor(from.link, to.link, t);
+    out_.highlightTint = lerpColor(from.highlightTint, to.highlightTint, t);
     return out_;
 }
 
@@ -299,6 +304,8 @@ private ThemeTokens lightTokens() @safe @nogc pure nothrow
     t.colors.success = ColorRgba.rgb(22, 163, 74);
     t.colors.warning = ColorRgba.rgb(217, 119, 6);
     t.colors.backdrop = ColorRgba(0, 0, 0, 110);
+    t.colors.link = ColorRgba.rgb(37, 99, 235);
+    t.colors.highlightTint = ColorRgba.rgba(59, 130, 246, 28);
     return t;
 }
 
@@ -345,6 +352,8 @@ private ThemeTokens darkTokens() @safe @nogc pure nothrow
     t.colors.success = ColorRgba.rgb(34, 197, 94);
     t.colors.warning = ColorRgba.rgb(245, 158, 11);
     t.colors.backdrop = ColorRgba(0, 0, 0, 150);
+    t.colors.link = ColorRgba.rgb(96, 165, 250);
+    t.colors.highlightTint = ColorRgba.rgba(96, 165, 250, 36);
     return t;
 }
 

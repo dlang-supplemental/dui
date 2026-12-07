@@ -3,6 +3,7 @@ module dui.app;
 
 import dew;
 import dew.layout;
+import dew.inspect;
 import dui.state;
 import dui.theme;
 import dui.theme_paint;
@@ -21,6 +22,9 @@ struct DuiApp
     ThemePaintHints paintHints;
     NodeId hoveredNode;
     NodeId pressedNode;
+    /// Toggle live box-model + overflow inspector overlay (e.g. via F12).
+    bool inspectorEnabled;
+    LayoutIssue[] lastAuditIssues;
 
     void init(RootBuilder builder, RenderBackend backend = null) @safe
     {
@@ -76,7 +80,12 @@ struct DuiApp
         dew.list.clear();
         auto interaction = PaintInteractionState(dew.focused, hoveredNode, pressedNode);
         paintThemedTree(dew.ui.store, dew.root, dew.list, theme.current, paintHints, interaction);
-        dew.list.applyContentScale(dew.contentScale);
+        if (inspectorEnabled)
+        {
+            lastAuditIssues = auditLayout(dew.ui.store, dew.root, dew.list);
+            paintInspectorOverlay(dew.ui.store, dew.root, dew.list, hoveredNode, lastAuditIssues);
+        }
+        dew.list.applyContentScale(dew.effectiveScale);
         if (dew.backend !is null)
             dew.backend.present(dew.list, cast(uint) dew.physicalWidth, cast(uint) dew.physicalHeight);
     }
@@ -138,14 +147,16 @@ private NodeId hitTestInteractive(ref NodeStore store, NodeId id, float px, floa
     if (!id.valid)
         return NodeId.init;
     ref Node n = store[id];
-    const inside = px >= n.x && py >= n.y && px <= n.x + n.w && py <= n.y + n.h;
+    float lx = px, ly = py;
+    n.transform.inversePoint(lx, ly, n.x, n.y, n.w, n.h);
+    const inside = lx >= n.x && ly >= n.y && lx <= n.x + n.w && ly <= n.y + n.h;
     if (!inside && n.clipContent)
         return NodeId.init;
 
     NodeId found;
     for (auto ch = n.firstChild; ch.valid; ch = store[ch].nextSibling)
     {
-        auto sub = hitTestInteractive(store, ch, px, py);
+        auto sub = hitTestInteractive(store, ch, lx, ly);
         if (sub.valid)
             found = sub;
     }

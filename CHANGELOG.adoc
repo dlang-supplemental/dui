@@ -1,5 +1,16 @@
 = changelog
 
+== 2026-12-07
+
+=== Rimless title bar, vector icon buttons, breadcrumbs, mouse nav, deep linking & badge polish (0.1.7)
+
+* Bumped `dew` dependency to `~>0.1.10`.
+* Added `WindowTitleBar`, `WindowControlActions`, `VectorIcon`, `VectorIconButton`, `IconLabelButton`, `Hyperlink`, `ButtonVariant.link`, and `BreadcrumbBar`.
+* Fixed `StyledButton` bold/measurement consistency and `Badge` horizontal pill padding (`paddingXY(10, 4)` + readable `LabelStyle.tertiary`).
+* Upgraded `NavStack` with forward history + automatic mouse Back/Forward and `Alt+Left`/`Alt+Right` navigation, and added generic `PageNavigator!Route`.
+* Added `dui.deep_link` (`DeepLinkController`, `settingAnchor`, `resolveDeepLinkScroll`) for reusable scroll-to-and-highlight setting deep links.
+* Wired `DuiApp.inspectorEnabled` to `dew.inspect` (`auditLayout` + `paintInspectorOverlay`).
+
 == 2026-12-06
 
 === CI macos-15
