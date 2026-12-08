@@ -46,7 +46,28 @@ bool copyText(string utf8) @trusted
     }
     else
     {
-        // Non-Windows hosts: leave a hook for Wayland/X11 later.
+        import std.process : Config, pipeProcess, Redirect, wait;
+
+        version (OSX)
+            auto candidates = [["pbcopy"]];
+        else
+            auto candidates = [["wl-copy"], ["xclip", "-selection", "clipboard"], ["xsel", "--clipboard", "--input"]];
+
+        foreach (cmd; candidates)
+        {
+            try
+            {
+                auto p = pipeProcess(cmd, Redirect.stdin | Redirect.stdout | Redirect.stderr,
+                    null, Config.suppressConsole);
+                p.stdin.rawWrite(utf8);
+                p.stdin.close();
+                if (wait(p.pid) == 0)
+                    return true;
+            }
+            catch (Exception)
+            {
+            }
+        }
         return false;
     }
 }

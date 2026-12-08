@@ -20,6 +20,7 @@ public import dui.clipboard;
 public import dui.theme;
 public import dui.theme_paint;
 public import dui.components;
+public import dui.updates_diagnostics;
 
 enum string duiVersion = {
     import std.string : strip;

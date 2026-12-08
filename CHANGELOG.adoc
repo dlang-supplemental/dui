@@ -2,6 +2,11 @@
 
 == 2026-12-07
 
+=== Updates & Diagnostics settings widget & POSIX clipboard (0.1.8)
+
+* Added `dui.updates_diagnostics` (`UpdatesDiagnosticsSection`, `UpdatesDiagnosticsModel`, `UpdatesDiagnosticsActions`) implementing the standardized 3-card Settings layout (**Version & Updates**, **Debug Information**, **Application Logs**) with `DeepLinkController` anchors and light/dark theme token support.
+* Added POSIX clipboard backends (`pbcopy`, `wl-copy`, `xclip`, `xsel`) to `dui.clipboard.copyText` alongside the existing Win32 implementation.
+
 === Rimless title bar, vector icon buttons, breadcrumbs, mouse nav, deep linking & badge polish (0.1.7)
 
 * Bumped `dew` dependency to `~>0.1.10`.
