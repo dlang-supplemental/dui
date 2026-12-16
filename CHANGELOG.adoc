@@ -1,5 +1,13 @@
 = changelog
 
+== 2026-12-15
+
+=== Clip culling & button text centering/clipping (0.1.9)
+
+* Bumped `dew` dependency to `~>0.1.11`.
+* Added active clip-rect visibility culling in `dui.theme_paint` so `ScrollView` / clipped containers skip emitting offscreen paint commands.
+* Fixed `paintButtonNode` to horizontally center filled/bordered button labels and clip non-link button text cleanly inside button bounds.
+
 == 2026-12-07
 
 === Updates & Diagnostics settings widget & POSIX clipboard (0.1.8)

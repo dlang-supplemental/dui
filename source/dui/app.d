@@ -16,6 +16,7 @@ struct DuiApp
     App dew;
     RootBuilder buildRoot;
     bool needsRebuild = true;
+    private bool skipNextLayout;
     /// When true, `frame` paints with `theme.current` instead of dew defaults.
     bool themedPaint = true;
     ThemeController theme;
@@ -55,6 +56,7 @@ struct DuiApp
         if (buildRoot !is null)
             dew.setRoot(buildRoot(dew.ui));
         needsRebuild = false;
+        skipNextLayout = false;
     }
 
     /// Advance theme color animation then layout/paint. Pass `dtMs` each frame when animating.
@@ -76,7 +78,9 @@ struct DuiApp
     {
         if (dew.scaleSource !is null)
             dew.contentScale = dew.scaleSource.contentScale();
-        layoutTree(dew.ui.store, dew.root, dew.width, dew.height);
+        if (!skipNextLayout)
+            layoutTree(dew.ui.store, dew.root, dew.width, dew.height);
+        skipNextLayout = false;
         dew.list.clear();
         auto interaction = PaintInteractionState(dew.focused, hoveredNode, pressedNode);
         paintThemedTree(dew.ui.store, dew.root, dew.list, theme.current, paintHints, interaction);
@@ -134,11 +138,19 @@ struct DuiApp
     {
         dew.resize(w, h);
         needsRebuild = true;
+        skipNextLayout = false;
     }
 
     void requestRebuild() @safe @nogc nothrow
     {
         needsRebuild = true;
+        skipNextLayout = false;
+    }
+
+    /// Skip the redundant `layoutTree` pass on the next `frame()` when host already laid out.
+    void markLayoutValid() @safe @nogc nothrow
+    {
+        skipNextLayout = true;
     }
 }
 

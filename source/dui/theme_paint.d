@@ -332,10 +332,12 @@ private void paintButtonNode(ref DisplayList list, ref Node n, const ref NodePai
 
     float textXFor(const(char)[] txt) @safe nothrow
     {
-        if (h.centerText)
+        if (h.centerText || (variant != ButtonVariant.plain && variant != ButtonVariant.link))
         {
             const tw = measureText(txt, n.fontSize, boldText, n.fontFamily);
-            return n.x + (n.w - tw) * 0.5f;
+            const minX = n.x + n.padX;
+            const centered = n.x + (n.w - tw) * 0.5f;
+            return centered > minX ? centered : minX;
         }
         if (variant == ButtonVariant.link)
             return n.x + n.padX;
@@ -349,8 +351,13 @@ private void paintButtonNode(ref DisplayList list, ref Node n, const ref NodePai
             list.fillRoundedRect(n.x, n.y, n.w, n.h, radius, c.disabledBackground);
             list.strokeRect(n.x, n.y, n.w, n.h, c.controlBorder);
         }
+        const needClip = variant != ButtonVariant.link && n.w > 2;
+        if (needClip)
+            list.clipPush(n.x + 1, n.y, n.w - 2, n.h);
         list.textRun(textXFor(n.text), n.y + n.h * 0.5f + n.fontSize * 0.35f,
             n.fontSize, boldText, n.text, c.disabledLabel, n.fontFamily);
+        if (needClip)
+            list.clipPop();
         return;
     }
 
@@ -446,17 +453,48 @@ private void paintButtonNode(ref DisplayList list, ref Node n, const ref NodePai
 
     const tx = textXFor(n.text);
     const ty = n.y + n.h * 0.5f + n.fontSize * 0.35f;
+    const needClip = variant != ButtonVariant.link && n.w > 2;
+    if (needClip)
+        list.clipPush(n.x + 1, n.y, n.w - 2, n.h);
     list.textRun(tx, ty, n.fontSize, boldText, n.text, fg, n.fontFamily);
     if (drawUnderline && n.text.length)
     {
         const tw = measureText(n.text, n.fontSize, boldText, n.fontFamily);
         list.line(tx, ty + 2.0f, tx + tw, ty + 2.0f, 1.0f, fg);
     }
+    if (needClip)
+        list.clipPop();
+}
+
+private struct ThemedClipRect
+{
+    bool active;
+    float x0, y0, x1, y1;
+
+    ThemedClipRect intersect(float nx, float ny, float nw, float nh) const @safe @nogc pure nothrow
+    {
+        const rx1 = nx + nw;
+        const ry1 = ny + nh;
+        if (!active)
+            return ThemedClipRect(true, nx, ny, rx1, ry1);
+        const ix0 = nx > x0 ? nx : x0;
+        const iy0 = ny > y0 ? ny : y0;
+        const ix1 = rx1 < x1 ? rx1 : x1;
+        const iy1 = ry1 < y1 ? ry1 : y1;
+        return ThemedClipRect(true, ix0, iy0, ix1, iy1);
+    }
+
+    bool outside(float nx, float ny, float nw, float nh) const @safe @nogc pure nothrow
+    {
+        if (!active)
+            return false;
+        return (ny + nh < y0) || (ny > y1) || (nx + nw < x0) || (nx > x1);
+    }
 }
 
 private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList list,
     const ref ThemeTokens tokens, const ref ThemePaintHints hints,
-    PaintInteractionState interaction) @safe
+    PaintInteractionState interaction, ThemedClipRect clipRect = ThemedClipRect.init) @safe
 {
     ref Node n = store[id];
     const h = hints.lookup(id);
@@ -465,11 +503,14 @@ private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList lis
     const bool pressed = interaction.pressed.valid && interaction.pressed.index == id.index;
 
     const hasTransform = !n.transform.isIdentity();
+    if (!hasTransform && clipRect.outside(n.x, n.y, n.w, n.h))
+        return;
     if (hasTransform)
         list.pushTransform(n.transform, n.x, n.y, n.w, n.h);
     const clip = n.clipContent || n.kind == NodeKind.ScrollView;
     if (clip)
         list.clipPush(n.x, n.y, n.w, n.h);
+    const childClip = clip ? (hasTransform ? ThemedClipRect.init : clipRect.intersect(n.x, n.y, n.w, n.h)) : (hasTransform ? ThemedClipRect.init : clipRect);
 
     const c = tokens.colors;
     const m = tokens.metrics;
@@ -585,7 +626,7 @@ private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList lis
     }
 
     for (auto ch = n.firstChild; ch.valid; ch = store[ch].nextSibling)
-        paintThemedNode(store, ch, list, tokens, hints, interaction);
+        paintThemedNode(store, ch, list, tokens, hints, interaction, childClip);
 
     if (clip)
         list.clipPop();
