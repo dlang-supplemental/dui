@@ -62,6 +62,10 @@ struct NodePaintHint
     float radiusOverride = -1;
     float hoverAnimAlpha = 1.0f;
     size_t editStatePtr;
+    BorderLayer[] borderLayers;
+    bool hasOutlineOverride;
+    OutlineStyle outlineOverride;
+    float focusOutlineOffset = 1.5f;
     CustomPaintFn customPaint;
     CustomPaintFn postPaint;
 }
@@ -213,6 +217,40 @@ Widget hintPostPaint(Widget w, CustomPaintFn fn) @trusted nothrow
     return w;
 }
 
+/// Attach layered CSS-style borders (supporting solid or gradient strokes with alpha and insets).
+Widget hintBorders(Widget w, BorderLayer[] layers) @trusted nothrow
+{
+    if (activeHints !is null && w.id.valid && layers.length)
+    {
+        ref h = activeHints.getOrCreate(w.id);
+        h.borderLayers = layers;
+    }
+    return w;
+}
+
+/// Attach an explicit CSS-style outline drawn outside (or inset via negative offset) the border box.
+Widget hintOutline(Widget w, OutlineStyle outline) @trusted nothrow
+{
+    if (activeHints !is null && w.id.valid)
+    {
+        ref h = activeHints.getOrCreate(w.id);
+        h.hasOutlineOverride = true;
+        h.outlineOverride = outline;
+    }
+    return w;
+}
+
+/// Adjust default keyboard focus outline offset for a node (e.g. `-0.5f` for segmented controls).
+Widget hintFocusOutlineOffset(Widget w, float offset) @trusted nothrow
+{
+    if (activeHints !is null && w.id.valid)
+    {
+        ref h = activeHints.getOrCreate(w.id);
+        h.focusOutlineOffset = offset;
+    }
+    return w;
+}
+
 void paintThemedTree(ref NodeStore store, NodeId root, ref DisplayList list,
     const ref ThemeTokens tokens, const ref ThemePaintHints hints,
     PaintInteractionState interaction = PaintInteractionState.init) @safe
@@ -222,9 +260,12 @@ void paintThemedTree(ref NodeStore store, NodeId root, ref DisplayList list,
     paintThemedNode(store, root, list, tokens, hints, interaction);
 }
 
-private void paintFocusRing(ref DisplayList list, ref Node n, const ref ThemeColors c) @safe nothrow
+private void paintFocusRing(ref DisplayList list, ref Node n, const ref NodePaintHint h,
+    const ref ThemeTokens tokens) @safe nothrow
 {
-    list.strokeRect(n.x - 1.5f, n.y - 1.5f, n.w + 3f, n.h + 3f, c.focusRing);
+    const r = h.radiusOverride >= 0 ? h.radiusOverride : tokens.metrics.radiusControl;
+    list.strokeOutline(n.x, n.y, n.w, n.h, r,
+        OutlineStyle.solid(tokens.colors.focusRing, 1.5f, h.focusOutlineOffset));
 }
 
 private void paintSurfaceRole(ref DisplayList list, ref Node n, const ref NodePaintHint h,
@@ -517,8 +558,12 @@ private void paintButtonNode(ref DisplayList list, ref Node n, const ref NodePai
         list.fillRoundedRect(n.x, n.y, n.w, n.h, radius, bg);
     if (drawBorder)
         list.strokeRect(n.x, n.y, n.w, n.h, borderCol);
+    if (h.borderLayers.length)
+        list.strokeBorders(n.x, n.y, n.w, n.h, radius, h.borderLayers);
     if (focused)
-        paintFocusRing(list, n, c);
+        paintFocusRing(list, n, h, tokens);
+    if (h.hasOutlineOverride && h.outlineOverride.enabled)
+        list.strokeOutline(n.x, n.y, n.w, n.h, radius, h.outlineOverride);
 
     const tx = textXFor(n.text);
     const ty = n.y + n.h * 0.5f + n.fontSize * 0.35f;
@@ -593,8 +638,14 @@ private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList lis
     case NodeKind.Spacer:
     case NodeKind.Custom:
         paintSurfaceRole(list, n, h, tokens, hovered, pressed);
+        if (h.borderLayers.length)
+            list.strokeBorders(n.x, n.y, n.w, n.h,
+                h.radiusOverride >= 0 ? h.radiusOverride : m.radiusControl, h.borderLayers);
         if (focused && n.focusable)
-            paintFocusRing(list, n, c);
+            paintFocusRing(list, n, h, tokens);
+        if (h.hasOutlineOverride && h.outlineOverride.enabled)
+            list.strokeOutline(n.x, n.y, n.w, n.h,
+                h.radiusOverride >= 0 ? h.radiusOverride : m.radiusControl, h.outlineOverride);
         break;
     case NodeKind.Icon:
         paintSurfaceRole(list, n, h, tokens, hovered, pressed);
@@ -715,7 +766,9 @@ private void paintTextField(ref DisplayList list, ref Node n, const ref NodePain
     list.fillRoundedRect(n.x, n.y, n.w, n.h, m.radiusControl, bgCol);
     list.strokeRoundedRect(n.x, n.y, n.w, n.h, m.radiusControl, focused ? c.focusRing : c.controlBorder);
     if (focused)
-        paintFocusRing(list, n, c);
+        paintFocusRing(list, n, h, tokens);
+    if (h.hasOutlineOverride && h.outlineOverride.enabled)
+        list.strokeOutline(n.x, n.y, n.w, n.h, m.radiusControl, h.outlineOverride);
 
     float sx = n.textScrollX;
     float sy = n.textScrollY;
@@ -835,4 +888,43 @@ private void paintTextField(ref DisplayList list, ref Node n, const ref NodePain
         const cx = innerX - sx + measureText(n.text[0 .. cPos], n.fontSize, n.bold, n.fontFamily);
         list.fillRect(cx, caretTop, 1.5f, n.fontSize * 1.15f, c.focusRing);
     }
+}
+
+unittest
+{
+    import dew.layout : layoutTree;
+
+    UiBuilder ui;
+    ThemePaintHints hints;
+    beginUi(ui);
+    beginPaintHints(hints);
+    scope (exit)
+    {
+        endPaintHints();
+        endUi();
+    }
+
+    auto box = Container().width(120).height(32);
+    hintSurface(box, SurfaceRole.tabActive, false, 6f);
+    hintBorders(box, [
+        BorderLayer.solid(ColorRgba.rgb(40, 40, 48), 1f, 0f),
+        BorderLayer.gradient(ColorRgba.rgba(255, 255, 255, 96), ColorRgba.rgba(255, 255, 255, 0), 1f, 90f, 1f),
+    ]);
+    hintOutline(box, OutlineStyle.solid(ColorRgba.rgb(59, 130, 246), 1.5f, 2f));
+    layoutTree(ui.store, box.id, 120, 32);
+
+    DisplayList list;
+    paintThemedTree(ui.store, box.id, list, Theme.dark().tokens, hints);
+
+    size_t gradStrokes;
+    bool foundOutset;
+    foreach (ref cmd; list.cmds)
+    {
+        if (cmd.op == DrawOp.StrokeRect && cmd.hasGradient)
+            gradStrokes++;
+        if (cmd.op == DrawOp.StrokeRect && cmd.x == -2f && cmd.w == 124f)
+            foundOutset = true;
+    }
+    assert(gradStrokes == 1);
+    assert(foundOutset);
 }

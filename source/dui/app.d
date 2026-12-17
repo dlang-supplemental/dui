@@ -41,6 +41,7 @@ struct DuiApp
     {
         buildRoot = builder;
         theme.reset(ThemeMode.light);
+        dew.windowBackground = theme.current.colors.windowBackground;
         if (backend !is null)
             dew.backend = backend;
         beginUi(dew.ui);
@@ -116,7 +117,9 @@ struct DuiApp
         if (!skipNextLayout)
             layoutTree(dew.ui.store, dew.root, dew.width, dew.height);
         skipNextLayout = false;
+        dew.windowBackground = theme.current.colors.windowBackground;
         dew.list.clear();
+        dew.list.renderPolicy = dew.renderPolicy;
         auto interaction = PaintInteractionState(dew.focused, hoveredNode, pressedNode);
         paintThemedTree(dew.ui.store, dew.root, dew.list, theme.current, paintHints, interaction);
         scrollbars.paint(dew.ui.store, dew.list, theme.current.colors, lastPointerX, lastPointerY);

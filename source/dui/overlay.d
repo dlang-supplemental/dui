@@ -31,6 +31,8 @@ struct OverlayManager
     NodeId overlayRoot;
     ThemePaintHints overlayHints;
     OverlayRect bounds;
+    NodeId overlayHovered;
+    NodeId overlayPressed;
 
     void delegate(float w, float h) @safe onResized;
     void delegate() @safe onDismiss;
@@ -49,6 +51,8 @@ struct OverlayManager
             return;
         activeId = null;
         overlayRoot = NodeId.init;
+        overlayHovered = NodeId.init;
+        overlayPressed = NodeId.init;
         overlayBuilder.store.clear();
         overlayHints.clear();
         resizing = false;
@@ -120,7 +124,8 @@ struct OverlayManager
         // Soft drop-shadow behind floating surface
         list.fillRoundedRect(px + 2, py + 4, pw, ph, tokens.metrics.radiusGroup + 1,
             ColorRgba(0, 0, 0, 48));
-        paintThemedTree(overlayBuilder.store, overlayRoot, list, tokens, overlayHints, interaction);
+        auto ovInteraction = PaintInteractionState(interaction.focused, overlayHovered, overlayPressed);
+        paintThemedTree(overlayBuilder.store, overlayRoot, list, tokens, overlayHints, ovInteraction);
 
         if (resizable)
         {
@@ -183,6 +188,19 @@ struct OverlayManager
 
         if (overlayRoot.valid)
         {
+            auto hit = hitInteractive(overlayBuilder.store, overlayRoot, ev.x, ev.y, ev);
+            if (ev.phase == PointerPhase.Move)
+                overlayHovered = hit;
+            else if (ev.phase == PointerPhase.Down)
+            {
+                overlayHovered = hit;
+                overlayPressed = hit;
+            }
+            else if (ev.phase == PointerPhase.Up || ev.phase == PointerPhase.Cancel)
+            {
+                overlayPressed = NodeId.init;
+                overlayHovered = ev.phase == PointerPhase.Up ? hit : NodeId.init;
+            }
             router.dispatch(overlayBuilder.store, overlayRoot, ev);
             return true;
         }
