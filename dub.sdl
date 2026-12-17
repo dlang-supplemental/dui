@@ -3,12 +3,12 @@ description "App-kit on top of dew — state helpers and higher-level UI sugar f
 authors "amdphreak"
 copyright "Copyright © 2026, dlang-supplemental contributors"
 license "BSL-1.0"
-version "0.1.9"
+version "0.1.10"
 
 targetType "library"
 targetName "dui"
 
-dependency "dew" repository="git+https://github.com/dlang-supplemental/dew.git" version="fc2e78af747babf05d5ed4f41d3d5a7b1a23fe0a"
+dependency "dew" repository="git+https://github.com/dlang-supplemental/dew.git" version="8ece893984d3f4f06318ba460a10c78aee4bccb7"
 dependency "tgc" version="~>0.2.0"
 
 libs "user32" platform="windows"
