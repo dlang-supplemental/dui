@@ -62,7 +62,7 @@ struct NodePaintHint
     float radiusOverride = -1;
     float hoverAnimAlpha = 1.0f;
     size_t editStatePtr;
-    BorderLayer[] borderLayers;
+    const(BorderLayer)[] borderLayers;
     bool hasOutlineOverride;
     OutlineStyle outlineOverride;
     float focusOutlineOffset = 1.5f;
@@ -218,7 +218,7 @@ Widget hintPostPaint(Widget w, CustomPaintFn fn) @trusted nothrow
 }
 
 /// Attach layered CSS-style borders (supporting solid or gradient strokes with alpha and insets).
-Widget hintBorders(Widget w, BorderLayer[] layers) @trusted nothrow
+Widget hintBorders(Widget w, const(BorderLayer)[] layers) @trusted nothrow
 {
     if (activeHints !is null && w.id.valid && layers.length)
     {

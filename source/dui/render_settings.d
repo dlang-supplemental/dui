@@ -142,20 +142,26 @@ unittest
     RenderPolicy policy;
     DuiApp app;
     app.init((ref UiBuilder ui) @safe {
-        return RenderingSettingsCard(policy, (RenderPolicy next) @safe { policy = next; });
+        return RenderingSettingsCard(policy, (RenderPolicy next) @safe {
+            policy = next;
+            app.requestRebuild();
+        });
     }, new SoftwareBackend(720, 420));
 
     app.dew.resize(720, 420);
     app.frame();
 
-    bool clickedGrayscale, clickedLinear;
-    foreach (ref n; app.dew.ui.store.nodes)
+    bool clickLabel(string txt)
     {
-        if (n.kind == NodeKind.Button && n.text == "Grayscale")
-            clickedGrayscale = app.tap(n.x + n.w * 0.5f, n.y + n.h * 0.5f);
-        else if (n.kind == NodeKind.Button && n.text == "Linear AA")
-            clickedLinear = app.tap(n.x + n.w * 0.5f, n.y + n.h * 0.5f);
+        foreach (ref n; app.dew.ui.store.nodes)
+            if (n.kind == NodeKind.Button && n.text == txt)
+                return app.tap(n.x + n.w * 0.5f, n.y + n.h * 0.5f);
+        return false;
     }
-    assert(clickedGrayscale && policy.fontSmoothing == FontSmoothingMode.grayscale);
-    assert(clickedLinear && policy.vectorSmoothing == VectorSmoothingMode.linearAA);
+
+    assert(clickLabel("Grayscale"));
+    assert(policy.fontSmoothing == FontSmoothingMode.grayscale);
+    assert(clickLabel("Linear AA"));
+    assert(policy.fontSmoothing == FontSmoothingMode.grayscale);
+    assert(policy.vectorSmoothing == VectorSmoothingMode.linearAA);
 }
