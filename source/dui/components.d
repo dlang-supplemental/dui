@@ -2,6 +2,8 @@
 module dui.components;
 
 import dew;
+import dui.anim;
+import dui.icons_lucide;
 import dui.state;
 import dui.theme;
 import dui.theme_paint;
@@ -186,6 +188,53 @@ Widget IconLabelButton(const(IconGlyph)* glyph, const(char)[] label, ClickHandle
         border = true;
     }
     return hintSurface(row, role, border, 6);
+}
+
+/// Soft rounded `X` close/hide button modeled after Google Antigravity (0.1s ease-out transparent -> red fade on hover).
+Widget SoftCloseButton(ClickHandler onClick, AnimationRegistry* anims = null,
+    bool hovered = false, float boxSize = 28f, float iconSz = 14f, string animKey = "soft-close") @safe
+{
+    float alpha = hovered ? 1.0f : 0.0f;
+    if (anims !is null)
+    {
+        anims.animateTo(animKey, hovered ? 1.0f : 0.0f, 100f, 0.0f);
+        alpha = anims.get(animKey, alpha);
+    }
+    const pad = (boxSize - iconSz) * 0.5f;
+    auto ic = Icon(lucideX(), iconSz).width(iconSz).height(iconSz);
+    auto box = HStack(ic)
+        .width(boxSize)
+        .height(boxSize)
+        .padding(pad > 0 ? pad : 0)
+        .alignItems(AlignItems.Center)
+        .justifyContent(JustifyContent.Center)
+        .focusable(true)
+        .touchFriendly(true)
+        .cursor(CursorShape.Pointer);
+    if (onClick !is null)
+        box = box.onClick(onClick);
+    auto w = hintSurface(box, SurfaceRole.windowCloseHover, false, 8f);
+    return hintHoverAlpha(w, alpha);
+}
+
+/// Icon button whose border/background stays hidden until hovered or active (e.g. Pin button).
+Widget GhostIconButton(const(IconGlyph)* glyph, ClickHandler onClick, bool active = false,
+    float boxSize = 28f, float iconSz = 15f) @safe
+{
+    const pad = (boxSize - iconSz) * 0.5f;
+    auto ic = Icon(glyph, iconSz).width(iconSz).height(iconSz);
+    auto box = HStack(ic)
+        .width(boxSize)
+        .height(boxSize)
+        .padding(pad > 0 ? pad : 0)
+        .alignItems(AlignItems.Center)
+        .justifyContent(JustifyContent.Center)
+        .focusable(true)
+        .touchFriendly(true)
+        .cursor(CursorShape.Pointer);
+    if (onClick !is null)
+        box = box.onClick(onClick);
+    return hintSurface(box, active ? SurfaceRole.listRowSelected : SurfaceRole.listRow, active, 6f);
 }
 
 /// Interactive text link (turns accent color and underlines on hover).

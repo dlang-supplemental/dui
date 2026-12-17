@@ -1,32 +1,66 @@
-/// Form helpers bound to `State` cells.
+/// Form helpers bound to `State` cells with full caret, selection, and `TextInputEvent` handling.
 module dui.forms;
 
 import dew;
 import dui.state;
+import dui.text_edit;
+import dui.theme_paint : hintTextEdit;
+import std.conv : to;
 
 /**
- * Text field bound to `State!string`. Rebuilds on each key assignment from the
- * host; for headless tests, assign `text.value` directly then `requestRebuild`.
+ * Text field bound to `State!string`.
+ * Uses `TextEditState` for click-to-position, selection, UTF-8 editing, and `TextInputEvent`.
  */
-Widget boundTextField(ref State!string text, const(char)[] placeholder = "…") @safe
+Widget boundTextField(ref State!string text, const(char)[] placeholder = "…",
+    void delegate() @safe onEnter = null, TextEditState explicitState = null,
+    string fieldKey = null) @trusted
 {
-    return TextField(text.value)
+    auto ptr = &text;
+    const key = fieldKey.length ? fieldKey : ("tf:" ~ to!string(cast(size_t) ptr));
+    auto es = explicitState !is null ? explicitState : textEditStateFor(key, text.value.length);
+    es.clampTo(text.value);
+
+    auto w = TextField(text.value)
         .placeholder(placeholder)
         .width(Length.percent(100))
         .height(36)
+        .clipContent(true)
+        .cursor(CursorShape.IBeam)
         .focusable()
-        .onKey((KeyEvent ev) {
-            if (ev.phase != KeyPhase.Down)
-                return;
-            if (ev.key == "Backspace")
+        .focusKey(key)
+        .caret(cast(int) es.caret, cast(int) es.anchor, cast(int) es.caret)
+        .textScroll(es.scrollX, es.scrollY)
+        .onTextInput((TextInputEvent ev) @trusted {
+            if (!ev.text.length) return;
+            *ptr = es.insertText(ptr.value, ev.text);
+        })
+        .onKey((KeyEvent ev) @trusted {
+            bool changed;
+            string cur = ptr.value;
+            if (es.handleKey(ev, cur, false, changed, onEnter))
             {
-                if (text.value.length)
-                    text = text.value[0 .. $ - 1];
-                return;
+                if (changed)
+                    *ptr = cur;
             }
-            if (ev.key.length == 1 && !ev.ctrl && !ev.alt && !ev.meta)
-                text = text.value ~ ev.key;
+        })
+        .onPointer((PointerEvent ev) @trusted {
+            if (ev.phase == PointerPhase.Down)
+            {
+                es.dragging = true;
+                const pos = es.byteOffsetAtPoint(ptr.value, ev.x, ev.y);
+                es.setCaret(pos, false, ptr.value);
+            }
+            else if (ev.phase == PointerPhase.Move && es.dragging)
+            {
+                const pos = es.byteOffsetAtPoint(ptr.value, ev.x, ev.y);
+                es.setCaret(pos, true, ptr.value);
+            }
+            else if (ev.phase == PointerPhase.Up || ev.phase == PointerPhase.Cancel)
+            {
+                es.dragging = false;
+            }
         });
+    return hintTextEdit(w, es);
 }
 
 /// Checkbox bound to `State!bool`.
@@ -65,7 +99,6 @@ unittest
     app.dew.resize(320, 200);
     app.frame();
 
-    // Focus the text field and type
     NodeId fieldId;
     foreach (i, ref n; app.dew.ui.store.nodes)
         if (n.kind == NodeKind.TextField)
@@ -75,7 +108,7 @@ unittest
         }
     assert(fieldId.valid);
     app.dew.focus(fieldId);
-    assert(app.key(keyDown("!")));
+    assert(app.textInput(textInput("!")));
     assert(name.value == "hi!");
 
     // Toggle checkbox via tap

@@ -1,39 +1,66 @@
-/// Multiline text editing helpers bound to `State`.
+/// Multiline text editing helpers bound to `State` with caret, selection, and `TextInputEvent`.
 module dui.editor;
 
 import dew;
 import dui.state;
+import dui.text_edit;
+import dui.theme_paint : hintTextEdit;
+import std.conv : to;
 
 /**
  * Multiline text area bound to `State!string`.
- * Enter inserts a newline; Backspace deletes; printable keys append.
+ * Supports click-to-position, selection, arrows/Home/End/Delete/Backspace, clipboard, and `TextInputEvent`.
  */
 Widget boundTextArea(ref State!string text, const(char)[] placeholder = "…",
-    float minHeight = 160) @safe
+    float minHeight = 160, TextEditState explicitState = null, string fieldKey = null) @trusted
 {
-    return TextField(text.value)
+    auto ptr = &text;
+    const key = fieldKey.length ? fieldKey : ("ta:" ~ to!string(cast(size_t) ptr));
+    auto es = explicitState !is null ? explicitState : textEditStateFor(key, text.value.length);
+    es.clampTo(text.value);
+
+    auto w = TextField(text.value)
         .placeholder(placeholder)
         .multiline(true)
         .width(Length.percent(100))
         .height(minHeight)
+        .clipContent(true)
+        .cursor(CursorShape.IBeam)
         .focusable()
-        .onKey((KeyEvent ev) {
-            if (ev.phase != KeyPhase.Down && ev.phase != KeyPhase.Repeat)
-                return;
-            if (ev.key == "Backspace")
+        .focusKey(key)
+        .caret(cast(int) es.caret, cast(int) es.anchor, cast(int) es.caret)
+        .textScroll(es.scrollX, es.scrollY)
+        .onTextInput((TextInputEvent ev) @trusted {
+            if (!ev.text.length) return;
+            *ptr = es.insertText(ptr.value, ev.text);
+        })
+        .onKey((KeyEvent ev) @trusted {
+            bool changed;
+            string cur = ptr.value;
+            if (es.handleKey(ev, cur, true, changed))
             {
-                if (text.value.length)
-                    text = text.value[0 .. $ - 1];
-                return;
+                if (changed)
+                    *ptr = cur;
             }
-            if (ev.key == "Enter")
+        })
+        .onPointer((PointerEvent ev) @trusted {
+            if (ev.phase == PointerPhase.Down)
             {
-                text = text.value ~ "\n";
-                return;
+                es.dragging = true;
+                const pos = es.byteOffsetAtPoint(ptr.value, ev.x, ev.y);
+                es.setCaret(pos, false, ptr.value);
             }
-            if (ev.key.length == 1 && !ev.ctrl && !ev.alt && !ev.meta)
-                text = text.value ~ ev.key;
+            else if (ev.phase == PointerPhase.Move && es.dragging)
+            {
+                const pos = es.byteOffsetAtPoint(ptr.value, ev.x, ev.y);
+                es.setCaret(pos, true, ptr.value);
+            }
+            else if (ev.phase == PointerPhase.Up || ev.phase == PointerPhase.Cancel)
+            {
+                es.dragging = false;
+            }
         });
+    return hintTextEdit(w, es);
 }
 
 unittest
@@ -60,6 +87,6 @@ unittest
     app.dew.focus(fieldId);
     assert(app.key(keyDown("Enter")));
     assert(body_.value == "a\n");
-    assert(app.key(keyDown("b")));
+    assert(app.textInput(textInput("b")));
     assert(body_.value == "a\nb");
 }

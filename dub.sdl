@@ -8,7 +8,7 @@ version "0.1.9"
 targetType "library"
 targetName "dui"
 
-dependency "dew" version="~>0.1.11"
+dependency "dew" repository="git+https://github.com/dlang-supplemental/dew.git" version="fc2e78af747babf05d5ed4f41d3d5a7b1a23fe0a"
 dependency "tgc" version="~>0.2.0"
 
 libs "user32" platform="windows"
@@ -17,7 +17,7 @@ configuration "library" {
 	targetType "library"
 	importPaths "source"
 	sourcePaths "source"
-	stringImportPaths "."
+	stringImportPaths "." "assets/icons"
 	# Do not set versions "DewHeadless" here — DUB applies dependency versions to
 	# the root package, which would force dew's Vello stubs even when a host
 	# selects subConfiguration "dew" "gpu". Dew's default library config is already headless.
@@ -27,6 +27,6 @@ configuration "unittest" {
 	targetType "library"
 	importPaths "source"
 	sourcePaths "source"
-	stringImportPaths "."
+	stringImportPaths "." "assets/icons"
 	versions "Tgc_default" "DewHeadless"
 }

@@ -1,7 +1,9 @@
 /// Clean solid-ui / desktop design tokens, light/dark themes, and color transitions.
 module dui.theme;
 
+import core.time : MonoTime;
 import dew;
+import dui.anim : easeOutCubic;
 
 enum ThemeMode
 {
@@ -220,6 +222,8 @@ struct ThemeController
     private ThemeTokens _to;
     private float _progress;
     private float _durationMs = 225f;
+    private MonoTime _startTime;
+    private bool _hasWallClock;
 
     void reset(ThemeMode m = ThemeMode.light) @safe @nogc nothrow
     {
@@ -227,6 +231,7 @@ struct ThemeController
         current = themeFor(m).tokens;
         animating = false;
         _progress = 1f;
+        _hasWallClock = false;
     }
 
     void setMode(ThemeMode m, float durationMs = 225f) @safe @nogc nothrow
@@ -238,13 +243,38 @@ struct ThemeController
         mode = m;
         _durationMs = durationMs > 0 ? durationMs : 225f;
         _progress = 0f;
+        _startTime = MonoTime.currTime;
+        _hasWallClock = true;
         animating = true;
+    }
+
+    /// Advance using wall-clock elapsed time since `setMode` (so transitions never stall at mid-grey).
+    void tickWallClock() @safe @nogc nothrow
+    {
+        if (!animating)
+            return;
+        if (!_hasWallClock)
+        {
+            tick(16f);
+            return;
+        }
+        const elapsedMs = cast(float)(MonoTime.currTime - _startTime).total!"usecs" / 1000.0f;
+        _progress = _durationMs > 0 ? (elapsedMs / _durationMs) : 1.0f;
+        if (_progress >= 1f)
+        {
+            _progress = 1f;
+            animating = false;
+            current = _to;
+            return;
+        }
+        current = lerpThemeTokens(_from, _to, easeOutCubic(_progress));
     }
 
     void tick(float dtMs) @safe @nogc nothrow
     {
         if (!animating)
             return;
+        _hasWallClock = false;
         _progress += dtMs / _durationMs;
         if (_progress >= 1f)
         {
@@ -253,7 +283,7 @@ struct ThemeController
             current = _to;
             return;
         }
-        current = lerpThemeTokens(_from, _to, _progress);
+        current = lerpThemeTokens(_from, _to, easeOutCubic(_progress));
     }
 
     private static Theme themeFor(ThemeMode m) @safe @nogc pure nothrow

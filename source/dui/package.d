@@ -7,8 +7,10 @@
 module dui;
 
 public import dew;
+public import dui.anim;
 public import dui.app;
 public import dui.state;
+public import dui.text_edit;
 public import dui.forms;
 public import dui.focus;
 public import dui.nav;
@@ -19,6 +21,16 @@ public import dui.undo;
 public import dui.clipboard;
 public import dui.theme;
 public import dui.theme_paint;
+public import dui.icons_lucide;
+public import dui.overlay;
+public import dui.scrollbar;
+public import dui.split_pane;
+public import dui.color_picker;
+public import dui.split_button;
+public import dui.segmented_group;
+public import dui.mode_toggle;
+public import dui.font_size_picker;
+public import dui.placeholder;
 public import dui.components;
 public import dui.updates_diagnostics;
 

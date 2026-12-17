@@ -137,3 +137,51 @@ bool copyHtml(string htmlFragment, string plainFallback) @trusted
     else
         return copyText(plainFallback);
 }
+
+/// Read UTF-8 plain text from the system clipboard (returns empty string if unavailable).
+string pasteText() @trusted
+{
+    version (Windows)
+    {
+        import std.utf : toUTF8;
+        if (!IsClipboardFormatAvailable(CF_UNICODETEXT) || !OpenClipboard(null))
+            return "";
+        scope (exit)
+            CloseClipboard();
+        auto h = GetClipboardData(CF_UNICODETEXT);
+        if (h is null)
+            return "";
+        auto p = cast(wchar*) GlobalLock(h);
+        if (p is null)
+            return "";
+        scope (exit)
+            GlobalUnlock(h);
+        size_t n = 0;
+        while (p[n] != 0)
+            n++;
+        return toUTF8(p[0 .. n]);
+    }
+    else
+    {
+        import std.process : Config, execute;
+
+        version (OSX)
+            auto candidates = [["pbpaste"]];
+        else
+            auto candidates = [["wl-paste", "--no-newline"], ["xclip", "-selection", "clipboard", "-o"], ["xsel", "--clipboard", "--output"]];
+
+        foreach (cmd; candidates)
+        {
+            try
+            {
+                auto res = execute(cmd, null, Config.suppressConsole);
+                if (res.status == 0)
+                    return res.output;
+            }
+            catch (Exception)
+            {
+            }
+        }
+        return "";
+    }
+}

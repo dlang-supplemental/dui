@@ -4,25 +4,35 @@ module dui.app;
 import dew;
 import dew.layout;
 import dew.inspect;
+import dui.anim;
+import dui.overlay;
+import dui.scrollbar;
 import dui.state;
 import dui.theme;
 import dui.theme_paint;
 
 alias RootBuilder = Widget delegate(ref UiBuilder ui) @safe;
+alias OverlayBuilder = Widget delegate(ref UiBuilder ui, float w, float h) @safe;
 
 /// Opinionated host: rebuild root when any bound `State` dirties.
 struct DuiApp
 {
     App dew;
     RootBuilder buildRoot;
+    OverlayBuilder buildOverlay;
     bool needsRebuild = true;
     private bool skipNextLayout;
     /// When true, `frame` paints with `theme.current` instead of dew defaults.
     bool themedPaint = true;
     ThemeController theme;
     ThemePaintHints paintHints;
+    AnimationRegistry anims;
+    OverlayManager overlays;
+    ScrollbarController scrollbars;
     NodeId hoveredNode;
     NodeId pressedNode;
+    float lastPointerX = -1;
+    float lastPointerY = -1;
     /// Toggle live box-model + overflow inspector overlay (e.g. via F12).
     bool inspectorEnabled;
     LayoutIssue[] lastAuditIssues;
@@ -55,8 +65,32 @@ struct DuiApp
             endPaintHints();
         if (buildRoot !is null)
             dew.setRoot(buildRoot(dew.ui));
+        dew.restoreFocus();
         needsRebuild = false;
         skipNextLayout = false;
+    }
+
+    bool hasActiveAnimations() const @safe nothrow
+    {
+        return theme.animating || anims.hasActive() || scrollbars.hasActiveAnimations();
+    }
+
+    bool tickAnimations() @safe
+    {
+        bool changed = false;
+        if (theme.animating)
+        {
+            theme.tickWallClock();
+            changed = true;
+        }
+        if (anims.tick())
+            changed = true;
+        if (scrollbars.hasActiveAnimations())
+        {
+            scrollbars.tickFade();
+            changed = true;
+        }
+        return changed;
     }
 
     /// Advance theme color animation then layout/paint. Pass `dtMs` each frame when animating.
@@ -65,7 +99,8 @@ struct DuiApp
         if (dtMs > 0)
             theme.tick(dtMs);
         else if (theme.animating)
-            theme.tick(16f);
+            theme.tickWallClock();
+        anims.tick();
         if (needsRebuild)
             rebuild();
         if (themedPaint)
@@ -84,6 +119,9 @@ struct DuiApp
         dew.list.clear();
         auto interaction = PaintInteractionState(dew.focused, hoveredNode, pressedNode);
         paintThemedTree(dew.ui.store, dew.root, dew.list, theme.current, paintHints, interaction);
+        scrollbars.paint(dew.ui.store, dew.list, theme.current.colors, lastPointerX, lastPointerY);
+        if (overlays.isOpen() && buildOverlay !is null)
+            overlays.renderOverlay(buildOverlay, dew.width, dew.height, dew.list, theme.current, interaction);
         if (inspectorEnabled)
         {
             lastAuditIssues = auditLayout(dew.ui.store, dew.root, dew.list);
@@ -97,6 +135,12 @@ struct DuiApp
     /// Dispatch pointer; handlers may dirty state — next `frame` rebuilds.
     bool pointer(PointerEvent ev) @safe
     {
+        lastPointerX = ev.x;
+        lastPointerY = ev.y;
+        if (overlays.isOpen() && overlays.handlePointer(dew.pointers, ev))
+            return true;
+        if (scrollbars.handlePointer(dew.ui.store, ev))
+            return true;
         auto hitId = hitTestInteractive(dew.ui.store, dew.root, ev.x, ev.y);
         if (ev.phase == PointerPhase.Move)
             hoveredNode = hitId;
@@ -115,7 +159,40 @@ struct DuiApp
 
     bool key(KeyEvent ev) @safe
     {
+        if (overlays.isOpen() && overlays.handleKey(dew.pointers, ev))
+            return true;
         return dew.key(ev);
+    }
+
+    bool textInput(TextInputEvent ev) @safe
+    {
+        if (overlays.isOpen() && overlays.handleTextInput(dew.pointers, ev))
+            return true;
+        return dew.textInput(ev);
+    }
+
+    bool wheel(WheelEvent ev) @safe
+    {
+        lastPointerX = ev.x;
+        lastPointerY = ev.y;
+        if (overlays.isOpen() && overlays.handleWheel(ev))
+            return true;
+        if (dew.wheel(ev))
+            return true;
+        if (!ev.ctrl && wheelScroll(dew.ui.store, ev.x, ev.y, -ev.dy * 48.0f))
+        {
+            scrollbars.notifyScrollActivity(ev.x, ev.y);
+            return true;
+        }
+        return false;
+    }
+
+    CursorShape hoveredCursor(float x, float y) @safe
+    {
+        const sbCur = scrollbars.cursorAt(x, y);
+        if (sbCur != CursorShape.Default)
+            return sbCur;
+        return dew.pointers.hoveredCursor(dew.ui.store, dew.root, x, y);
     }
 
     /// Dispatch then rebuild+paint if dirty (handy for tests / single-shot hosts).

@@ -2,7 +2,10 @@
 module dui.theme_paint;
 
 import dew;
+import dui.color_picker : contrastTextFor;
+import dui.text_edit;
 import dui.theme;
+import std.algorithm : max, min;
 
 /// Semantic surface role for containers, panels, badges, tabs, list rows, and overlays.
 enum SurfaceRole : ubyte
@@ -53,6 +56,8 @@ struct NodePaintHint
     bool border;
     bool centerText;
     float radiusOverride = -1;
+    float hoverAnimAlpha = 1.0f;
+    size_t editStatePtr;
 }
 
 /// Live pointer/focus state for painting hover, pressed, and focus rings.
@@ -147,6 +152,28 @@ Widget hintSurface(Widget w, SurfaceRole role, bool border = false, float radius
     return w;
 }
 
+/// Attach a `TextEditState` to a `TextField` so paint syncs layout bounds, caret, and selection.
+Widget hintTextEdit(Widget w, TextEditState st) @trusted nothrow
+{
+    if (activeHints !is null && w.id.valid && st !is null)
+    {
+        ref h = activeHints.getOrCreate(w.id);
+        h.editStatePtr = cast(size_t) cast(void*) st;
+    }
+    return w;
+}
+
+/// Override animated hover opacity (used by 0.1s fade buttons such as `SoftCloseButton`).
+Widget hintHoverAlpha(Widget w, float alpha01) @trusted nothrow
+{
+    if (activeHints !is null && w.id.valid)
+    {
+        ref h = activeHints.getOrCreate(w.id);
+        h.hoverAnimAlpha = alpha01;
+    }
+    return w;
+}
+
 /// Mark a button's label as horizontally centered (used by `IconButton`).
 Widget hintCenteredText(Widget w, bool centered = true) @trusted nothrow
 {
@@ -192,7 +219,13 @@ private void paintSurfaceRole(ref DisplayList list, ref Node n, const ref NodePa
         break;
     case SurfaceRole.card:
         list.fillRoundedRect(n.x, n.y, n.w, n.h, h.radiusOverride >= 0 ? h.radiusOverride : m.radiusGroup, c.cardBackground);
-        list.strokeRect(n.x, n.y, n.w, n.h, c.cardBorder);
+        if (n.meshPixels.length && n.meshSrcW && n.meshSrcH)
+        {
+            list.clipPush(n.x, n.y, n.w, n.h);
+            list.imageBlit(n.x, n.y, n.w, n.h, n.meshSrcW, n.meshSrcH, n.meshPixels, n.imageAlpha);
+            list.clipPop();
+        }
+        list.strokeRect(n.x, n.y, n.w, n.h, (hovered && n.onClick !is null) ? c.accent : c.cardBorder);
         break;
     case SurfaceRole.sidebar:
         list.fillRect(n.x, n.y, n.w, n.h, c.sidebarBackground);
@@ -294,10 +327,18 @@ private void paintSurfaceRole(ref DisplayList list, ref Node n, const ref NodePa
         list.fillRect(n.x, n.y, n.w, n.h, c.toolbarBackground);
         break;
     case SurfaceRole.windowCloseHover:
-        if (pressed)
-            list.fillRoundedRect(n.x, n.y, n.w, n.h, 4, lerpColor(c.destructive, ColorRgba.rgb(0, 0, 0), 0.2f));
-        else if (hovered)
-            list.fillRoundedRect(n.x, n.y, n.w, n.h, 4, c.destructive);
+        {
+            const a = h.hoverAnimAlpha;
+            if (pressed)
+                list.fillRoundedRect(n.x, n.y, n.w, n.h, r, lerpColor(c.destructive, ColorRgba.rgb(0, 0, 0), 0.2f));
+            else if (hovered || a > 0.02f)
+            {
+                const ubyte alpha = cast(ubyte)(255 * (hovered ? a : a));
+                if (alpha > 4)
+                    list.fillRoundedRect(n.x, n.y, n.w, n.h, r,
+                        ColorRgba(229, 57, 53, alpha));
+            }
+        }
         break;
     }
 }
@@ -563,8 +604,13 @@ private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList lis
             list.fillRect(n.x, n.y, n.w, n.h, c.groupedBackground);
         break;
     case NodeKind.Text:
-        ColorRgba col = h.hasLabelStyle ? labelColorFor(h.labelStyle, c) : c.label;
-        if (h.disabled)
+        ColorRgba col = n.fgColorSet ? n.fgColor
+            : (h.hasLabelStyle ? labelColorFor(h.labelStyle, c) : c.label);
+        if (n.fgColorSet)
+        {
+            // Explicit foreground color takes precedence even on colored sticky surfaces
+        }
+        else if (h.disabled)
             col = c.disabledLabel;
         else if (h.surfaceRole == SurfaceRole.badgeAccent || h.surfaceRole == SurfaceRole.tooltip)
             col = c.onAccent;
@@ -591,34 +637,7 @@ private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList lis
         paintButtonNode(list, n, h, tokens, focused, hovered, pressed);
         break;
     case NodeKind.TextField:
-        list.fillRoundedRect(n.x, n.y, n.w, n.h, m.radiusControl,
-            n.fillBackground ? n.bgColor : c.textFieldBackground);
-        list.strokeRect(n.x, n.y, n.w, n.h, focused ? c.focusRing : c.controlBorder);
-        if (focused)
-            paintFocusRing(list, n, c);
-        auto shown = n.text.length ? n.text : n.placeholder;
-        auto tcol = n.text.length ? c.label : c.quaternaryLabel;
-        if (n.multiline)
-        {
-            const lineH = n.fontSize * 1.35f;
-            float ly = n.y + n.padY + n.fontSize;
-            size_t start = 0;
-            foreach (i, ch; shown)
-            {
-                if (ch == '\n')
-                {
-                    list.textRun(n.x + n.padX + 6, ly, n.fontSize, n.bold, shown[start .. i], tcol, n.fontFamily);
-                    ly += lineH;
-                    start = i + 1;
-                }
-            }
-            list.textRun(n.x + n.padX + 6, ly, n.fontSize, n.bold, shown[start .. $], tcol, n.fontFamily);
-        }
-        else
-        {
-            list.textRun(n.x + n.padX + 6, n.y + n.h * 0.5f + n.fontSize * 0.35f,
-                n.fontSize, n.bold, shown, tcol, n.fontFamily);
-        }
+        paintTextField(list, n, h, tokens, focused);
         break;
     case NodeKind.CheckBox:
         paintCheckBox(list, n, c, focused);
@@ -651,4 +670,135 @@ private void paintCheckBox(ref DisplayList list, ref Node n, const ref ThemeColo
     }
     list.textRun(n.x + n.padX + box + 6, n.y + n.h * 0.5f + n.fontSize * 0.35f,
         n.fontSize, false, n.text, c.label, n.fontFamily);
+}
+
+private void paintTextField(ref DisplayList list, ref Node n, const ref NodePaintHint h,
+    const ref ThemeTokens tokens, bool focused) @safe
+{
+    const c = tokens.colors;
+    const m = tokens.metrics;
+    const bgCol = n.fillBackground ? n.bgColor : c.textFieldBackground;
+    list.fillRoundedRect(n.x, n.y, n.w, n.h, m.radiusControl, bgCol);
+    list.strokeRoundedRect(n.x, n.y, n.w, n.h, m.radiusControl, focused ? c.focusRing : c.controlBorder);
+    if (focused)
+        paintFocusRing(list, n, c);
+
+    float sx = n.textScrollX;
+    float sy = n.textScrollY;
+    int caretByte = n.caretByte;
+    int selLo = n.selStartByte;
+    int selHi = n.selEndByte;
+    bool showCaret = focused;
+
+    if (h.editStatePtr != 0)
+    {
+        auto es = (() @trusted => cast(TextEditState) cast(void*) h.editStatePtr)();
+        es.lastX = n.x;
+        es.lastY = n.y;
+        es.lastW = n.w;
+        es.lastH = n.h;
+        es.lastPadX = n.padX;
+        es.lastPadY = n.padY;
+        es.lastFontSize = n.fontSize;
+        es.lastBold = n.bold;
+        es.lastFontFamily = n.fontFamily;
+        es.lastMultiline = n.multiline;
+        es.ensureCaretVisible(n.text, n.w, n.h, n.padX, n.padY,
+            n.fontSize, n.bold, n.fontFamily, n.multiline);
+        sx = es.scrollX;
+        sy = es.scrollY;
+        caretByte = cast(int) es.caret;
+        size_t lo, hi;
+        es.selectionRange(lo, hi);
+        selLo = cast(int) lo;
+        selHi = cast(int) hi;
+        showCaret = focused && es.caretVisible();
+    }
+
+    const innerX = n.x + n.padX + 6;
+    const innerY = n.y + n.padY + 2;
+    const innerW = max(4.0f, n.w - n.padX * 2 - 12);
+    const innerH = max(4.0f, n.h - n.padY * 2 - 4);
+    list.clipPush(n.x + 2, n.y + 1, max(2.0f, n.w - 4), max(2.0f, n.h - 2));
+    scope (exit)
+        list.clipPop();
+
+    auto shown = n.text.length ? n.text : n.placeholder;
+    const ColorRgba fg = n.text.length
+        ? (n.fillBackground ? contrastTextFor(bgCol) : c.label)
+        : (n.fillBackground ? ColorRgba(contrastTextFor(bgCol).r, contrastTextFor(bgCol).g, contrastTextFor(bgCol).b, 130) : c.quaternaryLabel);
+    const ColorRgba selCol = ColorRgba(c.focusRing.r, c.focusRing.g, c.focusRing.b, 78);
+
+    if (n.multiline)
+    {
+        const lineH = n.fontSize * 1.35f;
+        float ly = innerY + n.fontSize - sy;
+        size_t start = 0;
+        const raw = cast(const(char)[]) n.text;
+        if (!raw.length && n.placeholder.length)
+            list.textRun(innerX - sx, innerY + n.fontSize, n.fontSize, false, n.placeholder, fg, n.fontFamily);
+
+        size_t lineTopOffset = 0;
+        const size_t totalLen = raw.length;
+        // Iterate lines of n.text (always render selection/caret against n.text, not placeholder)
+        for (size_t i = 0; i <= totalLen; i++)
+        {
+            if (i == totalLen || raw[i] == '\n')
+            {
+                auto seg = raw[start .. i];
+                if (seg.length && seg[$ - 1] == '\r')
+                    seg = seg[0 .. $ - 1];
+                const lineBottom = ly + lineH * 0.35f;
+                const lineTop = ly - n.fontSize * 0.95f;
+                if (lineBottom >= n.y && lineTop <= n.y + n.h)
+                {
+                    if (selHi > selLo && cast(int) i >= selLo && cast(int) start <= selHi)
+                    {
+                        const a = max(0, selLo - cast(int) start);
+                        const b = min(cast(int) seg.length, selHi - cast(int) start);
+                        if (b > a)
+                        {
+                            const rx0 = innerX - sx + measureText(seg[0 .. a], n.fontSize, n.bold, n.fontFamily);
+                            const rx1 = innerX - sx + measureText(seg[0 .. b], n.fontSize, n.bold, n.fontFamily);
+                            list.fillRect(rx0, lineTop, max(2.0f, rx1 - rx0), lineH, selCol);
+                        }
+                    }
+                    if (seg.length)
+                        list.textRun(innerX - sx, ly, n.fontSize, n.bold, seg, fg, n.fontFamily);
+                    if (showCaret && caretByte >= cast(int) start && caretByte <= cast(int) i)
+                    {
+                        const localCaret = min(cast(size_t)(caretByte - start), seg.length);
+                        const cx = innerX - sx + measureText(seg[0 .. localCaret], n.fontSize, n.bold, n.fontFamily);
+                        list.fillRect(cx, lineTop + 1, 1.5f, n.fontSize * 1.15f, c.focusRing);
+                    }
+                }
+                ly += lineH;
+                start = i + 1;
+                lineTopOffset = start;
+            }
+        }
+        return;
+    }
+
+    const baseY = n.y + n.h * 0.5f + n.fontSize * 0.35f;
+    const caretTop = n.y + (n.h - n.fontSize * 1.15f) * 0.5f;
+    if (n.text.length && selHi > selLo)
+    {
+        const a = max(0, min(cast(int) n.text.length, selLo));
+        const b = max(0, min(cast(int) n.text.length, selHi));
+        if (b > a)
+        {
+            const rx0 = innerX - sx + measureText(n.text[0 .. a], n.fontSize, n.bold, n.fontFamily);
+            const rx1 = innerX - sx + measureText(n.text[0 .. b], n.fontSize, n.bold, n.fontFamily);
+            list.fillRect(rx0, caretTop, max(2.0f, rx1 - rx0), n.fontSize * 1.2f, selCol);
+        }
+    }
+    if (shown.length)
+        list.textRun(innerX - sx, baseY, n.fontSize, n.bold, shown, fg, n.fontFamily);
+    if (showCaret)
+    {
+        const cPos = caretByte >= 0 ? min(cast(size_t) caretByte, n.text.length) : n.text.length;
+        const cx = innerX - sx + measureText(n.text[0 .. cPos], n.fontSize, n.bold, n.fontFamily);
+        list.fillRect(cx, caretTop, 1.5f, n.fontSize * 1.15f, c.focusRing);
+    }
 }
