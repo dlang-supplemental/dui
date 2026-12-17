@@ -43,6 +43,10 @@ enum SurfaceRole : ubyte
     windowCloseHover,
 }
 
+/// Custom display-list painter hook attached to a node during `rebuild()`.
+alias CustomPaintFn = void delegate(ref DisplayList list, const ref ThemeTokens tokens,
+    float x, float y, float w, float h) @safe;
+
 /// Per-node styling hints attached during `DuiApp.rebuild()`.
 struct NodePaintHint
 {
@@ -58,6 +62,8 @@ struct NodePaintHint
     float radiusOverride = -1;
     float hoverAnimAlpha = 1.0f;
     size_t editStatePtr;
+    CustomPaintFn customPaint;
+    CustomPaintFn postPaint;
 }
 
 /// Live pointer/focus state for painting hover, pressed, and focus rings.
@@ -181,6 +187,28 @@ Widget hintCenteredText(Widget w, bool centered = true) @trusted nothrow
     {
         ref h = activeHints.getOrCreate(w.id);
         h.centerText = centered;
+    }
+    return w;
+}
+
+/// Attach a custom paint delegate invoked after the node's own background/surface is drawn (before children).
+Widget hintCustomPaint(Widget w, CustomPaintFn fn) @trusted nothrow
+{
+    if (activeHints !is null && w.id.valid && fn !is null)
+    {
+        ref h = activeHints.getOrCreate(w.id);
+        h.customPaint = fn;
+    }
+    return w;
+}
+
+/// Attach a custom post-paint delegate invoked after the node's children are drawn (inside its clip rect).
+Widget hintPostPaint(Widget w, CustomPaintFn fn) @trusted nothrow
+{
+    if (activeHints !is null && w.id.valid && fn !is null)
+    {
+        ref h = activeHints.getOrCreate(w.id);
+        h.postPaint = fn;
     }
     return w;
 }
@@ -644,8 +672,14 @@ private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList lis
         break;
     }
 
+    if (h.customPaint !is null)
+        h.customPaint(list, tokens, n.x, n.y, n.w, n.h);
+
     for (auto ch = n.firstChild; ch.valid; ch = store[ch].nextSibling)
         paintThemedNode(store, ch, list, tokens, hints, interaction, childClip);
+
+    if (h.postPaint !is null)
+        h.postPaint(list, tokens, n.x, n.y, n.w, n.h);
 
     if (clip)
         list.clipPop();
