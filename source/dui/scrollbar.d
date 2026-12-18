@@ -1,11 +1,13 @@
-/// Two-mode scrollbar component: proximity-expanding & macOS-style auto-hide overlay.
+/// Two-mode scrollbar component, live thumb drag, and browser-style middle-click autoscroll.
 module dui.scrollbar;
 
 import core.time : MonoTime;
 import dew;
+import dew.layout : shiftSubtree;
 import dui.overlay : maxScrollYFor;
 import dui.theme;
 import std.algorithm : clamp, max, min;
+import std.math : fabs;
 
 enum ScrollbarStyle : ubyte
 {
@@ -28,8 +30,22 @@ struct ScrollbarTrackState
     MonoTime lastActivity;
 }
 
-/// Manages hit-testing, proximity expansion, macOS auto-hide visibility, and thumb dragging
-/// for every `NodeKind.ScrollView` in the tree without forcing tree rebuilds.
+/// Active middle-click pan / autoscroll state for a content `ScrollView`.
+struct AutoScrollState
+{
+    bool active;
+    NodeId scrollNode;
+    float originX = 0;
+    float originY = 0;
+    float curX = 0;
+    float curY = 0;
+    float subpixelRem = 0;
+    bool heldDrag;
+    MonoTime lastTick;
+}
+
+/// Manages hit-testing, proximity expansion, macOS auto-hide visibility, live thumb dragging,
+/// and browser-style middle-click autoscroll for every `NodeKind.ScrollView` in the tree.
 struct ScrollbarController
 {
     ScrollbarStyle style = ScrollbarStyle.proximityExpand;
@@ -38,7 +54,42 @@ struct ScrollbarController
     float proximityZone = 22.0f;
 
     private ScrollbarTrackState[] _tracks;
+    private ScrollbarTrackState[] _scratchTracks;
     private int _dragIdx = -1;
+    private AutoScrollState _auto;
+
+    bool isDragging() const @safe @nogc pure nothrow
+    {
+        return _dragIdx >= 0;
+    }
+
+    bool isAutoScrolling() const @safe @nogc pure nothrow
+    {
+        return _auto.active;
+    }
+
+    void cancelAutoScroll() @safe @nogc nothrow
+    {
+        _auto = AutoScrollState.init;
+    }
+
+    /// True if pointer move changed scrollbar proximity weight visibly enough to merit a repaint.
+    bool hoverProximityChanged(float mouseX, float mouseY) const @safe @nogc pure nothrow
+    {
+        foreach (ref t; _tracks)
+        {
+            const rightEdge = t.x + t.w - edgeInset;
+            const dist = (mouseX >= 0 && mouseY >= t.y && mouseY <= t.y + t.h)
+                ? (rightEdge - mouseX)
+                : 999.0f;
+            float targetW = 0.0f;
+            if (t.dragging || (mouseX <= t.x + t.w && dist <= proximityZone && dist >= -edgeInset))
+                targetW = clamp(1.0f - max(0.0f, dist) / proximityZone, 0.25f, 1.0f);
+            if (fabs(targetW - t.hoverWeight) > 0.02f)
+                return true;
+        }
+        return false;
+    }
 
     void notifyScrollActivity(float mouseX, float mouseY) @safe nothrow
     {
@@ -55,6 +106,8 @@ struct ScrollbarController
 
     bool hasActiveAnimations() const @safe nothrow
     {
+        if (_auto.active)
+            return true;
         if (style != ScrollbarStyle.macOsOverlay)
             return false;
         const now = MonoTime.currTime;
@@ -88,12 +141,57 @@ struct ScrollbarController
         }
     }
 
-    /// Update tracked `ScrollView` rects and paint scrollbars into `list`.
-    void paint(ref NodeStore store, ref DisplayList list, const ref ThemeColors c,
-        float mouseX, float mouseY) @safe
+    /// Advance sticky/held middle-click autoscroll using elapsed wall clock; shifts children in place.
+    bool tickAutoScroll(ref NodeStore store, float dtOverrideMs = -1) @safe nothrow
     {
-        // Rebuild track metadata preserving drag/activity state by NodeId index
-        ScrollbarTrackState[] next;
+        if (!_auto.active)
+            return false;
+        if (!_auto.scrollNode.valid || _auto.scrollNode.index >= store.length
+            || store[_auto.scrollNode].kind != NodeKind.ScrollView)
+        {
+            cancelAutoScroll();
+            return false;
+        }
+
+        const now = MonoTime.currTime;
+        float dtSec = dtOverrideMs > 0
+            ? (dtOverrideMs / 1000.0f)
+            : (cast(float)(now - _auto.lastTick).total!"usecs" / 1_000_000.0f);
+        _auto.lastTick = now;
+        dtSec = clamp(dtSec, 0.001f, 0.05f);
+
+        enum float deadzone = 12.0f;
+        const float dy = _auto.curY - _auto.originY;
+        const float absDy = fabs(dy);
+        if (absDy <= deadzone)
+        {
+            _auto.subpixelRem = 0;
+            return false;
+        }
+
+        const float eff = absDy - deadzone;
+        const float speed = min(3200.0f, eff * 5.0f + eff * eff * 0.065f);
+        const float signedDelta = (dy > 0 ? 1.0f : -1.0f) * speed * dtSec + _auto.subpixelRem;
+        const float maxS = maxScrollYFor(store, _auto.scrollNode);
+        const float oldS = store[_auto.scrollNode].scrollY;
+        const float target = clamp(oldS + signedDelta, 0.0f, maxS);
+        const float applied = target - oldS;
+        _auto.subpixelRem = (target == 0.0f || target == maxS) ? 0.0f : (signedDelta - applied);
+
+        if (fabs(applied) < 0.01f)
+            return false;
+
+        applyScrollY(store, _auto.scrollNode, target);
+        notifyScrollActivity(_auto.originX, _auto.originY);
+        return true;
+    }
+
+    /// Update tracked `ScrollView` rects and paint scrollbars + autoscroll origin reticle into `list`.
+    void paint(ref NodeStore store, ref DisplayList list, const ref ThemeColors c,
+        float mouseX, float mouseY) @trusted
+    {
+        _scratchTracks.length = 0;
+        _scratchTracks.assumeSafeAppend();
         const now = MonoTime.currTime;
         foreach (i, ref n; store.nodes)
         {
@@ -142,9 +240,11 @@ struct ScrollbarController
             {
                 ts.hoverWeight = 0.0f;
             }
-            next ~= ts;
+            _scratchTracks ~= ts;
         }
-        _tracks = next;
+        auto tmp = _tracks;
+        _tracks = _scratchTracks;
+        _scratchTracks = tmp;
         tickFade();
 
         foreach (ref t; _tracks)
@@ -185,11 +285,92 @@ struct ScrollbarController
                 list.fillRoundedRect(barX, thumbY, barW, thumbH, barW * 0.5f, col);
             }
         }
+
+        if (_auto.active)
+            paintAutoScrollReticle(list, c);
     }
 
-    /// Handle pointer down/move/up on scrollbar hit zone. Returns true if consumed.
+    private void paintAutoScrollReticle(ref DisplayList list, const ref ThemeColors c) const @safe nothrow
+    {
+        const cx = _auto.originX;
+        const cy = _auto.originY;
+        enum float rad = 13.0f;
+
+        auto bg = ColorRgba(c.popoverBackground.r, c.popoverBackground.g, c.popoverBackground.b, 238);
+        list.fillCircle(cx, cy, rad, bg);
+        list.strokeCircle(cx, cy, rad, 1.25f, c.controlBorder);
+        list.fillCircle(cx, cy, 2.2f, c.label);
+
+        const float dy = _auto.curY - cy;
+        const upCol = dy < -12.0f ? c.accent : c.secondaryLabel;
+        const dnCol = dy > 12.0f ? c.accent : c.secondaryLabel;
+
+        // Up chevron
+        list.pathBegin();
+        list.pathMoveTo(cx - 3.6f, cy - 5.0f);
+        list.pathLineTo(cx, cy - 8.6f);
+        list.pathLineTo(cx + 3.6f, cy - 5.0f);
+        list.pathStroke(1.6f, upCol, true);
+
+        // Down chevron
+        list.pathBegin();
+        list.pathMoveTo(cx - 3.6f, cy + 5.0f);
+        list.pathLineTo(cx, cy + 8.6f);
+        list.pathLineTo(cx + 3.6f, cy + 5.0f);
+        list.pathStroke(1.6f, dnCol, true);
+    }
+
+    /// Handle pointer down/move/up on scrollbar hit zone and middle-click autoscroll. Returns true if consumed.
     bool handlePointer(ref NodeStore store, PointerEvent ev) @safe nothrow
     {
+        // Active middle-click autoscroll interception
+        if (_auto.active)
+        {
+            if (ev.phase == PointerPhase.Move)
+            {
+                _auto.curX = ev.x;
+                _auto.curY = ev.y;
+                if (ev.pressed && (ev.button == PointerButton.Middle))
+                {
+                    const dx = ev.x - _auto.originX;
+                    const dy = ev.y - _auto.originY;
+                    if (dx * dx + dy * dy > 100.0f) // >10px hold-drag
+                        _auto.heldDrag = true;
+                }
+                return true;
+            }
+            if (ev.phase == PointerPhase.Up && ev.button == PointerButton.Middle)
+            {
+                if (_auto.heldDrag)
+                    cancelAutoScroll();
+                return true;
+            }
+            if (ev.phase == PointerPhase.Down || ev.phase == PointerPhase.Cancel)
+            {
+                cancelAutoScroll();
+                return true;
+            }
+            return true;
+        }
+
+        // Start middle-click autoscroll on scrollable content area
+        if (ev.phase == PointerPhase.Down && ev.button == PointerButton.Middle)
+        {
+            NodeId target = findMiddleScrollView(store, ev.x, ev.y);
+            if (target.valid)
+            {
+                _auto.active = true;
+                _auto.scrollNode = target;
+                _auto.originX = _auto.curX = ev.x;
+                _auto.originY = _auto.curY = ev.y;
+                _auto.subpixelRem = 0;
+                _auto.heldDrag = false;
+                _auto.lastTick = MonoTime.currTime;
+                return true;
+            }
+            return false;
+        }
+
         if (ev.phase == PointerPhase.Move && _dragIdx >= 0 && _dragIdx < cast(int) _tracks.length)
         {
             ref t = _tracks[_dragIdx];
@@ -200,7 +381,8 @@ struct ScrollbarController
             const thumbH = max(24.0f, trackH * viewRatio);
             const travel = max(1.0f, trackH - thumbH);
             const dy = ev.y - t.dragStartMouseY;
-            store[t.scrollNode].scrollY = clamp(t.dragStartScrollY + (dy / travel) * t.maxScroll, 0.0f, t.maxScroll);
+            const nextScroll = clamp(t.dragStartScrollY + (dy / travel) * t.maxScroll, 0.0f, t.maxScroll);
+            applyScrollY(store, t.scrollNode, nextScroll);
             t.lastActivity = MonoTime.currTime;
             t.visibility = 1.0f;
             return true;
@@ -212,7 +394,7 @@ struct ScrollbarController
             _dragIdx = -1;
             return true;
         }
-        if (ev.phase == PointerPhase.Down)
+        if (ev.phase == PointerPhase.Down && ev.button == PointerButton.Left)
         {
             foreach (idx, ref t; _tracks)
             {
@@ -231,13 +413,13 @@ struct ScrollbarController
                     const thumbY = trackY + (trackH - thumbH) * scrollRatio;
                     if (ev.y < thumbY || ev.y > thumbY + thumbH)
                     {
-                        // Jump to clicked track position
+                        // Jump to clicked track position & shift children live
                         const frac = clamp((ev.y - trackY - thumbH * 0.5f) / max(1.0f, trackH - thumbH), 0.0f, 1.0f);
-                        sv.scrollY = frac * t.maxScroll;
+                        applyScrollY(store, t.scrollNode, frac * t.maxScroll);
                     }
                     t.dragging = true;
                     t.dragStartMouseY = ev.y;
-                    t.dragStartScrollY = sv.scrollY;
+                    t.dragStartScrollY = store[t.scrollNode].scrollY;
                     t.lastActivity = MonoTime.currTime;
                     t.visibility = 1.0f;
                     _dragIdx = cast(int) idx;
@@ -250,6 +432,15 @@ struct ScrollbarController
 
     CursorShape cursorAt(float x, float y) const @safe @nogc pure nothrow
     {
+        if (_auto.active)
+        {
+            const float dy = _auto.curY - _auto.originY;
+            if (dy < -12.0f)
+                return CursorShape.ScrollN;
+            if (dy > 12.0f)
+                return CursorShape.ScrollS;
+            return CursorShape.ScrollNS;
+        }
         if (_dragIdx >= 0)
             return CursorShape.Pointer;
         foreach (ref t; _tracks)
@@ -261,4 +452,103 @@ struct ScrollbarController
         }
         return CursorShape.Default;
     }
+
+private:
+    static void applyScrollY(ref NodeStore store, NodeId svId, float nextScrollY) @safe @nogc nothrow
+    {
+        if (!svId.valid || svId.index >= store.length)
+            return;
+        const float oldS = store[svId].scrollY;
+        const float delta = nextScrollY - oldS;
+        store[svId].scrollY = nextScrollY;
+        if (fabs(delta) < 1e-4f)
+            return;
+        for (auto c = store[svId].firstChild; c.valid; c = store[c].nextSibling)
+            shiftSubtree(store, c, 0, -delta);
+    }
+
+    static NodeId findMiddleScrollView(ref NodeStore store, float x, float y) @safe @nogc nothrow
+    {
+        NodeId best;
+        foreach (i, ref n; store.nodes)
+        {
+            if (n.kind != NodeKind.ScrollView || !n.middleClickScroll)
+                continue;
+            if (x >= n.x && x <= n.x + n.w && y >= n.y && y <= n.y + n.h)
+            {
+                const id = NodeId(cast(uint) i);
+                if (maxScrollYFor(store, id) > 1.0f)
+                    best = id;
+            }
+        }
+        return best;
+    }
+}
+
+unittest
+{
+    import dew.layout : layoutTree;
+
+    UiBuilder ui;
+    beginUi(ui);
+    scope (exit)
+        endUi();
+
+    Widget[] rows;
+    foreach (i; 0 .. 20)
+        rows ~= Container().height(30).width(Length.percent(100));
+    auto content = VStack(rows).width(Length.percent(100));
+    auto sv = ScrollView(content).width(300).height(200).clipContent(true).middleClickScroll(true);
+    layoutTree(ui.store, sv.id, 300, 200);
+
+    const float initialContentY = ui.store[content.id].y;
+    ScrollbarController sc;
+    DisplayList list;
+    auto theme = Theme.light().tokens.colors;
+    sc.paint(ui.store, list, theme, 100, 100);
+
+    // 1. Live thumb drag shifts scrollY AND child content Y immediately on Move (before Up)
+    assert(sc.handlePointer(ui.store, mouseDown(300 - sc.edgeInset - 3, 20)));
+    assert(sc.isDragging());
+    assert(sc.handlePointer(ui.store, mouseMove(300 - sc.edgeInset - 3, 90, true)));
+    assert(ui.store[sv.id].scrollY > 0);
+    assert(ui.store[content.id].y == initialContentY - ui.store[sv.id].scrollY);
+    assert(sc.handlePointer(ui.store, mouseUp(300 - sc.edgeInset - 3, 90)));
+    assert(!sc.isDragging());
+
+    // Reset scroll
+    ui.store[sv.id].scrollY = 0;
+    layoutTree(ui.store, sv.id, 300, 200);
+    const float yBeforeAuto = ui.store[content.id].y;
+
+    // 2. Quick middle-click activates sticky autoscroll, moves reticle/cursor, ticks live, cancels on click
+    assert(sc.handlePointer(ui.store, mouseDown(150, 100, PointerButton.Middle)));
+    assert(sc.isAutoScrolling());
+    assert(sc.handlePointer(ui.store, mouseUp(150, 100, PointerButton.Middle)));
+    assert(sc.isAutoScrolling());
+    assert(sc.cursorAt(150, 100) == CursorShape.ScrollNS);
+
+    assert(sc.handlePointer(ui.store, mouseMove(150, 180, false)));
+    assert(sc.cursorAt(150, 180) == CursorShape.ScrollS);
+    assert(sc.tickAutoScroll(ui.store, 16.0f));
+    assert(ui.store[sv.id].scrollY > 0);
+    assert(ui.store[content.id].y == yBeforeAuto - ui.store[sv.id].scrollY);
+
+    list.clear();
+    sc.paint(ui.store, list, theme, 150, 180);
+    bool drewReticle;
+    foreach (ref cmd; list.cmds)
+        if (cmd.op == DrawOp.FillCircle && cmd.x == 150 && cmd.y == 100 && cmd.param >= 12)
+            drewReticle = true;
+    assert(drewReticle);
+
+    // Click exits sticky autoscroll
+    assert(sc.handlePointer(ui.store, mouseDown(150, 180, PointerButton.Left)));
+    assert(!sc.isAutoScrolling());
+
+    // 3. Middle-click hold-drag >10px exits automatically on middle-up
+    assert(sc.handlePointer(ui.store, mouseDown(150, 100, PointerButton.Middle)));
+    assert(sc.handlePointer(ui.store, mouseMove(150, 140, true, PointerButton.Middle)));
+    assert(sc.handlePointer(ui.store, mouseUp(150, 140, PointerButton.Middle)));
+    assert(!sc.isAutoScrolling());
 }

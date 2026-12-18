@@ -2,6 +2,14 @@
 
 == 2026-12-18
 
+=== Live scrollbar dragging, middle-click autoscroll, rounded card images & X hover polish (0.1.14)
+
+* Updated `dew` dependency to `~>0.1.15` and wired `dew.list.clearColor` from the active theme.
+* Fixed `SurfaceRole.windowCloseHover` so the close button stays transparent at rest, renders `#E81123` + white X only when hovered (`#C50F1F` when pressed inside), and clears red if dragged off.
+* Updated `SurfaceRole.card` to pass `cardRadius` directly to `list.imageBlit` without a rectangular `clipPush` and stroke with rounded card corners.
+* Updated `ScrollbarController` and `wheelScroll` to shift `ScrollView` children in place via `shiftSubtree`, enabling live smooth thumb-dragging without layout rebuilds.
+* Added browser-style middle-click autoscroll mode (`AutoScrollState`: click-toggle + hold-drag, deadzone, origin reticle, directional `ScrollNS`/`ScrollN`/`ScrollS` cursors, `Escape`/click/wheel cancel).
+
 === Compound mode toggles, .NET/HTML standard controls, vector RadioGroup & close-hover fix (0.1.13)
 
 * Fixed `SurfaceRole.windowCloseHover` red hover background (`#E81123` / `#C50F1F` pressed) and white icon contrast even on frame 0 or custom hover alpha hosts.

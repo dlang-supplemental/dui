@@ -2,6 +2,7 @@
 module dui.overlay;
 
 import dew;
+import dew.layout : shiftSubtree;
 import dui.theme;
 import dui.theme_paint;
 import std.algorithm : max, min;
@@ -271,12 +272,16 @@ bool wheelScroll(ref NodeStore store, float x, float y, float deltaY) @safe @nog
     if (!best.valid)
         return false;
     const maxS = maxScrollYFor(store, best);
-    float next = store[best].scrollY + deltaY;
+    const oldS = store[best].scrollY;
+    float next = oldS + deltaY;
     if (next < 0) next = 0;
     if (next > maxS) next = maxS;
-    if (next == store[best].scrollY)
+    if (next == oldS)
         return false;
     store[best].scrollY = next;
+    const float delta = next - oldS;
+    for (auto c = store[best].firstChild; c.valid; c = store[c].nextSibling)
+        shiftSubtree(store, c, 0, -delta);
     return true;
 }
 

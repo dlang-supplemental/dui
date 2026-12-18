@@ -84,9 +84,10 @@ struct ThemePaintHints
 {
     NodePaintHint[] hints;
 
-    void clear() @safe nothrow
+    void clear() @trusted nothrow
     {
         hints.length = 0;
+        hints.assumeSafeAppend();
     }
 
     void ensure(NodeId id) @safe nothrow
@@ -289,14 +290,16 @@ private void paintSurfaceRole(ref DisplayList list, ref Node n, const ref NodePa
         list.fillRect(n.x, n.y, n.w, n.h, c.windowBackground);
         break;
     case SurfaceRole.card:
-        list.fillRoundedRect(n.x, n.y, n.w, n.h, h.radiusOverride >= 0 ? h.radiusOverride : m.radiusGroup, c.cardBackground);
-        if (n.meshPixels.length && n.meshSrcW && n.meshSrcH)
         {
-            list.clipPush(n.x, n.y, n.w, n.h);
-            list.imageBlit(n.x, n.y, n.w, n.h, n.meshSrcW, n.meshSrcH, n.meshPixels, n.imageAlpha);
-            list.clipPop();
+            const float cardRad = h.radiusOverride >= 0 ? h.radiusOverride : m.radiusGroup;
+            list.fillRoundedRect(n.x, n.y, n.w, n.h, cardRad, c.cardBackground);
+            if (n.meshPixels.length && n.meshSrcW && n.meshSrcH)
+            {
+                list.imageBlit(n.x, n.y, n.w, n.h, n.meshSrcW, n.meshSrcH, n.meshPixels,
+                    n.imageAlpha, n.imageFit, n.imageAlignX, n.imageAlignY, n.imageTileScale, cardRad);
+            }
+            list.strokeRect(n.x, n.y, n.w, n.h, (hovered && n.onClick !is null) ? c.accent : c.cardBorder, 1, cardRad);
         }
-        list.strokeRect(n.x, n.y, n.w, n.h, (hovered && n.onClick !is null) ? c.accent : c.cardBorder);
         break;
     case SurfaceRole.sidebar:
         list.fillRect(n.x, n.y, n.w, n.h, c.sidebarBackground);
@@ -400,9 +403,9 @@ private void paintSurfaceRole(ref DisplayList list, ref Node n, const ref NodePa
     case SurfaceRole.windowCloseHover:
         {
             float effA = h.hasCustomHoverAlpha ? h.hoverAnimAlpha : (hovered ? 1.0f : 0.0f);
-            if (pressed)
+            if (pressed && hovered)
                 list.fillRoundedRect(n.x, n.y, n.w, n.h, r, ColorRgba(197, 15, 31, 255));
-            else if (hovered || effA > 0.02f)
+            else if (hovered || (h.hasCustomHoverAlpha && effA > 0.02f))
             {
                 if (hovered && effA < 0.25f)
                     effA = h.hasCustomHoverAlpha ? 0.25f : 1.0f;
@@ -623,7 +626,7 @@ private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList lis
     const bool hovered = interaction.hovered.valid && interaction.hovered.index == id.index;
     const bool pressed = interaction.pressed.valid && interaction.pressed.index == id.index;
     const bool closeHot = parentCloseHot || (h.surfaceRole == SurfaceRole.windowCloseHover
-        && (pressed || hovered || (h.hasCustomHoverAlpha && h.hoverAnimAlpha > 0.35f)));
+        && (hovered || (h.hasCustomHoverAlpha && h.hoverAnimAlpha > 0.35f)));
 
     const hasTransform = !n.transform.isIdentity();
     if (!hasTransform && clipRect.outside(n.x, n.y, n.w, n.h))
@@ -954,4 +957,31 @@ unittest
             sawRedBg = true;
     }
     assert(sawRedBg);
+
+    // Without custom alpha override, windowCloseHover must NOT paint red at rest or when dragged off while pressed
+    auto restClose = HStack(Icon(&iconWinClose, 14).width(14).height(14)).width(30).height(30);
+    hintSurface(restClose, SurfaceRole.windowCloseHover, false, 8f);
+    layoutTree(ui.store, restClose.id, 30, 30);
+
+    bool hasRed(ref DisplayList dl)
+    {
+        foreach (ref cmd; dl.cmds)
+            if (cmd.op == DrawOp.FillRoundedRect && cmd.color.r >= 180 && cmd.color.g <= 60 && cmd.color.b <= 60 && cmd.color.a > 0)
+                return true;
+        return false;
+    }
+
+    DisplayList restList;
+    paintThemedTree(ui.store, restClose.id, restList, Theme.light().tokens, hints, PaintInteractionState.init);
+    assert(!hasRed(restList));
+
+    DisplayList draggedOffList;
+    paintThemedTree(ui.store, restClose.id, draggedOffList, Theme.light().tokens, hints,
+        PaintInteractionState(NodeId.init, NodeId.init, restClose.id));
+    assert(!hasRed(draggedOffList));
+
+    DisplayList pressedHoveredList;
+    paintThemedTree(ui.store, restClose.id, pressedHoveredList, Theme.light().tokens, hints,
+        PaintInteractionState(NodeId.init, restClose.id, restClose.id));
+    assert(hasRed(pressedHoveredList));
 }

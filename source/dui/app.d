@@ -73,7 +73,8 @@ struct DuiApp
 
     bool hasActiveAnimations() const @safe nothrow
     {
-        return theme.animating || anims.hasActive() || scrollbars.hasActiveAnimations();
+        return theme.animating || anims.hasActive()
+            || scrollbars.hasActiveAnimations() || scrollbars.isAutoScrolling();
     }
 
     bool tickAnimations() @safe
@@ -89,6 +90,12 @@ struct DuiApp
         if (scrollbars.hasActiveAnimations())
         {
             scrollbars.tickFade();
+            changed = true;
+        }
+        if (scrollbars.tickAutoScroll(dew.ui.store))
+        {
+            if (!needsRebuild)
+                markLayoutValid();
             changed = true;
         }
         return changed;
@@ -120,6 +127,8 @@ struct DuiApp
         dew.windowBackground = theme.current.colors.windowBackground;
         dew.list.clear();
         dew.list.renderPolicy = dew.renderPolicy;
+        dew.list.clearColor = theme.current.colors.windowBackground;
+        dew.list.hasClearColor = true;
         auto interaction = PaintInteractionState(dew.focused, hoveredNode, pressedNode);
         paintThemedTree(dew.ui.store, dew.root, dew.list, theme.current, paintHints, interaction);
         scrollbars.paint(dew.ui.store, dew.list, theme.current.colors, lastPointerX, lastPointerY);
@@ -143,7 +152,11 @@ struct DuiApp
         if (overlays.isOpen() && overlays.handlePointer(dew.pointers, ev))
             return true;
         if (scrollbars.handlePointer(dew.ui.store, ev))
+        {
+            if (!needsRebuild)
+                markLayoutValid();
             return true;
+        }
         auto hitId = hitTestInteractive(dew.ui.store, dew.root, ev.x, ev.y);
         if (ev.phase == PointerPhase.Move)
             hoveredNode = hitId;
@@ -162,6 +175,11 @@ struct DuiApp
 
     bool key(KeyEvent ev) @safe
     {
+        if (scrollbars.isAutoScrolling() && ev.phase == KeyPhase.Down && ev.key == "Escape")
+        {
+            scrollbars.cancelAutoScroll();
+            return true;
+        }
         if (overlays.isOpen() && overlays.handleKey(dew.pointers, ev))
             return true;
         return dew.key(ev);
@@ -178,6 +196,8 @@ struct DuiApp
     {
         lastPointerX = ev.x;
         lastPointerY = ev.y;
+        if (scrollbars.isAutoScrolling())
+            scrollbars.cancelAutoScroll();
         if (overlays.isOpen() && overlays.handleWheel(ev))
             return true;
         if (dew.wheel(ev))
@@ -185,6 +205,8 @@ struct DuiApp
         if (!ev.ctrl && wheelScroll(dew.ui.store, ev.x, ev.y, -ev.dy * 48.0f))
         {
             scrollbars.notifyScrollActivity(ev.x, ev.y);
+            if (!needsRebuild)
+                markLayoutValid();
             return true;
         }
         return false;
