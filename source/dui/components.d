@@ -2,6 +2,7 @@
 module dui.components;
 
 import dew;
+import dew.layout : measureText;
 import dui.anim;
 import dui.controls : RadioButton;
 import dui.icons_lucide;
@@ -9,6 +10,7 @@ import dui.state;
 import dui.theme;
 import dui.theme_paint;
 import dui.editor;
+import std.math : ceil;
 
 private ClickHandler makeSelectHandler(State!size_t* statePtr, size_t idx) @trusted
 {
@@ -99,11 +101,13 @@ Widget StyledButton(const(char)[] label, ButtonVariant variant = ButtonVariant.a
     ClickHandler onClick = null, bool disabled = false, bool selected = false) @safe
 {
     const isBold = variant == ButtonVariant.accent || variant == ButtonVariant.destructive || selected;
+    const minW = ceil(measureText(label, 13, isBold)) + 20 + 6;
     auto w = Button(label)
         .fontSize(13)
         .bold(isBold)
         .paddingXY(10, 5)
         .height(28)
+        .minWidth(minW)
         .focusable(!disabled)
         .touchFriendly(!disabled);
     if (!disabled && onClick !is null)
@@ -117,6 +121,7 @@ Widget IconButton(const(char)[] glyph, ClickHandler onClick = null,
 {
     auto w = StyledButton(glyph, variant, onClick, disabled)
         .width(28)
+        .minWidth(28)
         .height(28)
         .padding(4);
     return hintCenteredText(w, true);
@@ -168,10 +173,12 @@ Widget IconLabelButton(const(IconGlyph)* glyph, const(char)[] label, ClickHandle
     auto ic = Icon(glyph, iconSz).width(iconSz).height(iconSz);
     if (variant == ButtonVariant.accent)
         ic = hintSurface(ic, SurfaceRole.badgeAccent);
+    const minW = ceil(measureText(label, 12, false)) + iconSz + 6 + 20 + 4;
     auto row = HStack(ic, lbl)
         .spacing(6)
         .paddingXY(10, 5)
         .height(28)
+        .minWidth(minW)
         .alignItems(AlignItems.Center);
     if (!disabled)
     {

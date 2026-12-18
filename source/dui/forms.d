@@ -2,6 +2,7 @@
 module dui.forms;
 
 import dew;
+import dui.context_menu : showContextMenu, standardTextContextMenuItems;
 import dui.state;
 import dui.text_edit;
 import dui.theme_paint : hintTextEdit;
@@ -32,7 +33,16 @@ Widget boundTextField(ref State!string text, const(char)[] placeholder = "…",
         .textScroll(es.scrollX, es.scrollY)
         .onTextInput((TextInputEvent ev) @trusted {
             if (!ev.text.length) return;
-            *ptr = es.insertText(ptr.value, ev.text);
+            const cur = ptr.value;
+            const beforeCaret = es.caret;
+            const beforeAnchor = es.anchor;
+            const kind = (es.hasSelection() || ev.text.length > 1 || ev.text == "\n" || ev.text == "\r")
+                ? TextEditKind.atomic : TextEditKind.insert;
+            es.notifyBeforeEdit(cur, beforeCaret, beforeAnchor, kind, ev.text);
+            auto next = es.insertText(cur, ev.text);
+            const isSp = ev.text.length == 1 && (ev.text[0] == ' ' || ev.text[0] == '\t');
+            es.commitAfterEdit(es.caret, kind, ev.text.length, isSp);
+            *ptr = next;
         })
         .onKey((KeyEvent ev) @trusted {
             bool changed;
@@ -43,8 +53,13 @@ Widget boundTextField(ref State!string text, const(char)[] placeholder = "…",
                     *ptr = cur;
             }
         })
+        .onContextMenu((float x, float y) @trusted {
+            showContextMenu(x, y, standardTextContextMenuItems(es, ptr, false));
+        })
         .onPointer((PointerEvent ev) @trusted {
-            if (ev.phase == PointerPhase.Down)
+            if (ev.phase == PointerPhase.Down
+                && (ev.kind != PointerKind.Mouse || ev.button == PointerButton.Left
+                    || ev.button == PointerButton.Contact))
             {
                 es.dragging = true;
                 const pos = es.byteOffsetAtPoint(ptr.value, ev.x, ev.y);

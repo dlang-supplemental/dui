@@ -22,10 +22,13 @@ struct OverlayManager
     float height = 280;
     float minWidth = 180;
     float minHeight = 140;
+    float activeMinWidth = 180;
+    float activeMinHeight = 140;
     float maxWidth = 640;
     float maxHeight = 560;
     bool resizable;
     bool openRightOfAnchor;
+    bool cursorAnchored;
     float scrollY = 0;
 
     UiBuilder overlayBuilder;
@@ -63,7 +66,8 @@ struct OverlayManager
     }
 
     void open(string id, float ax, float ay, float aw, float ah,
-        float w = 260, float h = 280, bool allowResize = false, bool rightOfAnchor = false) @safe
+        float w = 260, float h = 280, bool allowResize = false, bool rightOfAnchor = false,
+        float minW = -1, float minH = -1) @safe
     {
         activeId = id;
         anchorX = ax;
@@ -72,10 +76,28 @@ struct OverlayManager
         anchorH = ah;
         width = w;
         height = h;
+        activeMinWidth = minW > 0 ? minW : minWidth;
+        activeMinHeight = minH > 0 ? minH : minHeight;
         resizable = allowResize;
         openRightOfAnchor = rightOfAnchor;
+        cursorAnchored = false;
         scrollY = 0;
         resizing = false;
+    }
+
+    /// Open a compact dropdown menu directly below an anchor box (clamping/flipping to viewport).
+    void openMenuBelowAnchor(string id, float ax, float ay, float aw, float ah,
+        float w, float h, float minW = 120, float minH = 32) @safe
+    {
+        open(id, ax, ay, aw, ah, w, h, false, false, minW, minH);
+    }
+
+    /// Open a context menu directly at cursor `(x, y)` with viewport edge flipping.
+    void openAtPoint(string id, float x, float y, float w, float h,
+        float minW = 120, float minH = 32) @safe
+    {
+        open(id, x, y, 0, 0, w, h, false, false, minW, minH);
+        cursorAnchored = true;
     }
 
     /// Build, lay out, clamp to viewport, and paint the overlay into `list`.
@@ -86,17 +108,30 @@ struct OverlayManager
         if (!isOpen() || contentBuilder is null)
             return;
 
-        float pw = clampVal(width, minWidth, min(maxWidth, max(minWidth, viewportW - 24)));
-        float ph = clampVal(height, minHeight, min(maxHeight, max(minHeight, viewportH - 24)));
+        float pw = clampVal(width, activeMinWidth, min(maxWidth, max(activeMinWidth, viewportW - 24)));
+        float ph = clampVal(height, activeMinHeight, min(maxHeight, max(activeMinHeight, viewportH - 24)));
 
-        float px = openRightOfAnchor ? (anchorX + anchorW + 8) : anchorX;
-        float py = openRightOfAnchor ? anchorY : (anchorY + anchorH + 6);
-        if (px + pw > viewportW - 10)
-            px = max(10.0f, viewportW - pw - 10);
-        if (py + ph > viewportH - 10)
+        float px, py;
+        if (cursorAnchored)
         {
-            const aboveY = anchorY - ph - 6;
-            py = aboveY >= 10 ? aboveY : max(10.0f, viewportH - ph - 10);
+            px = anchorX;
+            py = anchorY;
+            if (px + pw > viewportW - 8)
+                px = max(8.0f, anchorX - pw);
+            if (py + ph > viewportH - 8)
+                py = max(8.0f, anchorY - ph);
+        }
+        else
+        {
+            px = openRightOfAnchor ? (anchorX + anchorW + 8) : anchorX;
+            py = openRightOfAnchor ? anchorY : (anchorY + anchorH + 6);
+            if (px + pw > viewportW - 10)
+                px = max(10.0f, viewportW - pw - 10);
+            if (py + ph > viewportH - 10)
+            {
+                const aboveY = anchorY - ph - 6;
+                py = aboveY >= 10 ? aboveY : max(10.0f, viewportH - ph - 10);
+            }
         }
         bounds = OverlayRect(px, py, pw, ph, true);
 
@@ -182,7 +217,7 @@ struct OverlayManager
             if (ev.phase == PointerPhase.Down)
             {
                 close();
-                return true;
+                return ev.button != PointerButton.Right;
             }
             return false;
         }

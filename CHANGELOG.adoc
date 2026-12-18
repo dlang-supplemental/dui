@@ -2,6 +2,14 @@
 
 == 2026-12-18
 
+=== Context menus, dropdown buttons, min-width buttons, caret precision, and segmented text undo/redo (0.1.15)
+
+* Bumped `dew` dependency to `~>0.1.16` and added `DuiApp.contextMenu(x, y)` (guarding `pressedNode` to left/primary pointer presses).
+* Added `dui.context_menu` (`ContextMenuItem`, `measureContextMenuSize`, `buildContextMenu`, `DropdownButton` with guaranteed intrinsic `minWidth` and rect tracking, `setContextMenuPresenter`, `showContextMenu`, and `standardTextContextMenuItems`), plus compact `openAtPoint` / `openMenuBelowAnchor` in `OverlayManager`.
+* Enforced intrinsic `minWidth` bounds on `StyledButton` and `IconLabelButton` so button labels never clip.
+* Added coalescing segmented text undo/redo (`TextUndoHistory` inside `TextEditState`) with word/newline/pause/action-kind boundaries, `Ctrl+Z`, `Ctrl+Y`, and `Ctrl+Shift+Z` (including repeat events), wired into `boundTextField` and `boundTextArea` along with right-click context menus.
+* Fixed multiline `byteOffsetAtPoint` Y baseline and CRLF `\r` handling, switched `closestByteInSlice` to UTF-8 binary search, and added visual-X vertical arrow navigation (`moveVerticalVisual`).
+
 === Live scrollbar dragging, middle-click autoscroll, rounded card images & X hover polish (0.1.14)
 
 * Updated `dew` dependency to `~>0.1.15` and wired `dew.list.clearColor` from the active theme.

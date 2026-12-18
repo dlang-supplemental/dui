@@ -163,7 +163,9 @@ struct DuiApp
         else if (ev.phase == PointerPhase.Down)
         {
             hoveredNode = hitId;
-            pressedNode = hitId;
+            if (ev.kind != PointerKind.Mouse || ev.button == PointerButton.Left
+                || ev.button == PointerButton.Contact)
+                pressedNode = hitId;
         }
         else if (ev.phase == PointerPhase.Up || ev.phase == PointerPhase.Cancel)
         {
@@ -210,6 +212,23 @@ struct DuiApp
             return true;
         }
         return false;
+    }
+
+    /// Dispatch a right-click / keyboard context menu request at root logical coordinates `(x, y)`.
+    bool contextMenu(float x, float y) @safe
+    {
+        lastPointerX = x;
+        lastPointerY = y;
+        if (overlays.isOpen())
+        {
+            const inOv = overlays.bounds.valid
+                && x >= overlays.bounds.x && x <= overlays.bounds.x + overlays.bounds.w
+                && y >= overlays.bounds.y && y <= overlays.bounds.y + overlays.bounds.h;
+            if (inOv)
+                return true;
+            overlays.close();
+        }
+        return dew.pointers.dispatchContextMenu(dew.ui.store, dew.root, x, y);
     }
 
     CursorShape hoveredCursor(float x, float y) @safe
