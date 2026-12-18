@@ -1,5 +1,7 @@
 = changelog
 
+See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlang-supplemental Docs Hub Changelog].
+
 == 2026-12-18
 
 === Context menus, dropdown buttons, min-width buttons, caret precision, and segmented text undo/redo (0.1.15)
