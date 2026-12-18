@@ -3,6 +3,7 @@ module dui.components;
 
 import dew;
 import dui.anim;
+import dui.controls : RadioButton;
 import dui.icons_lucide;
 import dui.state;
 import dui.theme;
@@ -549,7 +550,7 @@ Widget BreadcrumbBar(const(char)[][] crumbs, void delegate(size_t) @safe onSelec
 // Forms & Inputs (RadioGroup, Switch, ComboBox/Select, Slider, TextArea)
 // ---------------------------------------------------------------------------
 
-/// Exclusive radio button group (replaces `RadioButton`).
+/// Exclusive radio button group using vector `RadioButton` rows.
 Widget RadioGroup(const(char)[][] options, ref State!size_t selectedIndex) @trusted
 {
     Widget[] rows;
@@ -558,8 +559,7 @@ Widget RadioGroup(const(char)[][] options, ref State!size_t selectedIndex) @trus
     foreach (idx, opt; options)
     {
         const selected = selectedIndex.value == idx;
-        auto prefix = selected ? "(o) " : "( ) ";
-        rows ~= StyledButton(prefix ~ opt, ButtonVariant.plain, makeSelectHandler(ptr, idx), false, selected)
+        rows ~= RadioButton(opt, selected, makeSelectHandler(ptr, idx))
             .width(Length.percent(100));
     }
     return VStack(rows).spacing(4).width(Length.percent(100)).alignItems(AlignItems.Stretch);

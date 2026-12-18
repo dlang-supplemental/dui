@@ -133,6 +133,118 @@ Widget SegmentedButtonGroup(string groupId, SegmentItem[] items, size_t activeIn
         6f);
 }
 
+/// Compound N-way mode toggle style (single rounded container with internal 1px dividers, no inner button borders).
+struct CompoundToggleStyle
+{
+    bool uniformWidth = false;
+    float minSegmentWidth = 0f;
+    float itemPaddingX = 12f;
+    float itemPaddingY = 4f;
+    float height = 30f;
+    float iconSize = 14f;
+    float fontSize = 12.5f;
+    float cornerRadius = 6f;
+}
+
+private float measureCompoundSegmentWidth(const ref SegmentItem item, const ref CompoundToggleStyle style) @safe nothrow
+{
+    float w = style.itemPaddingX * 2f + 2f;
+    if (item.icon !is null)
+        w += style.iconSize;
+    if (item.keepText && item.label.length)
+    {
+        if (item.icon !is null)
+            w += 5f;
+        w += measureText(item.label, style.fontSize, true);
+    }
+    return max(style.minSegmentWidth, w);
+}
+
+/// Compound N-way mode toggle: single rounded outer container with 1px vertical divider lines and zero inner button borders.
+Widget CompoundModeToggle(string groupId, const(SegmentItem)[] items, size_t activeIndex,
+    void delegate(size_t) @safe onSelect,
+    CompoundToggleStyle style = CompoundToggleStyle.init) @safe
+{
+    float[] widths;
+    widths.length = items.length;
+    float maxSegW = style.minSegmentWidth;
+    foreach (idx, ref item; items)
+    {
+        widths[idx] = measureCompoundSegmentWidth(item, style);
+        if (widths[idx] > maxSegW)
+            maxSegW = widths[idx];
+    }
+
+    const innerH = max(20f, style.height - 2f);
+    Widget[] kids;
+    foreach (idx, item; items)
+    {
+        if (idx > 0)
+            kids ~= Separator(true);
+
+        const bool isActive = idx == activeIndex;
+        const float segW = style.uniformWidth ? maxSegW : widths[idx];
+
+        Widget[] inner;
+        if (item.icon !is null)
+        {
+            auto ic = Icon(item.icon, style.iconSize).width(style.iconSize).height(style.iconSize);
+            if (isActive)
+                ic = hintSurface(ic, SurfaceRole.badgeAccent);
+            inner ~= ic;
+        }
+        if (item.keepText && item.label.length)
+        {
+            auto txt = Text(item.label)
+                .fontSize(style.fontSize)
+                .bold(isActive);
+            hintLabel(txt, isActive ? LabelStyle.headline : LabelStyle.secondary);
+            if (isActive)
+                hintSurface(txt, SurfaceRole.badgeAccent);
+            inner ~= txt;
+        }
+
+        auto seg = HStack(inner)
+            .spacing(5)
+            .paddingXY(4, style.itemPaddingY)
+            .width(segW)
+            .height(innerH)
+            .alignItems(AlignItems.Center)
+            .justifyContent(JustifyContent.Center)
+            .focusable(true)
+            .touchFriendly(true)
+            .cursor(CursorShape.Pointer)
+            .onClick(makeSegmentClick(onSelect, idx));
+
+        hintSurface(seg, isActive ? SurfaceRole.badgeAccent : SurfaceRole.listRow, false, 4f);
+        hintFocusOutlineOffset(seg, -0.5f);
+        kids ~= seg;
+    }
+
+    return hintSurface(
+        HStack(kids)
+            .spacing(0)
+            .padding(1)
+            .height(style.height)
+            .clipContent(true)
+            .alignItems(AlignItems.Center),
+        SurfaceRole.muted,
+        true,
+        style.cornerRadius);
+}
+
+/// Convenience overload for `CompoundModeToggle` taking plain text labels.
+Widget CompoundModeToggle(string groupId, const(char)[][] labels, size_t activeIndex,
+    void delegate(size_t) @safe onSelect,
+    CompoundToggleStyle style = CompoundToggleStyle.init) @safe
+{
+    SegmentItem[] items;
+    items.length = labels.length;
+    foreach (i, lbl; labels)
+        items[i] = SegmentItem(lbl.idup, null, true);
+    return CompoundModeToggle(groupId, items, activeIndex, onSelect, style);
+}
+
 unittest
 {
     import dew.layout : layoutTree;
@@ -195,4 +307,35 @@ unittest
     assert(widthsA[0] == widthsB[0] && widthsA[1] == widthsB[1] && widthsA[2] == widthsB[2]);
     assert(widthsA[0] == widthsA[1] && widthsA[1] == widthsA[2]);
     assert(totalA == totalB);
+
+    // CompoundModeToggle: single rounded outer container with 1px divider lines between segments
+    UiBuilder cb;
+    ThemePaintHints chints;
+    beginUi(cb);
+    beginPaintHints(chints);
+    scope (exit)
+    {
+        endPaintHints();
+        endUi();
+    }
+    size_t picked = 99;
+    auto comp = CompoundModeToggle("test-comp", ["Alpha", "Beta", "Gamma"], 1, (size_t idx) @safe {
+        picked = idx;
+    });
+    layoutTree(cb.store, comp.id, 600, 40);
+    size_t segCount, divCount;
+    for (auto c = cb.store[comp.id].firstChild; c.valid; c = cb.store[c].nextSibling)
+    {
+        if (cb.store[c].kind == NodeKind.HStack)
+        {
+            segCount++;
+            if (segCount == 3 && cb.store[c].onClick !is null)
+                cb.store[c].onClick();
+        }
+        else if (cb.store[c].kind == NodeKind.Container && cb.store[c].w == 1f)
+            divCount++;
+    }
+    assert(segCount == 3);
+    assert(divCount == 2);
+    assert(picked == 2);
 }

@@ -3,33 +3,13 @@ module dui.render_settings;
 
 import dew;
 import dui.components;
+import dui.controls;
 import dui.deep_link;
 import dui.icons_lucide;
+import dui.segmented_group;
 import dui.state;
 import dui.theme;
 import dui.theme_paint;
-
-private ClickHandler makeFontModeClick(RenderPolicy cur, FontSmoothingMode mode,
-    void delegate(RenderPolicy) @safe onChange) @safe
-{
-    return () @safe {
-        auto next = cur;
-        next.fontSmoothing = mode;
-        if (onChange !is null)
-            onChange(next);
-    };
-}
-
-private ClickHandler makeVectorModeClick(RenderPolicy cur, VectorSmoothingMode mode,
-    void delegate(RenderPolicy) @safe onChange) @safe
-{
-    return () @safe {
-        auto next = cur;
-        next.vectorSmoothing = mode;
-        if (onChange !is null)
-            onChange(next);
-    };
-}
 
 private string describeFontMode(FontSmoothingMode m) @safe pure nothrow
 {
@@ -79,13 +59,14 @@ Widget RenderingSettingsCard(RenderPolicy current, void delegate(RenderPolicy) @
         FontSmoothingMode.grayscale,
         FontSmoothingMode.aliased,
     ];
-    Widget[] fontBtns;
-    foreach (fm; fontModes)
+    size_t fontActiveIdx = 0;
+    SegmentItem[] fontItems;
+    fontItems.length = fontModes.length;
+    foreach (i, fm; fontModes)
     {
-        const sel = current.fontSmoothing == fm;
-        fontBtns ~= StyledButton(fontSmoothingLabel(fm),
-            sel ? ButtonVariant.accent : ButtonVariant.bordered,
-            makeFontModeClick(current, fm, onChange), false, sel);
+        fontItems[i] = SegmentItem(fontSmoothingLabel(fm), null, true);
+        if (current.fontSmoothing == fm)
+            fontActiveIdx = i;
     }
 
     static immutable VectorSmoothingMode[4] vecModes = [
@@ -94,14 +75,33 @@ Widget RenderingSettingsCard(RenderPolicy current, void delegate(RenderPolicy) @
         VectorSmoothingMode.srgbAA,
         VectorSmoothingMode.crisp,
     ];
-    Widget[] vecBtns;
-    foreach (vm; vecModes)
+    size_t vecActiveIdx = 0;
+    SegmentItem[] vecItems;
+    vecItems.length = vecModes.length;
+    foreach (i, vm; vecModes)
     {
-        const sel = current.vectorSmoothing == vm;
-        vecBtns ~= StyledButton(vectorSmoothingLabel(vm),
-            sel ? ButtonVariant.accent : ButtonVariant.bordered,
-            makeVectorModeClick(current, vm, onChange), false, sel);
+        vecItems[i] = SegmentItem(vectorSmoothingLabel(vm), null, true);
+        if (current.vectorSmoothing == vm)
+            vecActiveIdx = i;
     }
+
+    auto fontToggle = CompoundModeToggle("render-font-smoothing", fontItems, fontActiveIdx, (size_t idx) @safe {
+        if (idx < fontModes.length && onChange !is null)
+        {
+            auto next = current;
+            next.fontSmoothing = fontModes[idx];
+            onChange(next);
+        }
+    });
+
+    auto vecToggle = CompoundModeToggle("render-vector-smoothing", vecItems, vecActiveIdx, (size_t idx) @safe {
+        if (idx < vecModes.length && onChange !is null)
+        {
+            auto next = current;
+            next.vectorSmoothing = vecModes[idx];
+            onChange(next);
+        }
+    });
 
     auto previewStrip = hintSurface(
         HStack(
@@ -121,12 +121,8 @@ Widget RenderingSettingsCard(RenderPolicy current, void delegate(RenderPolicy) @
             Spacer(),
             Badge("Host: " ~ hostCaps.summary, BadgeVariant.outline)
         ).spacing(8).width(Length.percent(100)).alignItems(AlignItems.Center),
-        Label("Font Smoothing", LabelStyle.headline),
-        HStack(fontBtns).spacing(6).flexWrap(FlexWrap.Wrap).width(Length.percent(100)).alignItems(AlignItems.Center),
-        Label(describeFontMode(current.fontSmoothing), LabelStyle.caption).wrap(true),
-        Label("2D Vector & Icons", LabelStyle.headline),
-        HStack(vecBtns).spacing(6).flexWrap(FlexWrap.Wrap).width(Length.percent(100)).alignItems(AlignItems.Center),
-        Label(describeVectorMode(current.vectorSmoothing), LabelStyle.caption).wrap(true),
+        SettingRow("Font Smoothing", describeFontMode(current.fontSmoothing), fontToggle),
+        SettingRow("2D Vector & Icons", describeVectorMode(current.vectorSmoothing), vecToggle),
         previewStrip,
     );
 
@@ -146,15 +142,15 @@ unittest
             policy = next;
             app.requestRebuild();
         });
-    }, new SoftwareBackend(720, 420));
+    }, new SoftwareBackend(960, 420));
 
-    app.dew.resize(720, 420);
+    app.dew.resize(960, 420);
     app.frame();
 
     bool clickLabel(string txt)
     {
         foreach (ref n; app.dew.ui.store.nodes)
-            if (n.kind == NodeKind.Button && n.text == txt)
+            if ((n.kind == NodeKind.Button || n.kind == NodeKind.Text) && n.text == txt)
                 return app.tap(n.x + n.w * 0.5f, n.y + n.h * 0.5f);
         return false;
     }

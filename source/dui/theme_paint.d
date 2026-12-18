@@ -61,6 +61,7 @@ struct NodePaintHint
     bool centerText;
     float radiusOverride = -1;
     float hoverAnimAlpha = 1.0f;
+    bool hasCustomHoverAlpha;
     size_t editStatePtr;
     const(BorderLayer)[] borderLayers;
     bool hasOutlineOverride;
@@ -180,6 +181,7 @@ Widget hintHoverAlpha(Widget w, float alpha01) @trusted nothrow
     {
         ref h = activeHints.getOrCreate(w.id);
         h.hoverAnimAlpha = alpha01;
+        h.hasCustomHoverAlpha = true;
     }
     return w;
 }
@@ -397,15 +399,19 @@ private void paintSurfaceRole(ref DisplayList list, ref Node n, const ref NodePa
         break;
     case SurfaceRole.windowCloseHover:
         {
-            const a = h.hoverAnimAlpha;
+            float effA = h.hasCustomHoverAlpha ? h.hoverAnimAlpha : (hovered ? 1.0f : 0.0f);
             if (pressed)
-                list.fillRoundedRect(n.x, n.y, n.w, n.h, r, lerpColor(c.destructive, ColorRgba.rgb(0, 0, 0), 0.2f));
-            else if (hovered || a > 0.02f)
+                list.fillRoundedRect(n.x, n.y, n.w, n.h, r, ColorRgba(197, 15, 31, 255));
+            else if (hovered || effA > 0.02f)
             {
-                const ubyte alpha = cast(ubyte)(255 * (hovered ? a : a));
+                if (hovered && effA < 0.25f)
+                    effA = h.hasCustomHoverAlpha ? 0.25f : 1.0f;
+                if (effA > 1.0f)
+                    effA = 1.0f;
+                const ubyte alpha = cast(ubyte)(255 * effA);
                 if (alpha > 4)
                     list.fillRoundedRect(n.x, n.y, n.w, n.h, r,
-                        ColorRgba(229, 57, 53, alpha));
+                        ColorRgba(232, 17, 35, alpha));
             }
         }
         break;
@@ -608,13 +614,16 @@ private struct ThemedClipRect
 
 private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList list,
     const ref ThemeTokens tokens, const ref ThemePaintHints hints,
-    PaintInteractionState interaction, ThemedClipRect clipRect = ThemedClipRect.init) @safe
+    PaintInteractionState interaction, ThemedClipRect clipRect = ThemedClipRect.init,
+    bool parentCloseHot = false) @safe
 {
     ref Node n = store[id];
     const h = hints.lookup(id);
     const bool focused = interaction.focused.valid && interaction.focused.index == id.index;
     const bool hovered = interaction.hovered.valid && interaction.hovered.index == id.index;
     const bool pressed = interaction.pressed.valid && interaction.pressed.index == id.index;
+    const bool closeHot = parentCloseHot || (h.surfaceRole == SurfaceRole.windowCloseHover
+        && (pressed || hovered || (h.hasCustomHoverAlpha && h.hoverAnimAlpha > 0.35f)));
 
     const hasTransform = !n.transform.isIdentity();
     if (!hasTransform && clipRect.outside(n.x, n.y, n.w, n.h))
@@ -658,9 +667,10 @@ private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList lis
             pal.danger = c.destructive;
             pal.success = c.success;
             pal.warning = c.warning;
-            if (h.surfaceRole == SurfaceRole.badgeAccent || h.surfaceRole == SurfaceRole.tooltip
-                || (h.surfaceRole == SurfaceRole.windowCloseHover && (hovered || pressed)))
+            if (h.surfaceRole == SurfaceRole.badgeAccent || h.surfaceRole == SurfaceRole.tooltip)
                 pal.fg = c.onAccent;
+            if (closeHot)
+                pal.fg = ColorRgba.rgb(255, 255, 255);
             if (h.disabled)
             {
                 pal.fg = c.disabledLabel;
@@ -727,7 +737,7 @@ private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList lis
         h.customPaint(list, tokens, n.x, n.y, n.w, n.h);
 
     for (auto ch = n.firstChild; ch.valid; ch = store[ch].nextSibling)
-        paintThemedNode(store, ch, list, tokens, hints, interaction, childClip);
+        paintThemedNode(store, ch, list, tokens, hints, interaction, childClip, closeHot);
 
     if (h.postPaint !is null)
         h.postPaint(list, tokens, n.x, n.y, n.w, n.h);
@@ -927,4 +937,21 @@ unittest
     }
     assert(gradStrokes == 1);
     assert(foundOutset);
+
+    // windowCloseHover paints red background and white icon stroke on hover even with custom alpha 0
+    auto closeBox = HStack(Icon(&iconWinClose, 14).width(14).height(14)).width(30).height(30);
+    hintSurface(closeBox, SurfaceRole.windowCloseHover, false, 8f);
+    hintHoverAlpha(closeBox, 0.0f);
+    layoutTree(ui.store, closeBox.id, 30, 30);
+
+    DisplayList hoverList;
+    paintThemedTree(ui.store, closeBox.id, hoverList, Theme.light().tokens, hints,
+        PaintInteractionState(NodeId.init, closeBox.id, NodeId.init));
+    bool sawRedBg = false;
+    foreach (ref cmd; hoverList.cmds)
+    {
+        if (cmd.op == DrawOp.FillRoundedRect && cmd.color.r >= 200 && cmd.color.g <= 60 && cmd.color.b <= 60 && cmd.color.a > 0)
+            sawRedBg = true;
+    }
+    assert(sawRedBg);
 }

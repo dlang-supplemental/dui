@@ -1,5 +1,14 @@
 = changelog
 
+== 2026-12-18
+
+=== Compound mode toggles, .NET/HTML standard controls, vector RadioGroup & close-hover fix (0.1.13)
+
+* Fixed `SurfaceRole.windowCloseHover` red hover background (`#E81123` / `#C50F1F` pressed) and white icon contrast even on frame 0 or custom hover alpha hosts.
+* Added `CompoundModeToggle` (`dui.segmented_group`) — single rounded container with internal 1px vertical dividers and zero inner button borders.
+* Added `dui.controls` with standard .NET/HTML-inspired controls: `RadioButton`, rich `RadioGroup` (`RadioOption`), `SettingRow`, `NumericUpDown`, `GroupBox`, `Expander`, `TriStateCheckBox`, `RangeSlider`, `Chip`, `MeterBar`, `IndeterminateBar`, and `SelectBox`.
+* Upgraded `dui.components.RadioGroup` to use vector `RadioButton` rows and updated `RenderingSettingsCard` (`dui.render_settings`) to use `SettingRow` and `CompoundModeToggle`.
+
 == 2026-12-15
 
 === Clip culling & button text centering/clipping (0.1.9)
