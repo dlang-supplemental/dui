@@ -70,6 +70,8 @@ struct NodePaintHint
     float focusOutlineOffset = 1.5f;
     bool hasCaretStyle;
     CaretStyle caretStyle;
+    const(IconGlyph)* leadingIcon;
+    float leadingIconSize = 14.0f;
     CustomPaintFn customPaint;
     CustomPaintFn postPaint;
 }
@@ -213,6 +215,18 @@ Widget hintCaret(Widget w, CaretStyle style) @trusted nothrow
     return w;
 }
 
+/// Attach a leading vector icon rendered inside a single-line `TextField`.
+Widget hintLeadingIcon(Widget w, const(IconGlyph)* icon, float iconSize = 14.0f) @trusted nothrow
+{
+    if (activeHints !is null && w.id.valid && icon !is null)
+    {
+        ref h = activeHints.getOrCreate(w.id);
+        h.leadingIcon = icon;
+        h.leadingIconSize = iconSize > 0 ? iconSize : 14.0f;
+    }
+    return w;
+}
+
 /// Attach a custom paint delegate invoked after the node's own background/surface is drawn (before children).
 Widget hintCustomPaint(Widget w, CustomPaintFn fn) @trusted nothrow
 {
@@ -307,7 +321,12 @@ private void paintSurfaceRole(ref DisplayList list, ref Node n, const ref NodePa
     case SurfaceRole.card:
         {
             const float cardRad = h.radiusOverride >= 0 ? h.radiusOverride : m.radiusGroup;
-            list.fillRoundedRect(n.x, n.y, n.w, n.h, cardRad, c.cardBackground);
+            const bool hasFullOpaqueImage = n.meshPixels.length && n.meshSrcW && n.meshSrcH
+                && n.imageAlpha >= 0.999f
+                && (n.imageFit == ImageFit.tile || n.imageFit == ImageFit.tileMirror
+                    || n.imageFit == ImageFit.stretch || n.imageFit == ImageFit.cover);
+            if (!hasFullOpaqueImage)
+                list.fillRoundedRect(n.x, n.y, n.w, n.h, cardRad, c.cardBackground);
             if (n.meshPixels.length && n.meshSrcW && n.meshSrcH)
             {
                 list.imageBlit(n.x, n.y, n.w, n.h, n.meshSrcW, n.meshSrcH, n.meshPixels,
@@ -807,6 +826,8 @@ private void paintTextField(ref DisplayList list, ref Node n, const ref NodePain
 
     const CaretStyle effCaret = h.hasCaretStyle ? h.caretStyle : tokens.caret;
 
+    const float leadingInset = (h.leadingIcon !is null && !n.multiline) ? (h.leadingIconSize + 8.0f) : 0.0f;
+
     if (h.editStatePtr != 0)
     {
         auto es = (() @trusted => cast(TextEditState) cast(void*) h.editStatePtr)();
@@ -816,12 +837,13 @@ private void paintTextField(ref DisplayList list, ref Node n, const ref NodePain
         es.lastH = n.h;
         es.lastPadX = n.padX;
         es.lastPadY = n.padY;
+        es.lastLeadingInset = leadingInset;
         es.lastFontSize = n.fontSize;
         es.lastBold = n.bold;
         es.lastFontFamily = n.fontFamily;
         es.lastMultiline = n.multiline;
         es.ensureCaretVisible(n.text, n.w, n.h, n.padX, n.padY,
-            n.fontSize, n.bold, n.fontFamily, n.multiline);
+            n.fontSize, n.bold, n.fontFamily, n.multiline, leadingInset);
         sx = es.scrollX;
         sy = es.scrollY;
         caretByte = cast(int) es.caret;
@@ -832,11 +854,27 @@ private void paintTextField(ref DisplayList list, ref Node n, const ref NodePain
         showCaret = focused && es.caretVisible(effCaret.blink, effCaret.blinkHoldMs, effCaret.blinkPeriodMs);
     }
 
-    const innerX = n.x + n.padX + 6;
+    if (h.leadingIcon !is null && !n.multiline)
+    {
+        IconPalette pal;
+        pal.fg = focused ? c.label : c.secondaryLabel;
+        pal.muted = c.secondaryLabel;
+        pal.accent = c.focusRing;
+        pal.danger = c.destructive;
+        pal.success = c.success;
+        pal.warning = c.warning;
+        emitIcon(list, h.leadingIcon, n.x + n.padX + 6,
+            n.y + (n.h - h.leadingIconSize) * 0.5f,
+            h.leadingIconSize, h.leadingIconSize, pal);
+    }
+
+    const innerX = n.x + n.padX + 6 + leadingInset;
     const innerY = n.y + n.padY + 2;
-    const innerW = max(4.0f, n.w - n.padX * 2 - 12);
+    const innerW = max(4.0f, n.w - n.padX * 2 - 12 - leadingInset);
     const innerH = max(4.0f, n.h - n.padY * 2 - 4);
-    list.clipPush(n.x + 2, n.y + 1, max(2.0f, n.w - 4), max(2.0f, n.h - 2));
+    const clipX = leadingInset > 0 ? max(n.x + 2, innerX - 2) : (n.x + 2);
+    const clipW = max(2.0f, (n.x + n.w - 2) - clipX);
+    list.clipPush(clipX, n.y + 1, clipW, max(2.0f, n.h - 2));
     scope (exit)
         list.clipPop();
 

@@ -10,6 +10,8 @@ import dui.state;
 import dui.theme;
 import dui.theme_paint;
 import dui.editor;
+import dui.forms : boundTextField;
+import dui.text_edit : TextEditState;
 import std.math : ceil;
 
 private ClickHandler makeSelectHandler(State!size_t* statePtr, size_t idx) @trusted
@@ -655,6 +657,14 @@ Widget Slider(ref State!float value, float minVal = 0, float maxVal = 100, float
         .alignItems(AlignItems.Center);
 }
 
+/// Single-line search input with a leading search icon rendered inside the text box.
+Widget SearchField(ref State!string text, const(char)[] placeholder = "Search…",
+    void delegate() @safe onEnter = null, float iconSize = 14f) @trusted
+{
+    auto w = boundTextField(text, placeholder, onEnter);
+    return hintLeadingIcon(w, lucideSearch(), iconSize);
+}
+
 /// Themed multiline text area (replaces `EditBox`).
 Widget TextArea(ref State!string text, const(char)[] placeholder = "Type here...", float boxHeight = 120) @safe
 {
@@ -990,4 +1000,36 @@ unittest
     app.dew.resize(400, 200);
     app.frame();
     assert(app.dew.list.cmds.length > 0);
+}
+
+unittest
+{
+    import dui.app;
+
+    State!string q = State!string("abc");
+    DuiApp app;
+    app.bind(q);
+    app.init((ref UiBuilder ui) {
+        return SearchField(q, "Find settings…").width(240).height(32);
+    }, new SoftwareBackend(260, 60));
+
+    app.dew.resize(260, 60);
+    app.frame();
+
+    NodeId tfId;
+    foreach (i, ref n; app.dew.ui.store.nodes)
+        if (n.kind == NodeKind.TextField)
+            tfId = NodeId(cast(uint) i);
+    assert(tfId.valid);
+    const h = app.paintHints.lookup(tfId);
+    assert(h.leadingIcon !is null);
+    assert(h.editStatePtr != 0);
+    auto es = cast(TextEditState) cast(void*) h.editStatePtr;
+    assert(es.lastLeadingInset > 10.0f);
+    assert(es.byteOffsetAtPoint("abc", es.lastX + 4, es.lastY + 12) == 0);
+    bool drewIconStroke;
+    foreach (ref cmd; app.dew.list.cmds)
+        if (cmd.op == DrawOp.PathStroke || cmd.op == DrawOp.StrokeCircle)
+            drewIconStroke = true;
+    assert(drewIconStroke);
 }

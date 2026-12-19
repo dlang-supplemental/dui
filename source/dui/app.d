@@ -56,6 +56,7 @@ struct DuiApp
 
     void rebuild() @safe
     {
+        scrollbars.cancelSmoothScroll();
         paintHints.clear();
         hoveredNode = NodeId.init;
         pressedNode = NodeId.init;
@@ -102,6 +103,12 @@ struct DuiApp
         if (scrollbars.hasActiveAnimations())
         {
             scrollbars.tickFade();
+            changed = true;
+        }
+        if (scrollbars.tickSmoothScroll(dew.ui.store))
+        {
+            if (!needsRebuild)
+                markLayoutValid();
             changed = true;
         }
         if (scrollbars.tickAutoScroll(dew.ui.store))
@@ -218,12 +225,19 @@ struct DuiApp
             return true;
         if (dew.wheel(ev))
             return true;
-        if (!ev.ctrl && wheelScroll(dew.ui.store, ev.x, ev.y, -ev.dy * 48.0f))
+        if (!ev.ctrl)
         {
-            scrollbars.notifyScrollActivity(ev.x, ev.y);
-            if (!needsRebuild)
-                markLayoutValid();
-            return true;
+            const float deltaY = -ev.dy * 48.0f;
+            const bool scrolled = scrollbars.smoothWheelEnabled
+                ? scrollbars.smoothWheelScroll(dew.ui.store, ev.x, ev.y, deltaY, scrollbars.smoothWheelDurationMs)
+                : wheelScroll(dew.ui.store, ev.x, ev.y, deltaY);
+            if (scrolled)
+            {
+                scrollbars.notifyScrollActivity(ev.x, ev.y);
+                if (!needsRebuild)
+                    markLayoutValid();
+                return true;
+            }
         }
         return false;
     }

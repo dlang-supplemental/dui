@@ -44,19 +44,136 @@ struct AutoScrollState
     MonoTime lastTick;
 }
 
+/// Active linear smooth-scroll transition for wheel-tick scrolling.
+struct SmoothScrollAnim
+{
+    bool active;
+    NodeId scrollNode;
+    float startScrollY = 0;
+    float targetScrollY = 0;
+    float elapsedMs = 0;
+    float durationMs = 100.0f;
+    MonoTime lastTick;
+}
+
 /// Manages hit-testing, proximity expansion, macOS auto-hide visibility, live thumb dragging,
-/// and browser-style middle-click autoscroll for every `NodeKind.ScrollView` in the tree.
+/// browser-style middle-click autoscroll, and optional smooth linear wheel transitions.
 struct ScrollbarController
 {
     ScrollbarStyle style = ScrollbarStyle.proximityExpand;
     /// Safe inset from right window edge so users never accidentally grab window resize borders.
     float edgeInset = 6.0f;
     float proximityZone = 22.0f;
+    /// When true, wheel ticks interpolate linearly over `smoothWheelDurationMs` instead of jumping.
+    bool smoothWheelEnabled = false;
+    float smoothWheelDurationMs = 100.0f;
 
     private ScrollbarTrackState[] _tracks;
     private ScrollbarTrackState[] _scratchTracks;
+    private SmoothScrollAnim[] _smoothScrolls;
     private int _dragIdx = -1;
     private AutoScrollState _auto;
+
+    bool hasSmoothScroll() const @safe @nogc pure nothrow
+    {
+        foreach (ref a; _smoothScrolls)
+            if (a.active)
+                return true;
+        return false;
+    }
+
+    void cancelSmoothScroll(NodeId onlyNode = NodeId.init) @safe @nogc nothrow
+    {
+        foreach (ref a; _smoothScrolls)
+        {
+            if (!onlyNode.valid || a.scrollNode.index == onlyNode.index)
+                a.active = false;
+        }
+    }
+
+    /// Start or accumulate a linear smooth wheel scroll on the innermost `ScrollView` under `(x, y)`.
+    bool smoothWheelScroll(ref NodeStore store, float x, float y, float deltaY,
+        float durationMs = 100.0f) @safe nothrow
+    {
+        NodeId best;
+        foreach (i, ref n; store.nodes)
+        {
+            if (n.kind != NodeKind.ScrollView)
+                continue;
+            if (x >= n.x && x <= n.x + n.w && y >= n.y && y <= n.y + n.h)
+                best = NodeId(cast(uint) i);
+        }
+        if (!best.valid)
+            return false;
+        const float maxS = maxScrollYFor(store, best);
+        if (maxS <= 0.01f)
+            return false;
+        const float curY = store[best].scrollY;
+        const float dur = durationMs > 1.0f ? durationMs : 100.0f;
+        const now = MonoTime.currTime;
+        foreach (ref a; _smoothScrolls)
+        {
+            if (a.active && a.scrollNode.index == best.index)
+            {
+                const float nextTarget = clamp(a.targetScrollY + deltaY, 0.0f, maxS);
+                if (fabs(nextTarget - curY) < 0.01f && fabs(nextTarget - a.targetScrollY) < 0.01f)
+                    return false;
+                a.startScrollY = curY;
+                a.targetScrollY = nextTarget;
+                a.elapsedMs = 0.0f;
+                a.durationMs = dur;
+                a.lastTick = now;
+                return true;
+            }
+        }
+        const float target = clamp(curY + deltaY, 0.0f, maxS);
+        if (fabs(target - curY) < 0.01f)
+            return false;
+        foreach (ref a; _smoothScrolls)
+        {
+            if (!a.active)
+            {
+                a = SmoothScrollAnim(true, best, curY, target, 0.0f, dur, now);
+                return true;
+            }
+        }
+        _smoothScrolls ~= SmoothScrollAnim(true, best, curY, target, 0.0f, dur, now);
+        return true;
+    }
+
+    /// Advance all active linear smooth-scroll animations.
+    bool tickSmoothScroll(ref NodeStore store, float dtOverrideMs = -1) @safe nothrow
+    {
+        bool anyMoved = false;
+        const now = MonoTime.currTime;
+        foreach (ref a; _smoothScrolls)
+        {
+            if (!a.active)
+                continue;
+            if (!a.scrollNode.valid || a.scrollNode.index >= store.length
+                || store[a.scrollNode].kind != NodeKind.ScrollView)
+            {
+                a.active = false;
+                continue;
+            }
+            float dtMs = dtOverrideMs > 0
+                ? dtOverrideMs
+                : (cast(float)(now - a.lastTick).total!"usecs" / 1000.0f);
+            a.lastTick = now;
+            if (dtMs < 0.0f)
+                dtMs = 0.0f;
+            if (dtMs > 50.0f)
+                dtMs = 50.0f;
+            a.elapsedMs += dtMs;
+            const float t = clamp(a.elapsedMs / max(1.0f, a.durationMs), 0.0f, 1.0f);
+            const float nextY = a.startScrollY + (a.targetScrollY - a.startScrollY) * t;
+            applyScrollY(store, a.scrollNode, nextY);
+            anyMoved = true;
+            if (t >= 1.0f)
+                a.active = false;
+        }
+        return anyMoved;
+    }
 
     bool isDragging() const @safe @nogc pure nothrow
     {
@@ -106,7 +223,7 @@ struct ScrollbarController
 
     bool hasActiveAnimations() const @safe nothrow
     {
-        if (_auto.active)
+        if (_auto.active || hasSmoothScroll())
             return true;
         if (style != ScrollbarStyle.macOsOverlay)
             return false;
@@ -359,6 +476,7 @@ struct ScrollbarController
             NodeId target = findMiddleScrollView(store, ev.x, ev.y);
             if (target.valid)
             {
+                cancelSmoothScroll(target);
                 _auto.active = true;
                 _auto.scrollNode = target;
                 _auto.originX = _auto.curX = ev.x;
@@ -404,6 +522,7 @@ struct ScrollbarController
                 {
                     if (!t.scrollNode.valid || t.scrollNode.index >= store.length)
                         continue;
+                    cancelSmoothScroll(t.scrollNode);
                     ref Node sv = store[t.scrollNode];
                     const trackY = t.y + 4;
                     const trackH = max(16.0f, t.h - 8);
@@ -551,4 +670,23 @@ unittest
     assert(sc.handlePointer(ui.store, mouseMove(150, 140, true, PointerButton.Middle)));
     assert(sc.handlePointer(ui.store, mouseUp(150, 140, PointerButton.Middle)));
     assert(!sc.isAutoScrolling());
+
+    // 4. Smooth 0.1s linear wheel scroll progression, accumulation, and drag cancellation
+    ui.store[sv.id].scrollY = 0;
+    layoutTree(ui.store, sv.id, 300, 200);
+    assert(sc.smoothWheelScroll(ui.store, 150, 100, 100.0f, 100.0f));
+    assert(sc.hasSmoothScroll());
+    assert(sc.tickSmoothScroll(ui.store, 50.0f));
+    assert(fabs(ui.store[sv.id].scrollY - 50.0f) < 0.5f);
+    assert(sc.hasSmoothScroll());
+    assert(sc.smoothWheelScroll(ui.store, 150, 100, 50.0f, 100.0f)); // accumulates to 150
+    assert(sc.tickSmoothScroll(ui.store, 50.0f));
+    assert(fabs(ui.store[sv.id].scrollY - 100.0f) < 0.5f);
+    assert(sc.tickSmoothScroll(ui.store, 50.0f));
+    assert(fabs(ui.store[sv.id].scrollY - 150.0f) < 0.5f);
+    assert(!sc.hasSmoothScroll());
+    assert(sc.smoothWheelScroll(ui.store, 150, 100, 50.0f, 100.0f));
+    assert(sc.hasSmoothScroll());
+    sc.cancelSmoothScroll(sv.id);
+    assert(!sc.hasSmoothScroll());
 }

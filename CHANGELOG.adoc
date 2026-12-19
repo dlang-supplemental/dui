@@ -4,6 +4,13 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2026-12-19
 
+=== Leading icon inside TextField, card overdraw skip, smooth 0.1s scroll (0.1.18)
+
+* Added `hintLeadingIcon` (`dui.theme_paint`), `TextEditState.lastLeadingInset` (`dui.text_edit`), and `SearchField` (`dui.components`) so search icons render cleanly inside single-line text boxes with accurate caret hit-testing and text clipping.
+* Skipped redundant `fillRoundedRect` behind opaque full-coverage card `ImageBlit` surfaces (`SurfaceRole.card`) to eliminate double overdraw.
+* Added opt-in 0.1s linear smooth wheel-scroll transitions (`smoothWheelEnabled`, `smoothWheelDurationMs`, `smoothWheelScroll`, `tickSmoothScroll`, `cancelSmoothScroll`) in `dui.scrollbar` and wired into `dui.app`.
+* Bumped `dew` dependency to `~>0.1.19`.
+
 === Multi-transport Protobuf UI probe & DuiProbeHost (0.1.17)
 
 * Added `protorpc` (`~>0.1.1`) dependency (default-on) and self-contained `dui.probe` (`snapshotDuiApp`, `dispatchDuiCommand`, `DuiProbeBridge` with `mixin AssertTestableUi!DuiProbeBridge`, and `DuiProbeHost` serving `mem://`, `pipe://`, `unix://`, `tcp://`, and `grpc://`).

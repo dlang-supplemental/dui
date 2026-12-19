@@ -37,6 +37,7 @@ final class TextEditState
     MonoTime lastInteraction;
     // Cached node layout for pointer hit-testing
     float lastX = 0, lastY = 0, lastW = 0, lastH = 0, lastPadX = 0, lastPadY = 0;
+    float lastLeadingInset = 0;
     float lastFontSize = 14;
     bool lastBold;
     const(char)[] lastFontFamily;
@@ -484,7 +485,7 @@ final class TextEditState
     {
         if (!text.length)
             return 0;
-        const innerX = lastX + lastPadX + 6;
+        const innerX = lastX + lastPadX + 6 + lastLeadingInset;
         const relX = (px - innerX) + scrollX;
         if (!lastMultiline)
             return closestByteInSlice(text, relX, lastFontSize, lastBold, lastFontFamily);
@@ -518,10 +519,10 @@ final class TextEditState
 
     /// Ensure the caret stays visible inside `(boxW, boxH)` by adjusting `scrollX` / `scrollY`.
     void ensureCaretVisible(const(char)[] text, float boxW, float boxH, float padX, float padY,
-        float fontSize, bool bold, const(char)[] fontFamily, bool multiline) @safe nothrow
+        float fontSize, bool bold, const(char)[] fontFamily, bool multiline, float leadingInset = 0) @safe nothrow
     {
         clampTo(text);
-        const availW = max(16.0f, boxW - padX * 2 - 12);
+        const availW = max(16.0f, boxW - padX * 2 - 12 - leadingInset);
         if (!multiline)
         {
             const cx = measureText(text[0 .. caret], fontSize, bold, fontFamily);
