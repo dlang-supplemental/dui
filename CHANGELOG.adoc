@@ -2,6 +2,14 @@
 
 See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlang-supplemental Docs Hub Changelog].
 
+== 2026-12-19
+
+=== Multi-transport Protobuf UI probe & DuiProbeHost (0.1.17)
+
+* Added `protorpc` (`~>0.1.1`) dependency (default-on) and self-contained `dui.probe` (`snapshotDuiApp`, `dispatchDuiCommand`, `DuiProbeBridge` with `mixin AssertTestableUi!DuiProbeBridge`, and `DuiProbeHost` serving `mem://`, `pipe://`, `unix://`, `tcp://`, and `grpc://`).
+* Added `minimal` DUB configuration (`DewNoRemote` + `subConfiguration "protorpc" "minimal"`, keeping `DewHeadless` unset so GPU hosts stay unaffected) and `test-probe` configuration (`DewTestProbe` + `UiTestProbe`).
+* Enabled compile-time UI probe verification in `unittest` including live `mem://` and Windows `pipe://` (`auto://`) round-trips.
+
 == 2026-12-18
 
 === Configurable I-beam caret: blink, bottom-up shimmer, WCAG contrast, and auto-color (0.1.16)

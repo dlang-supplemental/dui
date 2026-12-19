@@ -3,12 +3,13 @@ description "App-kit on top of dew — state helpers and higher-level UI sugar f
 authors "amdphreak"
 copyright "Copyright © 2026, dlang-supplemental contributors"
 license "BSL-1.0"
-version "0.1.16"
+version "0.1.17"
 
 targetType "library"
 targetName "dui"
 
 dependency "dew" version="~>0.1.17"
+dependency "protorpc" version="~>0.1.1"
 dependency "tgc" version="~>0.2.0"
 
 libs "user32" platform="windows"
@@ -28,5 +29,24 @@ configuration "unittest" {
 	importPaths "source"
 	sourcePaths "source"
 	stringImportPaths "." "assets/icons"
-	versions "Tgc_default" "DewHeadless"
+	versions "Tgc_default" "DewHeadless" "DewTestProbe" "UiTestProbe"
+}
+
+# Weak-hardware / local-only opt-out: do NOT add DewHeadless here so GPU hosts stay unaffected.
+configuration "minimal" {
+	targetType "library"
+	importPaths "source"
+	sourcePaths "source"
+	stringImportPaths "." "assets/icons"
+	versions "DewNoRemote"
+	subConfiguration "protorpc" "minimal"
+}
+
+# Compile-time UI test probe mode: activates CTFE @probeAnchor + AssertTestableUi checks.
+configuration "test-probe" {
+	targetType "library"
+	importPaths "source"
+	sourcePaths "source"
+	stringImportPaths "." "assets/icons"
+	versions "DewTestProbe" "UiTestProbe"
 }

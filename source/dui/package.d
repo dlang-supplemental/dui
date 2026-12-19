@@ -37,6 +37,7 @@ public import dui.components;
 public import dui.controls;
 public import dui.render_settings;
 public import dui.updates_diagnostics;
+public import dui.probe;
 
 enum string duiVersion = {
     import std.string : strip;
