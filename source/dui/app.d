@@ -71,10 +71,22 @@ struct DuiApp
         skipNextLayout = false;
     }
 
+    private bool hasActiveCaretAnimation() const @safe nothrow
+    {
+        if (!dew.focused.valid || dew.focused.index >= dew.ui.store.length)
+            return false;
+        if (dew.ui.store.nodes[dew.focused.index].kind != NodeKind.TextField)
+            return false;
+        const h = paintHints.lookup(dew.focused);
+        const eff = h.hasCaretStyle ? h.caretStyle : theme.current.caret;
+        return eff.blink || eff.shimmer;
+    }
+
     bool hasActiveAnimations() const @safe nothrow
     {
         return theme.animating || anims.hasActive()
-            || scrollbars.hasActiveAnimations() || scrollbars.isAutoScrolling();
+            || scrollbars.hasActiveAnimations() || scrollbars.isAutoScrolling()
+            || hasActiveCaretAnimation();
     }
 
     bool tickAnimations() @safe
@@ -98,6 +110,8 @@ struct DuiApp
                 markLayoutValid();
             changed = true;
         }
+        if (hasActiveCaretAnimation())
+            changed = true;
         return changed;
     }
 
@@ -373,4 +387,17 @@ unittest
             sawPrimary = true;
     }
     assert(sawPrimary);
+}
+
+unittest
+{
+    DuiApp app;
+    app.init((ref UiBuilder ui) {
+        return TextField("abc").width(120).height(28);
+    }, new SoftwareBackend(200, 80));
+    app.dew.resize(200, 80);
+    app.frame();
+    assert(!app.hasActiveAnimations());
+    app.dew.focus(app.dew.root);
+    assert(app.hasActiveAnimations());
 }

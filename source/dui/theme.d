@@ -4,6 +4,7 @@ module dui.theme;
 import core.time : MonoTime;
 import dew;
 import dui.anim : easeOutCubic;
+import dui.caret : CaretStyle;
 
 enum ThemeMode
 {
@@ -97,6 +98,7 @@ struct ThemeTokens
 {
     ThemeColors colors;
     ThemeMetrics metrics;
+    CaretStyle caret;
 }
 
 struct Theme
@@ -210,6 +212,7 @@ ThemeTokens lerpThemeTokens(ThemeTokens from, ThemeTokens to, float t) @safe @no
     ThemeTokens out_;
     out_.colors = lerpThemeColors(from.colors, to.colors, t);
     out_.metrics = to.metrics;
+    out_.caret = to.caret;
     return out_;
 }
 

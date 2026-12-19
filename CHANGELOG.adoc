@@ -4,6 +4,15 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2026-12-18
 
+=== Configurable I-beam caret: blink, bottom-up shimmer, WCAG contrast, and auto-color (0.1.16)
+
+* Bumped `dew` dependency to `~>0.1.17`.
+* Added `dui.caret` (`CaretColorMode`: `themeText`, `accent`, `custom`, `autoCircular`, `autoOverlay`; `CaretSampleScope`: `fieldBackground`, `textBoxAverage`, `behindCaretAverage`, `perPixel`; `CaretStyle` with presets `classic()`, `notorious()`, `autoHighContrast()`, `autoLuminanceOverlay()`, `shimmering()`).
+* Added exact WCAG 2.1 `wcagRelativeLuminance`, `contrastRatio`, `checkCaretContrast`, `CaretContrastReport`, and `CaretContrastBadge` warning when a chosen caret color fails contrast.
+* Added `autoCircularCaretColor` (modular circular addition with mid-gray escape push guaranteeing `>= 4.5:1` even on `#808080`) and `autoOverlayCaretColor` (luminance-driven darken/lighten overlay guaranteeing `>= 4.5:1`).
+* Added `paintCaret` with bottom-up bright linear shimmer sweep and optional background-buffer sampling (`textBoxAverage`, `behindCaretAverage`, `perPixel`).
+* Updated `TextEditState.caretVisible`, `ThemeTokens.caret`, `hintCaret`, `paintTextField`, and `DuiApp.hasActiveAnimations()` / `tickAnimations()` so focused text fields drive blinking and shimmer animations cleanly.
+
 === Context menus, dropdown buttons, min-width buttons, caret precision, and segmented text undo/redo (0.1.15)
 
 * Bumped `dew` dependency to `~>0.1.16` and added `DuiApp.contextMenu(x, y)` (guarding `pressedNode` to left/primary pointer presses).

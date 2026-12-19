@@ -210,12 +210,15 @@ final class TextEditState
         lastInteraction = MonoTime.currTime;
     }
 
-    bool caretVisible() const @safe nothrow
+    bool caretVisible(bool blinkEnabled = true, uint holdMs = 500, uint periodMs = 530) const @safe nothrow
     {
-        const ms = (MonoTime.currTime - lastInteraction).total!"msecs";
-        if (ms < 500)
+        if (!blinkEnabled)
             return true;
-        return ((ms / 530) % 2) == 0;
+        const ms = (MonoTime.currTime - lastInteraction).total!"msecs";
+        if (ms < holdMs)
+            return true;
+        const p = periodMs > 0 ? periodMs : 530;
+        return ((ms / p) % 2) == 0;
     }
 
     void setCaret(size_t pos, bool keepAnchor, string text, bool preservePreferredX = false) @safe nothrow

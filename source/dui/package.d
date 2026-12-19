@@ -9,6 +9,7 @@ module dui;
 public import dew;
 public import dui.anim;
 public import dui.app;
+public import dui.caret;
 public import dui.state;
 public import dui.text_edit;
 public import dui.forms;

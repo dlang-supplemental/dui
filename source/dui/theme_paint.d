@@ -2,6 +2,7 @@
 module dui.theme_paint;
 
 import dew;
+import dui.caret : CaretStyle, paintCaret;
 import dui.color_picker : contrastTextFor;
 import dui.text_edit;
 import dui.theme;
@@ -67,6 +68,8 @@ struct NodePaintHint
     bool hasOutlineOverride;
     OutlineStyle outlineOverride;
     float focusOutlineOffset = 1.5f;
+    bool hasCaretStyle;
+    CaretStyle caretStyle;
     CustomPaintFn customPaint;
     CustomPaintFn postPaint;
 }
@@ -194,6 +197,18 @@ Widget hintCenteredText(Widget w, bool centered = true) @trusted nothrow
     {
         ref h = activeHints.getOrCreate(w.id);
         h.centerText = centered;
+    }
+    return w;
+}
+
+/// Attach a custom `CaretStyle` override to a `TextField` (blink, shimmer, color, contrast, sampling).
+Widget hintCaret(Widget w, CaretStyle style) @trusted nothrow
+{
+    if (activeHints !is null && w.id.valid)
+    {
+        ref h = activeHints.getOrCreate(w.id);
+        h.hasCaretStyle = true;
+        h.caretStyle = style;
     }
     return w;
 }
@@ -790,6 +805,8 @@ private void paintTextField(ref DisplayList list, ref Node n, const ref NodePain
     int selHi = n.selEndByte;
     bool showCaret = focused;
 
+    const CaretStyle effCaret = h.hasCaretStyle ? h.caretStyle : tokens.caret;
+
     if (h.editStatePtr != 0)
     {
         auto es = (() @trusted => cast(TextEditState) cast(void*) h.editStatePtr)();
@@ -812,7 +829,7 @@ private void paintTextField(ref DisplayList list, ref Node n, const ref NodePain
         es.selectionRange(lo, hi);
         selLo = cast(int) lo;
         selHi = cast(int) hi;
-        showCaret = focused && es.caretVisible();
+        showCaret = focused && es.caretVisible(effCaret.blink, effCaret.blinkHoldMs, effCaret.blinkPeriodMs);
     }
 
     const innerX = n.x + n.padX + 6;
@@ -869,7 +886,7 @@ private void paintTextField(ref DisplayList list, ref Node n, const ref NodePain
                     {
                         const localCaret = min(cast(size_t)(caretByte - start), seg.length);
                         const cx = innerX - sx + measureText(seg[0 .. localCaret], n.fontSize, n.bold, n.fontFamily);
-                        list.fillRect(cx, lineTop + 1, 1.5f, n.fontSize * 1.15f, c.focusRing);
+                        paintCaret(list, cx, lineTop + 1, n.fontSize * 1.15f, effCaret, bgCol, c);
                     }
                 }
                 ly += lineH;
@@ -899,7 +916,7 @@ private void paintTextField(ref DisplayList list, ref Node n, const ref NodePain
     {
         const cPos = caretByte >= 0 ? min(cast(size_t) caretByte, n.text.length) : n.text.length;
         const cx = innerX - sx + measureText(n.text[0 .. cPos], n.fontSize, n.bold, n.fontFamily);
-        list.fillRect(cx, caretTop, 1.5f, n.fontSize * 1.15f, c.focusRing);
+        paintCaret(list, cx, caretTop, n.fontSize * 1.15f, effCaret, bgCol, c);
     }
 }
 
