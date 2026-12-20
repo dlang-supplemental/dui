@@ -7,7 +7,80 @@ import dew.layout : shiftSubtree;
 import dui.overlay : maxScrollYFor;
 import dui.theme;
 import std.algorithm : clamp, max, min;
-import std.math : fabs;
+import std.math : copysign, exp, fabs;
+import std.string : strip, toLower;
+
+/// Overscroll bounceback physics model (opt-in; off by default on desktop).
+enum OverscrollModel : ubyte
+{
+    none,
+    appleRubberBand,
+    androidStretch,
+}
+
+string overscrollModelName(OverscrollModel m) @safe pure nothrow
+{
+    final switch (m)
+    {
+    case OverscrollModel.none:
+        return "none";
+    case OverscrollModel.appleRubberBand:
+        return "apple-rubber-band";
+    case OverscrollModel.androidStretch:
+        return "android-stretch";
+    }
+}
+
+private string asciiLowerSb(string s) @safe pure nothrow
+{
+    char[] buf;
+    buf.length = s.length;
+    foreach (i, char c; s)
+        buf[i] = (c >= 'A' && c <= 'Z') ? cast(char)(c + 32) : c;
+    return buf.idup;
+}
+
+OverscrollModel parseOverscrollModel(string s) @safe pure nothrow
+{
+    const l = asciiLowerSb(s.strip);
+    if (l == "apple-rubber-band" || l == "apple" || l == "ios" || l == "rubber-band")
+        return OverscrollModel.appleRubberBand;
+    if (l == "android-stretch" || l == "android" || l == "stretch")
+        return OverscrollModel.androidStretch;
+    if (l == "none" || l == "off")
+        return OverscrollModel.none;
+    return OverscrollModel.appleRubberBand;
+}
+
+/// Apple UIKit UIScrollView rubber-band resistance curve.
+float appleRubberBand(float rawOver, float dim) @safe @nogc pure nothrow
+{
+    const float d = max(40.0f, dim);
+    const float disp = (rawOver * 0.55f * d) / (d + 0.55f * fabs(rawOver));
+    const float cap = d * 0.35f;
+    return clamp(disp, -cap, cap);
+}
+
+/// Android EdgeEffect / stretch overscroll displacement curve.
+float androidStretchPull(float rawOver, float dim) @safe @nogc pure nothrow
+{
+    const float d = max(40.0f, dim);
+    const float mag = d * 0.14f * (1.0f - exp(-fabs(rawOver) / (d * 0.6f)));
+    return copysign(mag, rawOver);
+}
+
+/// Active elastic overscroll bounceback state for one `ScrollView`.
+struct OverscrollState
+{
+    bool active;
+    NodeId scrollNode;
+    float rawPull = 0;      // unbounded virtual pull past edge
+    float displayOffset = 0; // visual displacement (px; positive = pulled down past top)
+    float velocity = 0;     // px/sec spring velocity
+    float holdMs = 0;       // brief hold after wheel impulse before spring snap-back
+    OverscrollModel model = OverscrollModel.appleRubberBand;
+    MonoTime lastTick;
+}
 
 enum ScrollbarStyle : ubyte
 {
@@ -64,15 +137,96 @@ struct ScrollbarController
     /// Safe inset from right window edge so users never accidentally grab window resize borders.
     float edgeInset = 6.0f;
     float proximityZone = 22.0f;
+    /// Pixels scrolled per mouse-wheel notch (desktop comfortable default).
+    float wheelStepPx = 108.0f;
     /// When true, wheel ticks interpolate linearly over `smoothWheelDurationMs` instead of jumping.
     bool smoothWheelEnabled = false;
     float smoothWheelDurationMs = 100.0f;
+    /// Opt-in elastic overscroll bounceback (off by default on desktop).
+    bool overscrollBounceEnabled = false;
+    OverscrollModel overscrollModel = OverscrollModel.appleRubberBand;
 
     private ScrollbarTrackState[] _tracks;
     private ScrollbarTrackState[] _scratchTracks;
     private SmoothScrollAnim[] _smoothScrolls;
+    private OverscrollState[] _overscrolls;
     private int _dragIdx = -1;
     private AutoScrollState _auto;
+
+    bool hasOverscroll() const @safe @nogc pure nothrow
+    {
+        foreach (ref o; _overscrolls)
+            if (o.active)
+                return true;
+        return false;
+    }
+
+    OverscrollModel effectiveOverscrollModel(const ref Node n) const @safe @nogc pure nothrow
+    {
+        final switch (n.overscrollPolicy)
+        {
+        case OverscrollPolicy.inheritDefault:
+            return overscrollBounceEnabled ? overscrollModel : OverscrollModel.none;
+        case OverscrollPolicy.none:
+            return OverscrollModel.none;
+        case OverscrollPolicy.appleRubberBand:
+            return OverscrollModel.appleRubberBand;
+        case OverscrollPolicy.androidStretch:
+            return OverscrollModel.androidStretch;
+        }
+    }
+
+    /// Feed excess boundary scroll delta (`> 0` past bottom, `< 0` past top) into bounceback physics.
+    void addOverscrollImpulse(ref NodeStore store, NodeId svId, float excessDeltaY,
+        OverscrollModel model) @safe nothrow
+    {
+        if (model == OverscrollModel.none || !svId.valid || svId.index >= store.length)
+            return;
+        if (fabs(excessDeltaY) < 0.01f)
+            return;
+        const float dim = max(80.0f, store[svId].h);
+        const now = MonoTime.currTime;
+        size_t slotIdx = size_t.max;
+        foreach (idx, ref o; _overscrolls)
+        {
+            if (o.active && o.scrollNode.index == svId.index)
+            {
+                slotIdx = idx;
+                break;
+            }
+        }
+        if (slotIdx == size_t.max)
+        {
+            foreach (idx, ref o; _overscrolls)
+            {
+                if (!o.active)
+                {
+                    o = OverscrollState.init;
+                    o.active = true;
+                    o.scrollNode = svId;
+                    o.lastTick = now;
+                    slotIdx = idx;
+                    break;
+                }
+            }
+        }
+        if (slotIdx == size_t.max)
+        {
+            slotIdx = _overscrolls.length;
+            _overscrolls ~= OverscrollState(true, svId, 0, 0, 0, 0, model, now);
+        }
+        ref slot = _overscrolls[slotIdx];
+        slot.model = model;
+        slot.rawPull = clamp(slot.rawPull + excessDeltaY, -dim * 1.5f, dim * 1.5f);
+        slot.holdMs = 32.0f;
+        slot.velocity = 0;
+        slot.lastTick = now;
+        const float nextDisp = model == OverscrollModel.androidStretch
+            ? androidStretchPull(slot.rawPull, dim)
+            : appleRubberBand(slot.rawPull, dim);
+        applyOverscrollY(store, svId, nextDisp);
+        slot.displayOffset = nextDisp;
+    }
 
     bool hasSmoothScroll() const @safe @nogc pure nothrow
     {
@@ -88,6 +242,11 @@ struct ScrollbarController
         {
             if (!onlyNode.valid || a.scrollNode.index == onlyNode.index)
                 a.active = false;
+        }
+        foreach (ref o; _overscrolls)
+        {
+            if (!onlyNode.valid || o.scrollNode.index == onlyNode.index)
+                o.active = false;
         }
     }
 
@@ -106,42 +265,80 @@ struct ScrollbarController
         if (!best.valid)
             return false;
         const float maxS = maxScrollYFor(store, best);
+        const auto osModel = effectiveOverscrollModel(store[best]);
         if (maxS <= 0.01f)
+        {
+            if (osModel != OverscrollModel.none)
+            {
+                addOverscrollImpulse(store, best, deltaY, osModel);
+                return true;
+            }
             return false;
+        }
         const float curY = store[best].scrollY;
-        const float dur = durationMs > 1.0f ? durationMs : 100.0f;
+        const float baseDur = durationMs > 1.0f ? durationMs : 100.0f;
+        const float stepRef = max(24.0f, wheelStepPx);
         const now = MonoTime.currTime;
         foreach (ref a; _smoothScrolls)
         {
             if (a.active && a.scrollNode.index == best.index)
             {
-                const float nextTarget = clamp(a.targetScrollY + deltaY, 0.0f, maxS);
-                if (fabs(nextTarget - curY) < 0.01f && fabs(nextTarget - a.targetScrollY) < 0.01f)
+                const float rawNext = a.targetScrollY + deltaY;
+                const float nextTarget = clamp(rawNext, 0.0f, maxS);
+                const float excess = rawNext - nextTarget;
+                if (fabs(nextTarget - a.targetScrollY) < 0.01f)
+                {
+                    // Boundary already reached: do NOT reset elapsedMs (avoids diminishing Zeno slowdown).
+                    if (fabs(excess) > 0.01f && osModel != OverscrollModel.none)
+                    {
+                        addOverscrollImpulse(store, best, excess, osModel);
+                        return true;
+                    }
                     return false;
+                }
+                const float dist = fabs(nextTarget - curY);
                 a.startScrollY = curY;
                 a.targetScrollY = nextTarget;
                 a.elapsedMs = 0.0f;
-                a.durationMs = dur;
+                // Scale duration proportionally when remaining travel < 1 step so speed never drops near edges.
+                a.durationMs = dist < stepRef ? baseDur * clamp(dist / stepRef, 0.25f, 1.0f) : baseDur;
                 a.lastTick = now;
+                if (fabs(excess) > 0.01f && osModel != OverscrollModel.none)
+                    addOverscrollImpulse(store, best, excess, osModel);
                 return true;
             }
         }
-        const float target = clamp(curY + deltaY, 0.0f, maxS);
+        const float rawTarget = curY + deltaY;
+        const float target = clamp(rawTarget, 0.0f, maxS);
+        const float excess = rawTarget - target;
         if (fabs(target - curY) < 0.01f)
+        {
+            if (fabs(excess) > 0.01f && osModel != OverscrollModel.none)
+            {
+                addOverscrollImpulse(store, best, excess, osModel);
+                return true;
+            }
             return false;
+        }
+        const float dist = fabs(target - curY);
+        const float scaledDur = dist < stepRef ? baseDur * clamp(dist / stepRef, 0.25f, 1.0f) : baseDur;
         foreach (ref a; _smoothScrolls)
         {
             if (!a.active)
             {
-                a = SmoothScrollAnim(true, best, curY, target, 0.0f, dur, now);
+                a = SmoothScrollAnim(true, best, curY, target, 0.0f, scaledDur, now);
+                if (fabs(excess) > 0.01f && osModel != OverscrollModel.none)
+                    addOverscrollImpulse(store, best, excess, osModel);
                 return true;
             }
         }
-        _smoothScrolls ~= SmoothScrollAnim(true, best, curY, target, 0.0f, dur, now);
+        _smoothScrolls ~= SmoothScrollAnim(true, best, curY, target, 0.0f, scaledDur, now);
+        if (fabs(excess) > 0.01f && osModel != OverscrollModel.none)
+            addOverscrollImpulse(store, best, excess, osModel);
         return true;
     }
 
-    /// Advance all active linear smooth-scroll animations.
+    /// Advance all active linear smooth-scroll animations and elastic overscroll bounceback springs.
     bool tickSmoothScroll(ref NodeStore store, float dtOverrideMs = -1) @safe nothrow
     {
         bool anyMoved = false;
@@ -171,6 +368,55 @@ struct ScrollbarController
             anyMoved = true;
             if (t >= 1.0f)
                 a.active = false;
+        }
+
+        // Advance critically damped overscroll bounceback springs.
+        foreach (ref o; _overscrolls)
+        {
+            if (!o.active)
+                continue;
+            if (!o.scrollNode.valid || o.scrollNode.index >= store.length
+                || store[o.scrollNode].kind != NodeKind.ScrollView)
+            {
+                o.active = false;
+                continue;
+            }
+            float dtMs = dtOverrideMs > 0
+                ? dtOverrideMs
+                : (cast(float)(now - o.lastTick).total!"usecs" / 1000.0f);
+            o.lastTick = now;
+            dtMs = clamp(dtMs, 0.0f, 40.0f);
+            if (o.holdMs > 0.0f)
+            {
+                o.holdMs -= dtMs;
+                anyMoved = true;
+                continue;
+            }
+            const float dt = dtMs / 1000.0f;
+            const float omega = o.model == OverscrollModel.androidStretch ? 22.0f : 18.0f;
+            const float x = o.displayOffset;
+            const float v = o.velocity;
+            // Critically damped harmonic oscillator (zeta = 1.0): zero overshoot wobble, snappy settle.
+            const float acc = -(omega * omega) * x - 2.0f * omega * v;
+            const float nextV = v + acc * dt;
+            const float nextX = x + nextV * dt;
+            if (fabs(nextX) < 0.25f && fabs(nextV) < 4.0f)
+            {
+                applyOverscrollY(store, o.scrollNode, 0.0f);
+                o.displayOffset = 0;
+                o.rawPull = 0;
+                o.velocity = 0;
+                o.active = false;
+                anyMoved = true;
+            }
+            else
+            {
+                o.displayOffset = nextX;
+                o.velocity = nextV;
+                o.rawPull = nextX;
+                applyOverscrollY(store, o.scrollNode, nextX);
+                anyMoved = true;
+            }
         }
         return anyMoved;
     }
@@ -223,7 +469,7 @@ struct ScrollbarController
 
     bool hasActiveAnimations() const @safe nothrow
     {
-        if (_auto.active || hasSmoothScroll())
+        if (_auto.active || hasSmoothScroll() || hasOverscroll())
             return true;
         if (style != ScrollbarStyle.macOsOverlay)
             return false;
@@ -586,6 +832,19 @@ private:
             shiftSubtree(store, c, 0, -delta);
     }
 
+    static void applyOverscrollY(ref NodeStore store, NodeId svId, float nextOverscrollY) @safe @nogc nothrow
+    {
+        if (!svId.valid || svId.index >= store.length)
+            return;
+        const float oldO = store[svId].overscrollY;
+        const float delta = nextOverscrollY - oldO;
+        store[svId].overscrollY = nextOverscrollY;
+        if (fabs(delta) < 1e-4f)
+            return;
+        for (auto c = store[svId].firstChild; c.valid; c = store[c].nextSibling)
+            shiftSubtree(store, c, 0, -delta);
+    }
+
     static NodeId findMiddleScrollView(ref NodeStore store, float x, float y) @safe @nogc nothrow
     {
         NodeId best;
@@ -672,6 +931,7 @@ unittest
     assert(!sc.isAutoScrolling());
 
     // 4. Smooth 0.1s linear wheel scroll progression, accumulation, and drag cancellation
+    sc.wheelStepPx = 100.0f;
     ui.store[sv.id].scrollY = 0;
     layoutTree(ui.store, sv.id, 300, 200);
     assert(sc.smoothWheelScroll(ui.store, 150, 100, 100.0f, 100.0f));
@@ -689,4 +949,37 @@ unittest
     assert(sc.hasSmoothScroll());
     sc.cancelSmoothScroll(sv.id);
     assert(!sc.hasSmoothScroll());
+
+    // 5. Boundary ticks do NOT reset elapsedMs / diminish speed; proportional duration near end
+    sc.wheelStepPx = 108.0f;
+    ui.store[sv.id].scrollY = 380; // only 20px left to maxScroll (~400)
+    layoutTree(ui.store, sv.id, 300, 200);
+    const maxS = maxScrollYFor(ui.store, sv.id);
+    assert(sc.smoothWheelScroll(ui.store, 150, 100, 108.0f, 100.0f));
+    // Extra clamped wheel tick returns false when overscroll is disabled (default).
+    assert(!sc.smoothWheelScroll(ui.store, 150, 100, 108.0f, 100.0f));
+    assert(sc.tickSmoothScroll(ui.store, 30.0f));
+    assert(fabs(ui.store[sv.id].scrollY - maxS) < 0.5f);
+    assert(!sc.hasSmoothScroll());
+
+    // 6. Opt-in Apple rubber-band & Android stretch overscroll bounceback settle to exact 0
+    assert(!sc.overscrollBounceEnabled); // off by default
+    sc.overscrollBounceEnabled = true;
+    sc.overscrollModel = OverscrollModel.appleRubberBand;
+    assert(sc.smoothWheelScroll(ui.store, 150, 100, 120.0f, 100.0f));
+    assert(sc.hasOverscroll());
+    assert(ui.store[sv.id].overscrollY > 0.0f);
+    foreach (_; 0 .. 40)
+        sc.tickSmoothScroll(ui.store, 16.0f);
+    assert(!sc.hasOverscroll());
+    assert(fabs(ui.store[sv.id].overscrollY) < 0.01f);
+
+    sc.overscrollModel = OverscrollModel.androidStretch;
+    assert(sc.smoothWheelScroll(ui.store, 150, 100, 120.0f, 100.0f));
+    assert(sc.hasOverscroll());
+    assert(ui.store[sv.id].overscrollY > 0.0f);
+    foreach (_; 0 .. 40)
+        sc.tickSmoothScroll(ui.store, 16.0f);
+    assert(!sc.hasOverscroll());
+    assert(fabs(ui.store[sv.id].overscrollY) < 0.01f);
 }

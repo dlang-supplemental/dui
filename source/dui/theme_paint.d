@@ -321,16 +321,25 @@ private void paintSurfaceRole(ref DisplayList list, ref Node n, const ref NodePa
     case SurfaceRole.card:
         {
             const float cardRad = h.radiusOverride >= 0 ? h.radiusOverride : m.radiusGroup;
-            const bool hasFullOpaqueImage = n.meshPixels.length && n.meshSrcW && n.meshSrcH
-                && n.imageAlpha >= 0.999f
-                && (n.imageFit == ImageFit.tile || n.imageFit == ImageFit.tileMirror
-                    || n.imageFit == ImageFit.stretch || n.imageFit == ImageFit.cover);
-            if (!hasFullOpaqueImage)
-                list.fillRoundedRect(n.x, n.y, n.w, n.h, cardRad, c.cardBackground);
-            if (n.meshPixels.length && n.meshSrcW && n.meshSrcH)
+            if (n.hasBackground && !n.background.empty())
             {
-                list.imageBlit(n.x, n.y, n.w, n.h, n.meshSrcW, n.meshSrcH, n.meshPixels,
-                    n.imageAlpha, n.imageFit, n.imageAlignX, n.imageAlignY, n.imageTileScale, cardRad);
+                if (!n.background.hasOpaqueBase())
+                    list.fillRoundedRect(n.x, n.y, n.w, n.h, cardRad, c.cardBackground);
+                paintBackground(list, n.x, n.y, n.w, n.h, cardRad, n.background);
+            }
+            else
+            {
+                const bool hasFullOpaqueImage = n.meshPixels.length && n.meshSrcW && n.meshSrcH
+                    && n.imageAlpha >= 0.999f
+                    && (n.imageFit == ImageFit.tile || n.imageFit == ImageFit.tileMirror
+                        || n.imageFit == ImageFit.stretch || n.imageFit == ImageFit.cover);
+                if (!hasFullOpaqueImage)
+                    list.fillRoundedRect(n.x, n.y, n.w, n.h, cardRad, c.cardBackground);
+                if (n.meshPixels.length && n.meshSrcW && n.meshSrcH)
+                {
+                    list.imageBlit(n.x, n.y, n.w, n.h, n.meshSrcW, n.meshSrcH, n.meshPixels,
+                        n.imageAlpha, n.imageFit, n.imageAlignX, n.imageAlignY, n.imageTileScale, cardRad);
+                }
             }
             list.strokeRect(n.x, n.y, n.w, n.h, (hovered && n.onClick !is null) ? c.accent : c.cardBorder, 1, cardRad);
         }

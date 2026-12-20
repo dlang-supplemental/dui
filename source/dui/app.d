@@ -54,13 +54,19 @@ struct DuiApp
         state.bindRebuild(() { requestRebuild(); });
     }
 
+    /// Attach a `@nogc` frame arena to the underlying `dew.App` `UiBuilder`.
+    void useFrameArena(Arena* arena) @safe @nogc nothrow
+    {
+        dew.useArena(arena);
+    }
+
     void rebuild() @safe
     {
         scrollbars.cancelSmoothScroll();
         paintHints.clear();
         hoveredNode = NodeId.init;
         pressedNode = NodeId.init;
-        dew.ui.store.clear();
+        dew.ui.beginFrame();
         beginUi(dew.ui);
         beginPaintHints(paintHints);
         scope (exit)
@@ -227,7 +233,7 @@ struct DuiApp
             return true;
         if (!ev.ctrl)
         {
-            const float deltaY = -ev.dy * 48.0f;
+            const float deltaY = -ev.dy * scrollbars.wheelStepPx;
             const bool scrolled = scrollbars.smoothWheelEnabled
                 ? scrollbars.smoothWheelScroll(dew.ui.store, ev.x, ev.y, deltaY, scrollbars.smoothWheelDurationMs)
                 : wheelScroll(dew.ui.store, ev.x, ev.y, deltaY);

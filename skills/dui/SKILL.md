@@ -1,0 +1,37 @@
+---
+name: dui
+description: >-
+  Use when building, theming, testing, or configuring D desktop/GUI apps with
+  `dlang-supplemental/dui` (`DuiApp`, `State!T`, `SearchField`, layered
+  `Background`, `DuiEngineDefaults`, smooth/overscroll scrolling, and headless
+  `DuiApp.tap` / `protorpc` UI probe CLI).
+---
+
+# DUI Agent Guide (CLI + Skill, No Local Wrapper MCP)
+
+Drive **DUI** applications with typed D code, `dub test --compiler=ldc2`, headless `DuiApp.tap`/`auditLayout`, and one-shot `protorpc` UI probe CLI calls (`--json`) instead of spawning local MCP wrapper daemons.
+
+## Core APIs
+
+- **App lifecycle:** `DuiApp` (`dui.app`), `State!T` (`dui.state`), `app.useFrameArena(&arena)`
+- **Hybrid UI:** `dui.hybrid` (`duiMarkup!`, `duiImport!`, `buildThemedAdapterView`)
+- **Theme & Paint:** `ThemeController` (`dui.theme`), `SurfaceRole`, `hintSurface` (`dui.theme_paint`). Cards automatically render `dew.background.Background` stacks (with per-layer and group `opacity`, `brightness`, and EV `exposure`) and skip redundant fills when `hasOpaqueBase()` is true.
+- **Engine Defaults (`dui.engine_defaults`):** `DuiEngineDefaults` loaded once at startup from `%LOCALAPPDATA%\DevCentr\dui\defaults-v0.1.kdl` (POSIX: `~/.config/devcentr/dui/defaults-v0.1.kdl`). Supports `inherit "<old-version.kdl>"` links so apps share user-tuned defaults (scroll speed, smooth scroll duration, Apple/Android overscroll bounceback, scrollbar style, font/vector smoothing) with zero per-frame filesystem cost. Editable via **UniConfig** (`duiEngineDefaultsSchemaJson`).
+- **Scrolling & Bounceback (`dui.scrollbar`):**
+  - Default `wheelStepPx = 108.0f` (~3 lines per wheel notch).
+  - Non-diminishing boundary clamp + proportional duration near edges.
+  - Opt-in elastic overscroll bounceback (`overscrollBounceEnabled = false` on desktop; `OverscrollModel.appleRubberBand` or `OverscrollModel.androidStretch`).
+- **Inputs & Chrome:** `SearchField` (inline leading icon + clipped text inset), `TextEditState`, `RenderingSettingsCard`, `UpdatesDiagnosticsSection`.
+
+## Agent Verification Workflow
+
+1. **Unit & interaction tests:** Use `SoftwareBackend` + `DuiApp.tap(x, y)` (remember buttons click on pointer **Up**). Keep `smoothWheelEnabled = false` in deterministic headless tests.
+2. **Layout auditing:** Run `auditLayout(app.dew.ui.store, app.dew.root, app.dew.list)`.
+3. **Live inspection:** Use `dui.probe` over `protorpc` (`pipe://` / `unix://` / `mem://`) from a one-shot `--json` CLI command instead of installing a local MCP server.
+4. **Visual verification:** Render Light/Dark screenshots via `--dump-shots=<dir>` and inspect PNGs.
+
+## Constraints
+
+- Keep `VERSION`, `DUI_VERSION`, `dub.sdl` `version`, and git tag `vX.Y.Z` in sync.
+- Keep committed `dew` dependency registry-safe (`~>0.1.21`).
+- Never depend on removed package `rmgui`.

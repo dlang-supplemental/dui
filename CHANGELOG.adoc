@@ -2,6 +2,18 @@
 
 See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlang-supplemental Docs Hub Changelog].
 
+== 2026-12-20
+
+=== Hybrid layout engine, frame arenas, and format adapter helpers (0.1.19)
+
+* Added `dui.hybrid` (`duiMarkup!`, `duiImport!`, and `buildThemedAdapterView`) bridging Pure D `dui` components, Slint/QML-style CTFE markup with bidirectional `@{ ... }` nesting and named `Slot` bindings, and all 13 `dew.adapters` foreign formats.
+* Added `DuiApp.useFrameArena(Arena*)` and updated `DuiApp.rebuild()` to call `dew.ui.beginFrame()` so attached `@nogc` frame arenas reset cleanly across rebuilds.
+* Added `dui.engine_defaults` (`DuiEngineDefaults`, `loadAndApplyDuiEngineDefaults`, `DuiEngineDefaultsWatcher`, `duiEngineDefaultsSchemaJson`) with KDL `inherit` links for zero-per-frame-cost shared engine defaults editable via UniConfig.
+* Raised default `wheelStepPx` from `48px` to `108px`, fixed diminishing scroll speed near boundaries (no `elapsedMs` reset on clamped ticks + proportional duration for short tail travel), and added opt-in Apple UIKit rubber-band and Android `EdgeEffect` stretch overscroll bounceback (off by default on desktop).
+* Wired `dui.theme_paint` card surfaces to render `dew.background.Background` stacks (skipping redundant base fills when `hasOpaqueBase()` is true).
+* Added modern MCP-alternative agent usage guides: `skills/dui/SKILL.md` and `docs/agent-guide.adoc`.
+* Bumped `dew` dependency to `~>0.1.21`.
+
 == 2026-12-19
 
 === Leading icon inside TextField, card overdraw skip, smooth 0.1s scroll (0.1.18)

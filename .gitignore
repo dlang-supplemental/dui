@@ -33,6 +33,11 @@ MEMORIES.md
 !changelog-details/**
 !.github/
 !.github/**
+!skills/
+!skills/**
+!docs/
+docs/*
+!docs/agent-guide.adoc
 !.gitignore
 examples/**/*.exe
 examples/**/*.pdb

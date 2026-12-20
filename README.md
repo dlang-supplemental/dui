@@ -15,8 +15,8 @@ Engine slogan: <strong>Dew it!</strong>
 
 | Package | Owns |
 | --- | --- |
-| `dew` | Layout, DSL/markup, paint, Vello/wgpu, **DPI/content scale** (`dew.scale`), **touch/pointer/focus primitives**, TextField/CheckBox nodes |
-| `dui` | `DuiApp`, `State!T`, forms/focus/nav/gesture helpers |
+| `dew` | Layout, `@nogc` `ArenaUi` DSL, bidirectional CTFE markup, 13 format adapters, paint, Vello/wgpu, **DPI/content scale** (`dew.scale`), **touch/pointer/focus primitives**, TextField/CheckBox nodes |
+| `dui` | `DuiApp`, `State!T`, `dui.hybrid` (`duiMarkup!`, `duiImport!`, `buildThemedAdapterView`), forms/focus/nav/gesture helpers |
 
 ## Quick start
 

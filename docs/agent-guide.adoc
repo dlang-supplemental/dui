@@ -1,0 +1,39 @@
+= DUI Agent Usage Guide (Modern Alternatives to MCP)
+
+`dui` favors **CLI + Agent Skills (`SKILL.md` + `--json`)**, **Code Mode (typed D + `dui.hybrid`)**, and **direct `protorpc` IPC** over local wrapper MCP servers.
+
+== Why not wrap DUI apps in local MCP daemons?
+
+* Shell-capable coding harnesses call `dub test`, `--self-test`, `--bench`, `--dump-shots`, and FreeCLI `--json` verbs directly with zero resident daemon overhead.
+* `skills/dui/SKILL.md` loads on demand via progressive disclosure, keeping agent context clean.
+* When live interactive IPC is genuinely needed (e.g., cross-app Font Browser ↔ Vibrato sync or UI test probing), `protorpc` speaks compact Protobuf over named pipes / Unix sockets / `mem://` / gRPC.
+
+== Shared Engine Defaults (`dui.engine_defaults`)
+
+Apps that retain DUI defaults load `%LOCALAPPDATA%\DevCentr\dui\defaults-v0.1.kdl` (POSIX: `~/.config/devcentr/dui/defaults-v0.1.kdl`) **once at startup** into memory:
+
+[source,d]
+----
+auto defaults = loadAndApplyDuiEngineDefaults(app);
+----
+
+* Supports `inherit "<prior-version.kdl>"` links so unchanged keys carry forward across DUI versions.
+* Use `DuiEngineDefaultsWatcher` paired with an OS kernel file watcher (`ReadDirectoryChangesW` / `inotify` / FSEvents) for instant zero-polling hot-reload when edited inside **UniConfig**.
+* Expose `duiEngineDefaultsSchemaJson` to UniConfig for a schema-driven **DUI Engine Configurator** UI.
+
+== Scrolling & Opt-in Overscroll Bounceback
+
+* Default wheel distance: `wheelStepPx = 108.0f` (customizable via `DuiEngineDefaults`).
+* Constant-speed boundary handling: clamped extra wheel ticks never reset `elapsedMs`, and short tail distances scale duration proportionally.
+* Opt-in bounceback (`overscrollBounceEnabled = false` by default on desktop):
+  * `OverscrollModel.appleRubberBand`: UIKit-style resistance curve + critically damped spring (`ω=18, ζ=1`).
+  * `OverscrollModel.androidStretch`: `EdgeEffect`-style exponential pull + fast settle (`ω=22, ζ=1`).
+
+== Testing & Verification
+
+[source,powershell]
+----
+dub test --compiler=ldc2
+----
+
+Use `DuiApp.tap` for click interactions, `dui.probe` for `@probeAnchor` inspection, and `auditLayout` + `--dump-shots` to verify visuals across Light/Dark themes and DPI scales.
