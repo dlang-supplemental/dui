@@ -4,6 +4,14 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2026-12-20
 
+=== Design system unification: ThemeToggleButton, 44px top-bar standard & dui.kit (0.1.20)
+
+* Added `StandardTopBarHeight` / `topBarHeightPx` (`44f`), `StandardStatusBarHeight` (`28f`), and `StandardControlHeight` (`30f`) in `dui.components`, updating `Toolbar` and `StatusBar` to match.
+* Added icon-only `ThemeToggleButton(isDark, onToggle, ...)` using shared Lucide `lucideSun()` / `lucideMoon()` glyphs.
+* Extended `WindowControlActions` with optional `softClose`, `anims`, `closeHovered`, `closeAnimKey`, and `closeNodeIdOut`, and added the 6-arg `WindowTitleBar(chromeMode, leftKids, centerKids, rightKids, winActions, barHeight)` overload with a backward-compatible 5-arg forwarder.
+* Added `dui.kit` (publicly exported from `dui`) unifying `Col`, `Row`, `WideRow`, `LongCol`, `ClickRow`, `FieldBox`, `ButtonWrap`, `PageHeader`, and `KeyValueRow` shared between Vibrato and Notorious.
+* Bumped `dew` dependency to `~>0.1.22`.
+
 === Hybrid layout engine, frame arenas, and format adapter helpers (0.1.19)
 
 * Added `dui.hybrid` (`duiMarkup!`, `duiImport!`, and `buildThemedAdapterView`) bridging Pure D `dui` components, Slint/QML-style CTFE markup with bidirectional `@{ ... }` nesting and named `Slot` bindings, and all 13 `dew.adapters` foreign formats.
