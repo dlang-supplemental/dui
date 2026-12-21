@@ -119,14 +119,16 @@ Widget StyledButton(const(char)[] label, ButtonVariant variant = ButtonVariant.a
 
 /// Compact square icon/glyph button (toolbar, close, overflow actions).
 Widget IconButton(const(char)[] glyph, ClickHandler onClick = null,
-    ButtonVariant variant = ButtonVariant.plain, bool disabled = false) @safe
+    ButtonVariant variant = ButtonVariant.plain, bool disabled = false,
+    const(char)[] tooltip = null) @safe
 {
     auto w = StyledButton(glyph, variant, onClick, disabled)
         .width(28)
         .minWidth(28)
         .height(28)
         .padding(4);
-    return hintCenteredText(w, true);
+    w = hintCenteredText(w, true);
+    return tooltip.length ? hintTooltip(w, tooltip) : w;
 }
 
 /// Inline vector icon widget (`dew.icon.IconGlyph`).
@@ -139,7 +141,8 @@ Widget VectorIcon(const(IconGlyph)* glyph, float size = 16, SurfaceRole role = S
 /// Clickable square vector icon button with theme-aware hover/pressed surface.
 Widget VectorIconButton(const(IconGlyph)* glyph, ClickHandler onClick = null,
     ButtonVariant variant = ButtonVariant.plain, bool disabled = false,
-    float boxSize = 30, float iconSz = 16, SurfaceRole hoverRole = SurfaceRole.listRow) @safe
+    float boxSize = 30, float iconSz = 16, SurfaceRole hoverRole = SurfaceRole.listRow,
+    const(char)[] tooltip = null) @safe
 {
     const pad = (boxSize - iconSz) * 0.5f;
     auto ic = Icon(glyph, iconSz).width(iconSz).height(iconSz);
@@ -161,8 +164,10 @@ Widget VectorIconButton(const(IconGlyph)* glyph, ClickHandler onClick = null,
     if (variant == ButtonVariant.accent)
         role = SurfaceRole.badgeAccent;
     else if (variant == ButtonVariant.bordered || variant == ButtonVariant.secondary)
-        return hintSurface(box, role, true, 6);
-    return hintSurface(box, role, false, 6);
+        box = hintSurface(box, role, true, 6);
+    else
+        box = hintSurface(box, role, false, 6);
+    return tooltip.length ? hintTooltip(box, tooltip) : box;
 }
 
 /// Clickable button pairing a vector icon and a text label (e.g. top-bar Feedback, Back).
@@ -202,7 +207,8 @@ Widget IconLabelButton(const(IconGlyph)* glyph, const(char)[] label, ClickHandle
 
 /// Soft rounded `X` close/hide button modeled after Google Antigravity (0.1s ease-out transparent -> red fade on hover).
 Widget SoftCloseButton(ClickHandler onClick, AnimationRegistry* anims = null,
-    bool hovered = false, float boxSize = 28f, float iconSz = 14f, string animKey = "soft-close") @safe
+    bool hovered = false, float boxSize = 28f, float iconSz = 14f, string animKey = "soft-close",
+    const(char)[] tooltip = "Close") @safe
 {
     float alpha = hovered ? 1.0f : 0.0f;
     if (anims !is null)
@@ -224,12 +230,13 @@ Widget SoftCloseButton(ClickHandler onClick, AnimationRegistry* anims = null,
     if (onClick !is null)
         box = box.onClick(onClick);
     auto w = hintSurface(box, SurfaceRole.windowCloseHover, false, 8f);
-    return hintHoverAlpha(w, alpha);
+    w = hintHoverAlpha(w, alpha);
+    return tooltip.length ? hintTooltip(w, tooltip) : w;
 }
 
 /// Icon button whose border/background stays hidden until hovered or active (e.g. Pin button).
 Widget GhostIconButton(const(IconGlyph)* glyph, ClickHandler onClick, bool active = false,
-    float boxSize = 28f, float iconSz = 15f) @safe
+    float boxSize = 28f, float iconSz = 15f, const(char)[] tooltip = null) @safe
 {
     const pad = (boxSize - iconSz) * 0.5f;
     auto ic = Icon(glyph, iconSz).width(iconSz).height(iconSz);
@@ -244,7 +251,8 @@ Widget GhostIconButton(const(IconGlyph)* glyph, ClickHandler onClick, bool activ
         .cursor(CursorShape.Pointer);
     if (onClick !is null)
         box = box.onClick(onClick);
-    return hintSurface(box, active ? SurfaceRole.listRowSelected : SurfaceRole.listRow, active, 6f);
+    auto w = hintSurface(box, active ? SurfaceRole.listRowSelected : SurfaceRole.listRow, active, 6f);
+    return tooltip.length ? hintTooltip(w, tooltip) : w;
 }
 
 /// Interactive text link (turns accent color and underlines on hover).
@@ -312,9 +320,11 @@ enum float StandardControlHeight = 30f;
 /// Shows sun in dark mode (switch to light) and moon in light mode (switch to dark).
 Widget ThemeToggleButton(bool isDark, ClickHandler onToggle,
     ButtonVariant variant = ButtonVariant.plain, float boxSize = StandardControlHeight,
-    float iconSz = 16f) @safe
+    float iconSz = 16f, const(char)[] tooltip = null) @safe
 {
-    return VectorIconButton(isDark ? lucideSun() : lucideMoon(), onToggle, variant, false, boxSize, iconSz);
+    const autoTip = tooltip.length ? tooltip : (isDark ? "Switch to light theme" : "Switch to dark theme");
+    return VectorIconButton(isDark ? lucideSun() : lucideMoon(), onToggle, variant, false, boxSize,
+        iconSz, SurfaceRole.listRow, autoTip);
 }
 
 /// Rimless-ready window control callbacks.
@@ -352,17 +362,18 @@ Widget WindowTitleBar(WindowChromeMode chromeMode, Widget[] leftKids, Widget[] c
     {
         row ~= Container().width(6).height(1);
         row ~= VectorIconButton(&iconWinMinimize, winActions.onMinimize, ButtonVariant.plain,
-            winActions.onMinimize is null, 32, 14, SurfaceRole.listRow)
+            winActions.onMinimize is null, 32, 14, SurfaceRole.listRow, "Minimize")
             .hitTestRole(HitTestRole.minimizeButton);
         row ~= VectorIconButton(winActions.isMaximized ? &iconWinRestore : &iconWinMaximize,
             winActions.onMaximizeRestore, ButtonVariant.plain,
-            winActions.onMaximizeRestore is null, 32, 14, SurfaceRole.listRow)
+            winActions.onMaximizeRestore is null, 32, 14, SurfaceRole.listRow,
+            winActions.isMaximized ? "Restore" : "Maximize")
             .hitTestRole(HitTestRole.maximizeButton);
         Widget closeBtn = winActions.softClose
             ? SoftCloseButton(winActions.onClose, winActions.anims, winActions.closeHovered,
-                28f, 14f, winActions.closeAnimKey)
+                28f, 14f, winActions.closeAnimKey, "Close")
             : VectorIconButton(&iconWinClose, winActions.onClose, ButtonVariant.plain,
-                winActions.onClose is null, 34, 14, SurfaceRole.windowCloseHover);
+                winActions.onClose is null, 34, 14, SurfaceRole.windowCloseHover, "Close");
         closeBtn = closeBtn.hitTestRole(HitTestRole.closeButton);
         if (winActions.closeNodeIdOut !is null)
             *winActions.closeNodeIdOut = closeBtn.id;
@@ -898,6 +909,12 @@ Widget Accordion(AccordionSection[] sections, ref State!size_t openIndex) @trust
         SurfaceRole.card, true);
 }
 
+/// Attach a floating hover tooltip to `trigger` (managed by `DuiApp.tooltips`).
+Widget Tooltip(Widget trigger, const(char)[] tipText) @safe
+{
+    return hintTooltip(trigger, tipText);
+}
+
 /// Inline tooltip wrapper (renders tip pill below trigger when `visible`).
 Widget Tooltip(Widget trigger, const(char)[] tipText, bool visible) @safe
 {
@@ -1103,4 +1120,52 @@ unittest
     assert(closeId.valid);
     const barNode = app.dew.ui.store[app.dew.root];
     assert(barNode.h == StandardTopBarHeight);
+    assert(app.paintHints.lookup(closeId).tooltipText == "Close");
+}
+
+unittest
+{
+    import dui.app;
+    import std.math : fabs;
+
+    DuiApp app;
+    app.init((ref UiBuilder ui) @trusted {
+        WindowControlActions wa;
+        return WindowTitleBar(
+            WindowChromeMode.rimless,
+            [
+                VectorIcon(lucideRefreshCw(), 20),
+                Label("Pathman", LabelStyle.title3),
+                Tooltip(Badge("v0.5.1", BadgeVariant.accent), "Installed version"),
+            ],
+            [
+                VectorIconButton(lucideRefreshCw(), null, ButtonVariant.plain, false,
+                    StandardControlHeight, 16f, SurfaceRole.listRow, "Refresh"),
+                ThemeToggleButton(true, null),
+            ],
+            wa
+        );
+    }, new SoftwareBackend(800, 80));
+
+    app.dew.resize(800, 80);
+    app.frame();
+    const barNode = app.dew.ui.store[app.dew.root];
+    assert(barNode.h == 44f);
+    bool sawRefresh, sawTheme, sawMin, sawMax, sawClose, sawBadge;
+    for (NodeId c = barNode.firstChild; c.valid; c = app.dew.ui.store[c].nextSibling)
+    {
+        const n = app.dew.ui.store[c];
+        if (n.kind == NodeKind.Spacer || (n.w == 6 && n.h == 1))
+            continue;
+        const cy = n.y + n.h * 0.5f;
+        assert(fabs(cy - 22.0f) <= 0.5f);
+        const tip = app.paintHints.lookup(c).tooltipText;
+        if (tip == "Refresh") sawRefresh = true;
+        else if (tip == "Switch to light theme") sawTheme = true;
+        else if (tip == "Minimize") sawMin = true;
+        else if (tip == "Maximize") sawMax = true;
+        else if (tip == "Close") sawClose = true;
+        else if (tip == "Installed version") sawBadge = true;
+    }
+    assert(sawRefresh && sawTheme && sawMin && sawMax && sawClose && sawBadge);
 }

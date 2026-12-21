@@ -6,6 +6,7 @@ import dew.layout;
 import dew.inspect;
 import dui.anim;
 import dui.overlay;
+import dui.tooltip;
 import dui.scrollbar;
 import dui.state;
 import dui.theme;
@@ -28,6 +29,7 @@ struct DuiApp
     ThemePaintHints paintHints;
     AnimationRegistry anims;
     OverlayManager overlays;
+    TooltipController tooltips;
     ScrollbarController scrollbars;
     NodeId hoveredNode;
     NodeId pressedNode;
@@ -74,6 +76,7 @@ struct DuiApp
         if (buildRoot !is null)
             dew.setRoot(buildRoot(dew.ui));
         dew.restoreFocus();
+        tooltips.needsAnchorSync = true;
         needsRebuild = false;
         skipNextLayout = false;
     }
@@ -93,6 +96,7 @@ struct DuiApp
     {
         return theme.animating || anims.hasActive()
             || scrollbars.hasActiveAnimations() || scrollbars.isAutoScrolling()
+            || tooltips.hasActiveTimer()
             || hasActiveCaretAnimation();
     }
 
@@ -105,6 +109,8 @@ struct DuiApp
             changed = true;
         }
         if (anims.tick())
+            changed = true;
+        if (tooltips.tick())
             changed = true;
         if (scrollbars.hasActiveAnimations())
         {
@@ -136,6 +142,7 @@ struct DuiApp
         else if (theme.animating)
             theme.tickWallClock();
         anims.tick();
+        tooltips.tick(dtMs);
         if (needsRebuild)
             rebuild();
         if (themedPaint)
@@ -151,6 +158,8 @@ struct DuiApp
         if (!skipNextLayout)
             layoutTree(dew.ui.store, dew.root, dew.width, dew.height);
         skipNextLayout = false;
+        if (tooltips.needsAnchorSync)
+            tooltips.syncAfterLayout(dew.ui.store, dew.root, paintHints, lastPointerX, lastPointerY);
         dew.windowBackground = theme.current.colors.windowBackground;
         dew.list.clear();
         dew.list.renderPolicy = dew.renderPolicy;
@@ -161,6 +170,7 @@ struct DuiApp
         scrollbars.paint(dew.ui.store, dew.list, theme.current.colors, lastPointerX, lastPointerY);
         if (overlays.isOpen() && buildOverlay !is null)
             overlays.renderOverlay(buildOverlay, dew.width, dew.height, dew.list, theme.current, interaction);
+        tooltips.paint(dew.list, theme.current, dew.width, dew.height);
         if (inspectorEnabled)
         {
             lastAuditIssues = auditLayout(dew.ui.store, dew.root, dew.list);
@@ -177,18 +187,26 @@ struct DuiApp
         lastPointerX = ev.x;
         lastPointerY = ev.y;
         if (overlays.isOpen() && overlays.handlePointer(dew.pointers, ev))
+        {
+            tooltips.dismiss();
             return true;
+        }
         if (scrollbars.handlePointer(dew.ui.store, ev))
         {
+            tooltips.dismiss();
             if (!needsRebuild)
                 markLayoutValid();
             return true;
         }
         auto hitId = hitTestInteractive(dew.ui.store, dew.root, ev.x, ev.y);
         if (ev.phase == PointerPhase.Move)
+        {
             hoveredNode = hitId;
+            tooltips.onPointerMove(dew.ui.store, dew.root, paintHints, ev.x, ev.y);
+        }
         else if (ev.phase == PointerPhase.Down)
         {
+            tooltips.dismiss();
             hoveredNode = hitId;
             if (ev.kind != PointerKind.Mouse || ev.button == PointerButton.Left
                 || ev.button == PointerButton.Contact)
@@ -196,6 +214,8 @@ struct DuiApp
         }
         else if (ev.phase == PointerPhase.Up || ev.phase == PointerPhase.Cancel)
         {
+            if (ev.phase == PointerPhase.Cancel)
+                tooltips.dismiss();
             pressedNode = NodeId.init;
             hoveredNode = ev.phase == PointerPhase.Up ? hitId : NodeId.init;
         }
@@ -204,6 +224,7 @@ struct DuiApp
 
     bool key(KeyEvent ev) @safe
     {
+        tooltips.dismiss();
         if (scrollbars.isAutoScrolling() && ev.phase == KeyPhase.Down && ev.key == "Escape")
         {
             scrollbars.cancelAutoScroll();
@@ -223,6 +244,7 @@ struct DuiApp
 
     bool wheel(WheelEvent ev) @safe
     {
+        tooltips.dismiss();
         lastPointerX = ev.x;
         lastPointerY = ev.y;
         if (scrollbars.isAutoScrolling())
@@ -251,6 +273,7 @@ struct DuiApp
     /// Dispatch a right-click / keyboard context menu request at root logical coordinates `(x, y)`.
     bool contextMenu(float x, float y) @safe
     {
+        tooltips.dismiss();
         lastPointerX = x;
         lastPointerY = y;
         if (overlays.isOpen())

@@ -2,6 +2,15 @@
 
 See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlang-supplemental Docs Hub Changelog].
 
+== 2026-12-21
+
+=== Floating hover tooltip system & Lucide refresh-cw icon (0.1.21)
+
+* Added `dui.tooltip` (`TooltipController` with hover dwell delay, warm handoff between adjacent controls, fade-in opacity, viewport-edge clamping, below-topbar placement, and dismissal on click/key/wheel/cancel/overlay) wired into `DuiApp`, plus `hintTooltip` in `dui.theme_paint` and the 2-arg `Tooltip(trigger, tipText)` overload in `dui.components`.
+* Added automatic tooltip support to `IconButton`, `VectorIconButton`, `GhostIconButton`, `SoftCloseButton`, `ThemeToggleButton` (`"Switch to light theme"` / `"Switch to dark theme"`), and rimless `WindowTitleBar` caption buttons (`"Minimize"`, `"Maximize"`/`"Restore"`, `"Close"`).
+* Added standard Lucide `assets/icons/lucide/refresh-cw.svg` and exported `lucideRefreshCw()` in `dui.icons_lucide`.
+* Bumped `dew` dependency to `~>0.1.23` (fixing vertical centering of auto-height badges/containers inside fixed-height `HStack` bars).
+
 == 2026-12-20
 
 === Design system unification: ThemeToggleButton, 44px top-bar standard & dui.kit (0.1.20)

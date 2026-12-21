@@ -25,6 +25,7 @@ public import dui.theme;
 public import dui.theme_paint;
 public import dui.icons_lucide;
 public import dui.overlay;
+public import dui.tooltip;
 public import dui.context_menu;
 public import dui.scrollbar;
 public import dui.engine_defaults;

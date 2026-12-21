@@ -82,6 +82,7 @@ const(IconGlyph)* lucideGlobe() @safe { return getCached("globe", import("lucide
 const(IconGlyph)* lucideShield() @safe { return getCached("shield", import("lucide/shield.svg")); }
 const(IconGlyph)* lucideBug() @safe { return getCached("bug", import("lucide/bug.svg")); }
 const(IconGlyph)* lucideInfo() @safe { return getCached("info", import("lucide/info.svg")); }
+const(IconGlyph)* lucideRefreshCw() @safe { return getCached("refresh-cw", import("lucide/refresh-cw.svg")); }
 
 unittest
 {
@@ -90,4 +91,5 @@ unittest
     assert(lucideTrash() !is null && lucideTrash().layers.length > 0);
     assert(lucidePaintbrush() !is null && lucidePaintbrush().layers.length > 0);
     assert(lucideExternalLink() !is null && lucideExternalLink().layers.length > 0);
+    assert(lucideRefreshCw() !is null && lucideRefreshCw().layers.length > 0);
 }

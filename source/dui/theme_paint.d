@@ -74,6 +74,7 @@ struct NodePaintHint
     float leadingIconSize = 14.0f;
     CustomPaintFn customPaint;
     CustomPaintFn postPaint;
+    string tooltipText;
 }
 
 /// Live pointer/focus state for painting hover, pressed, and focus rings.
@@ -279,6 +280,23 @@ Widget hintFocusOutlineOffset(Widget w, float offset) @trusted nothrow
     {
         ref h = activeHints.getOrCreate(w.id);
         h.focusOutlineOffset = offset;
+    }
+    return w;
+}
+
+/// Attach a floating hover tooltip string to `w`.
+Widget hintTooltip(Widget w, const(char)[] text) @trusted nothrow
+{
+    if (activeHints !is null && w.id.valid)
+    {
+        try
+        {
+            ref h = activeHints.getOrCreate(w.id);
+            h.tooltipText = text.length ? text.idup : null;
+        }
+        catch (Exception)
+        {
+        }
     }
     return w;
 }
