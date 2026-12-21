@@ -59,6 +59,8 @@ struct ThemeColors
     ColorRgba backdrop;
     ColorRgba link;
     ColorRgba highlightTint;
+    ColorRgba meterTrackBackground;
+    ColorRgba meterTrackBorder;
 }
 
 /// Clean desktop type scale + spacing (logical px).
@@ -204,6 +206,8 @@ ThemeColors lerpThemeColors(ThemeColors from, ThemeColors to, float t) @safe @no
     out_.backdrop = lerpColor(from.backdrop, to.backdrop, t);
     out_.link = lerpColor(from.link, to.link, t);
     out_.highlightTint = lerpColor(from.highlightTint, to.highlightTint, t);
+    out_.meterTrackBackground = lerpColor(from.meterTrackBackground, to.meterTrackBackground, t);
+    out_.meterTrackBorder = lerpColor(from.meterTrackBorder, to.meterTrackBorder, t);
     return out_;
 }
 
@@ -339,6 +343,8 @@ private ThemeTokens lightTokens() @safe @nogc pure nothrow
     t.colors.backdrop = ColorRgba(0, 0, 0, 110);
     t.colors.link = ColorRgba.rgb(37, 99, 235);
     t.colors.highlightTint = ColorRgba.rgba(59, 130, 246, 28);
+    t.colors.meterTrackBackground = ColorRgba.rgb(218, 220, 226);
+    t.colors.meterTrackBorder = ColorRgba.rgb(180, 184, 194);
     return t;
 }
 
@@ -387,6 +393,8 @@ private ThemeTokens darkTokens() @safe @nogc pure nothrow
     t.colors.backdrop = ColorRgba(0, 0, 0, 150);
     t.colors.link = ColorRgba.rgb(96, 165, 250);
     t.colors.highlightTint = ColorRgba.rgba(96, 165, 250, 36);
+    t.colors.meterTrackBackground = ColorRgba.rgb(42, 44, 52);
+    t.colors.meterTrackBorder = ColorRgba.rgb(74, 77, 88);
     return t;
 }
 

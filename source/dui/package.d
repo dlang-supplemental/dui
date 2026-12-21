@@ -37,6 +37,7 @@ public import dui.mode_toggle;
 public import dui.font_size_picker;
 public import dui.placeholder;
 public import dui.components;
+public import dui.meter;
 public import dui.kit;
 public import dui.controls;
 public import dui.render_settings;

@@ -4,6 +4,12 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2026-12-21
 
+=== Meter bar varieties, high-contrast empty tracks & Lucide circle-arrow-up icon (0.1.22)
+
+* Added `dui.meter` (`MeterStyle`: `continuous`, `continuousSquared`, `segmentedRounded`, `segmentedSquared`; `MeterTone`: `accent`, `success`, `warning`, `destructive`, `autoThreshold`; `MeterBarOptions`; `resolveMeterFillColor`; `MeterBar`) supporting thicker segmented bars with rounded or squared segments, optional partial boundary segment clipping, and optional recessed frames.
+* Added `meterTrackBackground` and `meterTrackBorder` tokens to `ThemeColors` (light & dark palettes + transition interpolation) and upgraded `SurfaceRole.progressTrack` in `dui.theme_paint` so empty meter and progress tracks stand out clearly against both `cardBackground` and `windowBackground`.
+* Added standard Lucide `assets/icons/lucide/circle-arrow-up.svg` and exported `lucideCircleArrowUp()` in `dui.icons_lucide`.
+
 === Floating hover tooltip system & Lucide refresh-cw icon (0.1.21)
 
 * Added `dui.tooltip` (`TooltipController` with hover dwell delay, warm handoff between adjacent controls, fade-in opacity, viewport-edge clamping, below-topbar placement, and dismissal on click/key/wheel/cancel/overlay) wired into `DuiApp`, plus `hintTooltip` in `dui.theme_paint` and the 2-arg `Tooltip(trigger, tipText)` overload in `dui.components`.

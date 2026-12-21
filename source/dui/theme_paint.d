@@ -414,7 +414,8 @@ private void paintSurfaceRole(ref DisplayList list, ref Node n, const ref NodePa
         list.fillRect(n.x, n.y, n.w, n.h, c.separator);
         break;
     case SurfaceRole.progressTrack:
-        list.fillRoundedRect(n.x, n.y, n.w, n.h, r, c.mutedBackground);
+        list.fillRoundedRect(n.x, n.y, n.w, n.h, r, c.meterTrackBackground);
+        list.strokeRect(n.x, n.y, n.w, n.h, c.meterTrackBorder, 1, r);
         break;
     case SurfaceRole.progressFill:
         list.fillRoundedRect(n.x, n.y, n.w, n.h, r, c.accent);
