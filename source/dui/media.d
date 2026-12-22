@@ -118,7 +118,10 @@ Widget MetricStatCard(
     if (detail.length)
         kids ~= Label(detail, LabelStyle.caption);
     return hintSurface(
-        VStack(kids).spacing(4).padding(12).width(Length.percent(100)).alignItems(AlignItems.Stretch),
+        VStack(kids).spacing(4).padding(12).alignItems(AlignItems.Stretch),
+        // No width 100% here: a percent width resolves against the whole row, so in an HStack each
+        // card became as wide as the row and later cards were pushed out of view. Without it, a card
+        // in a stretched VStack still fills the width, and in an HStack callers add .flexGrow(1).
         surfaceRole,
         true,
         10f

@@ -4,6 +4,10 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2026-12-22
 
+=== MetricStatCard in horizontal rows
+
+* Fixed `MetricStatCard`: it no longer sets width 100% on itself. A percent width resolves against the whole row, so several cards in an HStack were each as wide as the row and every card after the first was pushed out of view. A card in a stretched VStack still fills the width; in an HStack, add `.flexGrow(1)` so the cards share the row.
+
 === Tag cloud and message cards
 
 * Added `dui.tags`: `TagCloud` (wrapping clickable tag chips with optional counts) and `MessageCard` (small colored card with a status icon, wrapping text, minimum width, and optional action buttons).

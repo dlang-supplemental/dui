@@ -1,0 +1,5 @@
+= 2026-12-22
+
+== MetricStatCard in horizontal rows
+
+MetricStatCard set width 100% on its content. Dew resolves a percent width against the parent inner width, which in an HStack is the whole row, and flex items are not shrunk, so each card took the full row and later cards were laid out past the right edge. Retrace and the Perfalyzer GUI both put four metric cards in a row and showed only the first. The card now sizes to its content: inside a VStack with alignItems Stretch it still fills the width, and a row of cards shares the width when each card (or its wrapper) has flexGrow(1), as CardGrid already does.
