@@ -1,0 +1,5 @@
+= 2026-12-22
+
+== ListBoxSurface for custom list rows
+
+dui.listbox gains ListBoxSurface(content, style, padding, radius). It frames any content, such as rows with icons, in a list box that uses one of the ListBoxStyle inner backgrounds, so the list stands apart from the card around it. Unlike ListBox, the caller builds the rows. The Stack Advisor page in Vibrato uses it to give each step's list a distinct style.

@@ -110,6 +110,27 @@ Widget ListBox(const(char)[][] items, ref State!size_t selectedIndex,
     return box;
 }
 
+/// Frame any content (icon rows, custom rows) in a list box with an explicit
+/// inner style, so the list stands apart from the card that holds it.
+/// Unlike `ListBox`, the caller builds the rows.
+Widget ListBoxSurface(Widget content, ListBoxStyle style = ListBoxStyle.themeBlendedRuntime,
+    float padding = 6, float radius = 8) @trusted
+{
+    auto box = VStack(content).padding(padding).width(Length.percent(100)).alignItems(AlignItems.Stretch);
+    if (style == ListBoxStyle.blend)
+        return hintSurface(box, SurfaceRole.card, true, radius);
+    const st = style;
+    const rad = radius;
+    box = hintCustomPaint(box, (ref DisplayList list, const ref ThemeTokens tokens,
+        float x, float y, float w, float h) @safe {
+        const mode = tokens.colors.windowBackground.r < 128 ? ThemeMode.dark : ThemeMode.light;
+        list.fillRoundedRect(x, y, w, h, rad, listBoxInnerColor(st, mode, tokens.colors));
+        list.strokeRect(x, y, w, h, tokens.colors.cardBorder, 1f, rad);
+    });
+    return box;
+}
+
+
 private ClickHandler makeListPick(State!size_t* ptr, size_t idx) @trusted
 {
     return () @trusted { *ptr = idx; };

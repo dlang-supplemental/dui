@@ -4,6 +4,10 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2026-12-22
 
+=== ListBoxSurface for custom list rows
+
+* Added `ListBoxSurface` to `dui.listbox`: frames any content (for example rows with icons) in a list box with one of the `ListBoxStyle` inner backgrounds. Unlike `ListBox`, the caller builds the rows.
+
 === Wish-list components: status visuals, sigmoid easing, reveal expanders, smooth scroll-to, list box styles, severity meters (0.1.24)
 
 * Added `dui.status`: `CircularCheck` (placed right of a name; capital-height circle aligned on the text baseline, or x-height circle centered on the text line; green disc with a dark checkmark), the `UiStatus` status system with shape-coded `StatusIcon`, `StatusLabel`, `StatusTag` (status shown by a colored tag background, no icon), `LedIndicator`, `StatusLed`, `LedStatusItem`, and `LedStatusStrip`.
