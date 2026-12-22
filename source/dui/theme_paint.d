@@ -374,12 +374,12 @@ private void paintSurfaceRole(ref DisplayList list, ref Node n, const ref NodePa
         break;
     case SurfaceRole.popover:
         list.fillRoundedRect(n.x, n.y, n.w, n.h, m.radiusGroup, c.popoverBackground);
-        list.strokeRect(n.x, n.y, n.w, n.h, c.cardBorder);
+        list.strokeRect(n.x, n.y, n.w, n.h, c.cardBorder, 1, m.radiusGroup);
         break;
     case SurfaceRole.muted:
         list.fillRoundedRect(n.x, n.y, n.w, n.h, r, c.mutedBackground);
         if (h.border)
-            list.strokeRect(n.x, n.y, n.w, n.h, c.controlBorder);
+            list.strokeRect(n.x, n.y, n.w, n.h, c.controlBorder, 1, r);
         break;
     case SurfaceRole.badge:
         list.fillRoundedRect(n.x, n.y, n.w, n.h, r, c.mutedBackground);
@@ -391,7 +391,7 @@ private void paintSurfaceRole(ref DisplayList list, ref Node n, const ref NodePa
         list.fillRoundedRect(n.x, n.y, n.w, n.h, r, c.destructive);
         break;
     case SurfaceRole.badgeOutline:
-        list.strokeRect(n.x, n.y, n.w, n.h, c.controlBorder);
+        list.strokeRect(n.x, n.y, n.w, n.h, c.controlBorder, 1, r);
         break;
     case SurfaceRole.listRow:
         if (pressed)
@@ -404,7 +404,7 @@ private void paintSurfaceRole(ref DisplayList list, ref Node n, const ref NodePa
         break;
     case SurfaceRole.tabActive:
         list.fillRoundedRect(n.x, n.y, n.w, n.h, r, c.controlBackground);
-        list.strokeRect(n.x, n.y, n.w, n.h, c.controlBorder);
+        list.strokeRect(n.x, n.y, n.w, n.h, c.controlBorder, 1, r);
         break;
     case SurfaceRole.tabInactive:
         if (hovered)
@@ -428,7 +428,7 @@ private void paintSurfaceRole(ref DisplayList list, ref Node n, const ref NodePa
         break;
     case SurfaceRole.dialogSurface:
         list.fillRoundedRect(n.x, n.y, n.w, n.h, m.radiusSheet, c.cardBackground);
-        list.strokeRect(n.x, n.y, n.w, n.h, c.cardBorder);
+        list.strokeRect(n.x, n.y, n.w, n.h, c.cardBorder, 1, m.radiusSheet);
         break;
     case SurfaceRole.switchTrackOff:
         list.fillRoundedRect(n.x, n.y, n.w, n.h, r, c.switchTrackOff);
@@ -440,24 +440,28 @@ private void paintSurfaceRole(ref DisplayList list, ref Node n, const ref NodePa
         list.fillRoundedRect(n.x, n.y, n.w, n.h, r, c.switchThumb);
         break;
     case SurfaceRole.alertInfo:
-        list.fillRoundedRect(n.x, n.y, n.w, n.h, m.radiusGroup, c.mutedBackground);
-        list.strokeRect(n.x, n.y, n.w, n.h, c.focusRing);
+        list.fillRoundedRect(n.x, n.y, n.w, n.h, m.radiusGroup, c.alertInfoBg);
+        list.fillRoundedRect(n.x, n.y + 4, 3, max(0f, n.h - 8), 1.5f, c.focusRing);
+        list.strokeRect(n.x, n.y, n.w, n.h, c.focusRing, 1, m.radiusGroup);
         break;
     case SurfaceRole.alertSuccess:
-        list.fillRoundedRect(n.x, n.y, n.w, n.h, m.radiusGroup, c.mutedBackground);
-        list.strokeRect(n.x, n.y, n.w, n.h, c.success);
+        list.fillRoundedRect(n.x, n.y, n.w, n.h, m.radiusGroup, c.alertSuccessBg);
+        list.fillRoundedRect(n.x, n.y + 4, 3, max(0f, n.h - 8), 1.5f, c.success);
+        list.strokeRect(n.x, n.y, n.w, n.h, c.success, 1, m.radiusGroup);
         break;
     case SurfaceRole.alertWarning:
-        list.fillRoundedRect(n.x, n.y, n.w, n.h, m.radiusGroup, c.mutedBackground);
-        list.strokeRect(n.x, n.y, n.w, n.h, c.warning);
+        list.fillRoundedRect(n.x, n.y, n.w, n.h, m.radiusGroup, c.alertWarningBg);
+        list.fillRoundedRect(n.x, n.y + 4, 3, max(0f, n.h - 8), 1.5f, c.warning);
+        list.strokeRect(n.x, n.y, n.w, n.h, c.warning, 1, m.radiusGroup);
         break;
     case SurfaceRole.alertDestructive:
-        list.fillRoundedRect(n.x, n.y, n.w, n.h, m.radiusGroup, c.mutedBackground);
-        list.strokeRect(n.x, n.y, n.w, n.h, c.destructive);
+        list.fillRoundedRect(n.x, n.y, n.w, n.h, m.radiusGroup, c.alertDestructiveBg);
+        list.fillRoundedRect(n.x, n.y + 4, 3, max(0f, n.h - 8), 1.5f, c.destructive);
+        list.strokeRect(n.x, n.y, n.w, n.h, c.destructive, 1, m.radiusGroup);
         break;
     case SurfaceRole.highlightTarget:
         list.fillRoundedRect(n.x, n.y, n.w, n.h, m.radiusGroup, c.highlightTint);
-        list.strokeRect(n.x, n.y, n.w, n.h, c.focusRing, 2);
+        list.strokeRect(n.x, n.y, n.w, n.h, c.focusRing, 2, m.radiusGroup);
         break;
     case SurfaceRole.titleBar:
         list.fillRect(n.x, n.y, n.w, n.h, c.toolbarBackground);
@@ -530,7 +534,7 @@ private void paintButtonNode(ref DisplayList list, ref Node n, const ref NodePai
         if (variant != ButtonVariant.plain && variant != ButtonVariant.link)
         {
             list.fillRoundedRect(n.x, n.y, n.w, n.h, radius, c.disabledBackground);
-            list.strokeRect(n.x, n.y, n.w, n.h, c.controlBorder);
+            list.strokeRect(n.x, n.y, n.w, n.h, c.controlBorder, 1, radius);
         }
         const needClip = variant != ButtonVariant.link && n.w > 2;
         if (needClip)
@@ -628,7 +632,7 @@ private void paintButtonNode(ref DisplayList list, ref Node n, const ref NodePai
     if (drawBg)
         list.fillRoundedRect(n.x, n.y, n.w, n.h, radius, bg);
     if (drawBorder)
-        list.strokeRect(n.x, n.y, n.w, n.h, borderCol);
+        list.strokeRect(n.x, n.y, n.w, n.h, borderCol, 1, radius);
     if (h.borderLayers.length)
         list.strokeBorders(n.x, n.y, n.w, n.h, radius, h.borderLayers);
     if (focused)

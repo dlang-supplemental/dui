@@ -103,12 +103,12 @@ Widget StyledButton(const(char)[] label, ButtonVariant variant = ButtonVariant.a
     ClickHandler onClick = null, bool disabled = false, bool selected = false) @safe
 {
     const isBold = variant == ButtonVariant.accent || variant == ButtonVariant.destructive || selected;
-    const minW = ceil(measureText(label, 13, isBold)) + 20 + 6;
+    const minW = ceil(measureText(label, 13, isBold)) + 24 + 6;
     auto w = Button(label)
         .fontSize(13)
         .bold(isBold)
-        .paddingXY(10, 5)
-        .height(28)
+        .paddingXY(12, 6)
+        .height(32)
         .minWidth(minW)
         .focusable(!disabled)
         .touchFriendly(!disabled);
@@ -291,11 +291,11 @@ Widget Separator(bool vertical = false) @safe
     return hintSurface(w, SurfaceRole.divider);
 }
 
-/// Elevated card surface with crisp border and padding.
+/// Elevated card surface with crisp rounded border and comfortable breathing room.
 Widget Card(Widget[] kids...) @safe
 {
     return hintSurface(
-        VStack(kids).spacing(8).padding(12).width(Length.percent(100)).alignItems(AlignItems.Stretch),
+        VStack(kids).spacing(10).padding(14).width(Length.percent(100)).alignItems(AlignItems.Stretch),
         SurfaceRole.card, true);
 }
 
@@ -540,7 +540,7 @@ Widget DataTable(const(char)[][] columns, const(char)[][][] rows, ref State!size
     foreach (col; columns)
         headerCells ~= Label(col, LabelStyle.headline).flexGrow(1);
     tableRows ~= hintSurface(
-        HStack(headerCells).spacing(8).padding(6).width(Length.percent(100)).height(28).alignItems(AlignItems.Center),
+        HStack(headerCells).spacing(8).paddingXY(10, 6).width(Length.percent(100)).height(32).alignItems(AlignItems.Center),
         SurfaceRole.muted);
     tableRows ~= Separator(false);
 
@@ -553,9 +553,9 @@ Widget DataTable(const(char)[][] columns, const(char)[][][] rows, ref State!size
             cells ~= Label(cell, LabelStyle.body).flexGrow(1);
         auto rowBox = HStack(cells)
             .spacing(8)
-            .padding(6)
+            .paddingXY(10, 6)
             .width(Length.percent(100))
-            .height(28)
+            .height(32)
             .alignItems(AlignItems.Center)
             .onClick(makeSelectHandler(ptr, rIdx));
         tableRows ~= hintSurface(rowBox, selected ? SurfaceRole.listRowSelected : SurfaceRole.listRow);

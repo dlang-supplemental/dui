@@ -2,6 +2,16 @@
 
 See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlang-supplemental Docs Hub Changelog].
 
+== 2026-12-22
+
+=== Aesthetic token refresh, rounded border fixes & media/grid widgets (0.1.23)
+
+* Refined `lightTokens()` (alabaster surfaces) and `darkTokens()` (obsidian-charcoal studio surfaces) inspired by `solid-ui` and the semantic token contract, adding `alertInfoBg`, `alertSuccessBg`, `alertWarningBg`, `alertDestructiveBg`, `recordAccent`, `waveformBar`, `waveformPlayed`, and `waveformGrid` to `ThemeColors` with full transition interpolation.
+* Standardized `ThemeMetrics` (`controlHeight = 32`, `toolbarHeight = 44`, `rowHeight = 32`, `radiusControl = 7`, `radiusGroup = 10`, `radiusSheet = 12`).
+* Fixed `strokeRect` corner radius pass-through on buttons, popovers, muted containers, outline badges, active tabs, dialogs, alerts, and highlight targets in `dui.theme_paint`, and gave `SurfaceRole.alert*` tinted backgrounds with a crisp left-accent indicator bar.
+* Increased breathing room on `Card` (`padding(14)`, `spacing(10)`), `StyledButton` (`height(32)`), and `DataTable` (`height(32)`).
+* Added `dui.waveform` (`SplBarSample`, `WaveformMarker`, `WaveformConfig`, `WaveformView`, `SplGraphCard`), `dui.grid` (`CardGrid`), and `dui.media` (`RecordButton`, `CapacitySegment`, `CapacityBar`, `MetricStatCard`, `InlineRenameTitle`), publicly exported from `dui`.
+
 == 2026-12-21
 
 === Meter bar varieties, high-contrast empty tracks & Lucide circle-arrow-up icon (0.1.22)

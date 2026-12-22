@@ -61,6 +61,14 @@ struct ThemeColors
     ColorRgba highlightTint;
     ColorRgba meterTrackBackground;
     ColorRgba meterTrackBorder;
+    ColorRgba alertInfoBg;
+    ColorRgba alertSuccessBg;
+    ColorRgba alertWarningBg;
+    ColorRgba alertDestructiveBg;
+    ColorRgba recordAccent;
+    ColorRgba waveformBar;
+    ColorRgba waveformPlayed;
+    ColorRgba waveformGrid;
 }
 
 /// Clean desktop type scale + spacing (logical px).
@@ -73,16 +81,16 @@ struct ThemeMetrics
     float insetSection = 16;
     float insetWindow = 20;
 
-    float controlHeight = 28;
-    float toolbarHeight = 40;
+    float controlHeight = 32;
+    float toolbarHeight = 44;
     float titleBarHeight = 28;
-    float rowHeight = 28;
-    float sidebarWidth = 200;
+    float rowHeight = 32;
+    float sidebarWidth = 208;
     float splitDivider = 1;
 
-    float radiusControl = 6;
-    float radiusGroup = 8;
-    float radiusSheet = 10;
+    float radiusControl = 7;
+    float radiusGroup = 10;
+    float radiusSheet = 12;
 
     float fontLargeTitle = 24;
     float fontTitle1 = 20;
@@ -208,6 +216,14 @@ ThemeColors lerpThemeColors(ThemeColors from, ThemeColors to, float t) @safe @no
     out_.highlightTint = lerpColor(from.highlightTint, to.highlightTint, t);
     out_.meterTrackBackground = lerpColor(from.meterTrackBackground, to.meterTrackBackground, t);
     out_.meterTrackBorder = lerpColor(from.meterTrackBorder, to.meterTrackBorder, t);
+    out_.alertInfoBg = lerpColor(from.alertInfoBg, to.alertInfoBg, t);
+    out_.alertSuccessBg = lerpColor(from.alertSuccessBg, to.alertSuccessBg, t);
+    out_.alertWarningBg = lerpColor(from.alertWarningBg, to.alertWarningBg, t);
+    out_.alertDestructiveBg = lerpColor(from.alertDestructiveBg, to.alertDestructiveBg, t);
+    out_.recordAccent = lerpColor(from.recordAccent, to.recordAccent, t);
+    out_.waveformBar = lerpColor(from.waveformBar, to.waveformBar, t);
+    out_.waveformPlayed = lerpColor(from.waveformPlayed, to.waveformPlayed, t);
+    out_.waveformGrid = lerpColor(from.waveformGrid, to.waveformGrid, t);
     return out_;
 }
 
@@ -301,100 +317,116 @@ struct ThemeController
 
 private ThemeTokens lightTokens() @safe @nogc pure nothrow
 {
-    // Zinc/neutral solid-ui inspired light palette with crisp 1px borders.
+    // Refined solid-ui inspired alabaster light palette with crisp hairline borders.
     ThemeTokens t;
-    t.colors.windowBackground = ColorRgba.rgb(250, 250, 250);
+    t.colors.windowBackground = ColorRgba.rgb(247, 247, 249);
     t.colors.controlBackground = ColorRgba.rgb(255, 255, 255);
-    t.colors.groupedBackground = ColorRgba.rgb(244, 244, 245);
-    t.colors.sidebarBackground = ColorRgba.rgb(244, 244, 245);
+    t.colors.groupedBackground = ColorRgba.rgb(241, 241, 245);
+    t.colors.sidebarBackground = ColorRgba.rgb(241, 241, 245);
     t.colors.toolbarBackground = ColorRgba.rgb(255, 255, 255);
-    t.colors.label = ColorRgba.rgb(9, 9, 11);
-    t.colors.secondaryLabel = ColorRgba.rgb(82, 82, 91);
-    t.colors.tertiaryLabel = ColorRgba.rgb(113, 113, 122);
-    t.colors.quaternaryLabel = ColorRgba.rgb(161, 161, 170);
-    t.colors.separator = ColorRgba.rgb(228, 228, 231);
-    t.colors.accent = ColorRgba.rgb(24, 24, 27);
-    t.colors.accentPressed = ColorRgba.rgb(39, 39, 42);
-    t.colors.onAccent = ColorRgba.rgb(250, 250, 250);
-    t.colors.controlBorder = ColorRgba.rgb(228, 228, 231);
+    t.colors.label = ColorRgba.rgb(18, 18, 22);
+    t.colors.secondaryLabel = ColorRgba.rgb(82, 82, 92);
+    t.colors.tertiaryLabel = ColorRgba.rgb(113, 113, 126);
+    t.colors.quaternaryLabel = ColorRgba.rgb(156, 156, 168);
+    t.colors.separator = ColorRgba.rgb(226, 226, 232);
+    t.colors.accent = ColorRgba.rgb(24, 24, 29);
+    t.colors.accentPressed = ColorRgba.rgb(42, 42, 50);
+    t.colors.onAccent = ColorRgba.rgb(250, 250, 252);
+    t.colors.controlBorder = ColorRgba.rgb(224, 224, 232);
     t.colors.focusRing = ColorRgba.rgb(59, 130, 246);
     t.colors.destructive = ColorRgba.rgb(220, 38, 38);
     t.colors.onDestructive = ColorRgba.rgb(255, 255, 255);
     t.colors.textFieldBackground = ColorRgba.rgb(255, 255, 255);
-    t.colors.searchFieldBackground = ColorRgba.rgb(244, 244, 245);
-    t.colors.selectedContentBackground = ColorRgba.rgb(228, 228, 231);
-    t.colors.selectedText = ColorRgba.rgb(9, 9, 11);
-    t.colors.checkboxStroke = ColorRgba.rgb(161, 161, 170);
-    t.colors.checkboxFill = ColorRgba.rgb(24, 24, 27);
-    t.colors.switchTrackOff = ColorRgba.rgb(212, 212, 216);
-    t.colors.switchTrackOn = ColorRgba.rgb(24, 24, 27);
+    t.colors.searchFieldBackground = ColorRgba.rgb(241, 241, 245);
+    t.colors.selectedContentBackground = ColorRgba.rgb(228, 228, 236);
+    t.colors.selectedText = ColorRgba.rgb(18, 18, 22);
+    t.colors.checkboxStroke = ColorRgba.rgb(161, 161, 174);
+    t.colors.checkboxFill = ColorRgba.rgb(24, 24, 29);
+    t.colors.switchTrackOff = ColorRgba.rgb(212, 212, 220);
+    t.colors.switchTrackOn = ColorRgba.rgb(24, 24, 29);
     t.colors.switchThumb = ColorRgba.rgb(255, 255, 255);
 
     t.colors.cardBackground = ColorRgba.rgb(255, 255, 255);
-    t.colors.cardBorder = ColorRgba.rgb(228, 228, 231);
+    t.colors.cardBorder = ColorRgba.rgb(224, 224, 232);
     t.colors.popoverBackground = ColorRgba.rgb(255, 255, 255);
-    t.colors.mutedBackground = ColorRgba.rgb(244, 244, 245);
-    t.colors.hoverBackground = ColorRgba.rgb(244, 244, 245);
-    t.colors.pressedBackground = ColorRgba.rgb(228, 228, 231);
-    t.colors.disabledBackground = ColorRgba.rgb(244, 244, 245);
-    t.colors.disabledLabel = ColorRgba.rgb(161, 161, 170);
+    t.colors.mutedBackground = ColorRgba.rgb(239, 239, 244);
+    t.colors.hoverBackground = ColorRgba.rgb(238, 238, 244);
+    t.colors.pressedBackground = ColorRgba.rgb(224, 224, 232);
+    t.colors.disabledBackground = ColorRgba.rgb(241, 241, 245);
+    t.colors.disabledLabel = ColorRgba.rgb(156, 156, 168);
     t.colors.success = ColorRgba.rgb(22, 163, 74);
     t.colors.warning = ColorRgba.rgb(217, 119, 6);
     t.colors.backdrop = ColorRgba(0, 0, 0, 110);
     t.colors.link = ColorRgba.rgb(37, 99, 235);
     t.colors.highlightTint = ColorRgba.rgba(59, 130, 246, 28);
-    t.colors.meterTrackBackground = ColorRgba.rgb(218, 220, 226);
-    t.colors.meterTrackBorder = ColorRgba.rgb(180, 184, 194);
+    t.colors.meterTrackBackground = ColorRgba.rgb(218, 220, 228);
+    t.colors.meterTrackBorder = ColorRgba.rgb(184, 188, 198);
+    t.colors.alertInfoBg = ColorRgba.rgb(239, 246, 255);
+    t.colors.alertSuccessBg = ColorRgba.rgb(240, 253, 244);
+    t.colors.alertWarningBg = ColorRgba.rgb(255, 251, 235);
+    t.colors.alertDestructiveBg = ColorRgba.rgb(254, 242, 242);
+    t.colors.recordAccent = ColorRgba.rgb(225, 45, 72);
+    t.colors.waveformBar = ColorRgba.rgb(148, 152, 166);
+    t.colors.waveformPlayed = ColorRgba.rgb(24, 24, 29);
+    t.colors.waveformGrid = ColorRgba.rgb(218, 220, 228);
     return t;
 }
 
 private ThemeTokens darkTokens() @safe @nogc pure nothrow
 {
-    // Zinc/neutral solid-ui inspired dark palette with crisp subtle borders.
+    // Refined obsidian-charcoal studio dark palette with crisp low-contrast borders.
     ThemeTokens t;
     t.metrics = lightTokens().metrics;
-    t.colors.windowBackground = ColorRgba.rgb(9, 9, 11);
-    t.colors.controlBackground = ColorRgba.rgb(24, 24, 27);
-    t.colors.groupedBackground = ColorRgba.rgb(18, 18, 20);
-    t.colors.sidebarBackground = ColorRgba.rgb(18, 18, 20);
-    t.colors.toolbarBackground = ColorRgba.rgb(18, 18, 20);
-    t.colors.label = ColorRgba.rgb(250, 250, 250);
-    t.colors.secondaryLabel = ColorRgba.rgb(161, 161, 170);
-    t.colors.tertiaryLabel = ColorRgba.rgb(113, 113, 122);
-    t.colors.quaternaryLabel = ColorRgba.rgb(82, 82, 91);
-    t.colors.separator = ColorRgba.rgb(39, 39, 42);
-    t.colors.accent = ColorRgba.rgb(250, 250, 250);
-    t.colors.accentPressed = ColorRgba.rgb(212, 212, 216);
-    t.colors.onAccent = ColorRgba.rgb(9, 9, 11);
-    t.colors.controlBorder = ColorRgba.rgb(39, 39, 42);
+    t.colors.windowBackground = ColorRgba.rgb(15, 15, 18);
+    t.colors.controlBackground = ColorRgba.rgb(32, 32, 38);
+    t.colors.groupedBackground = ColorRgba.rgb(20, 20, 24);
+    t.colors.sidebarBackground = ColorRgba.rgb(20, 20, 24);
+    t.colors.toolbarBackground = ColorRgba.rgb(20, 20, 24);
+    t.colors.label = ColorRgba.rgb(245, 245, 248);
+    t.colors.secondaryLabel = ColorRgba.rgb(166, 166, 178);
+    t.colors.tertiaryLabel = ColorRgba.rgb(120, 120, 134);
+    t.colors.quaternaryLabel = ColorRgba.rgb(88, 88, 100);
+    t.colors.separator = ColorRgba.rgb(44, 44, 52);
+    t.colors.accent = ColorRgba.rgb(242, 242, 246);
+    t.colors.accentPressed = ColorRgba.rgb(214, 214, 222);
+    t.colors.onAccent = ColorRgba.rgb(15, 15, 18);
+    t.colors.controlBorder = ColorRgba.rgb(48, 48, 58);
     t.colors.focusRing = ColorRgba.rgb(96, 165, 250);
     t.colors.destructive = ColorRgba.rgb(239, 68, 68);
     t.colors.onDestructive = ColorRgba.rgb(255, 255, 255);
-    t.colors.textFieldBackground = ColorRgba.rgb(24, 24, 27);
-    t.colors.searchFieldBackground = ColorRgba.rgb(24, 24, 27);
-    t.colors.selectedContentBackground = ColorRgba.rgb(39, 39, 42);
-    t.colors.selectedText = ColorRgba.rgb(250, 250, 250);
-    t.colors.checkboxStroke = ColorRgba.rgb(82, 82, 91);
-    t.colors.checkboxFill = ColorRgba.rgb(250, 250, 250);
-    t.colors.switchTrackOff = ColorRgba.rgb(39, 39, 42);
-    t.colors.switchTrackOn = ColorRgba.rgb(250, 250, 250);
-    t.colors.switchThumb = ColorRgba.rgb(9, 9, 11);
+    t.colors.textFieldBackground = ColorRgba.rgb(24, 24, 29);
+    t.colors.searchFieldBackground = ColorRgba.rgb(24, 24, 29);
+    t.colors.selectedContentBackground = ColorRgba.rgb(46, 46, 56);
+    t.colors.selectedText = ColorRgba.rgb(248, 248, 252);
+    t.colors.checkboxStroke = ColorRgba.rgb(92, 92, 106);
+    t.colors.checkboxFill = ColorRgba.rgb(242, 242, 246);
+    t.colors.switchTrackOff = ColorRgba.rgb(46, 46, 56);
+    t.colors.switchTrackOn = ColorRgba.rgb(242, 242, 246);
+    t.colors.switchThumb = ColorRgba.rgb(15, 15, 18);
 
-    t.colors.cardBackground = ColorRgba.rgb(18, 18, 20);
-    t.colors.cardBorder = ColorRgba.rgb(39, 39, 42);
-    t.colors.popoverBackground = ColorRgba.rgb(24, 24, 27);
-    t.colors.mutedBackground = ColorRgba.rgb(24, 24, 27);
-    t.colors.hoverBackground = ColorRgba.rgb(39, 39, 42);
-    t.colors.pressedBackground = ColorRgba.rgb(63, 63, 70);
-    t.colors.disabledBackground = ColorRgba.rgb(24, 24, 27);
-    t.colors.disabledLabel = ColorRgba.rgb(82, 82, 91);
-    t.colors.success = ColorRgba.rgb(34, 197, 94);
-    t.colors.warning = ColorRgba.rgb(245, 158, 11);
-    t.colors.backdrop = ColorRgba(0, 0, 0, 150);
+    t.colors.cardBackground = ColorRgba.rgb(25, 25, 30);
+    t.colors.cardBorder = ColorRgba.rgb(44, 44, 52);
+    t.colors.popoverBackground = ColorRgba.rgb(28, 28, 34);
+    t.colors.mutedBackground = ColorRgba.rgb(30, 30, 36);
+    t.colors.hoverBackground = ColorRgba.rgb(42, 42, 50);
+    t.colors.pressedBackground = ColorRgba.rgb(52, 52, 62);
+    t.colors.disabledBackground = ColorRgba.rgb(26, 26, 32);
+    t.colors.disabledLabel = ColorRgba.rgb(90, 90, 104);
+    t.colors.success = ColorRgba.rgb(52, 211, 153);
+    t.colors.warning = ColorRgba.rgb(251, 191, 36);
+    t.colors.backdrop = ColorRgba(0, 0, 0, 156);
     t.colors.link = ColorRgba.rgb(96, 165, 250);
-    t.colors.highlightTint = ColorRgba.rgba(96, 165, 250, 36);
-    t.colors.meterTrackBackground = ColorRgba.rgb(42, 44, 52);
-    t.colors.meterTrackBorder = ColorRgba.rgb(74, 77, 88);
+    t.colors.highlightTint = ColorRgba.rgba(96, 165, 250, 38);
+    t.colors.meterTrackBackground = ColorRgba.rgb(48, 50, 60);
+    t.colors.meterTrackBorder = ColorRgba.rgb(80, 84, 98);
+    t.colors.alertInfoBg = ColorRgba.rgb(22, 31, 48);
+    t.colors.alertSuccessBg = ColorRgba.rgb(18, 36, 29);
+    t.colors.alertWarningBg = ColorRgba.rgb(40, 32, 18);
+    t.colors.alertDestructiveBg = ColorRgba.rgb(46, 22, 24);
+    t.colors.recordAccent = ColorRgba.rgb(232, 58, 86);
+    t.colors.waveformBar = ColorRgba.rgb(112, 114, 128);
+    t.colors.waveformPlayed = ColorRgba.rgb(240, 240, 246);
+    t.colors.waveformGrid = ColorRgba.rgb(48, 48, 58);
     return t;
 }
 
@@ -402,11 +434,11 @@ unittest
 {
     ThemeController ctrl;
     ctrl.reset(ThemeMode.light);
-    assert(ctrl.current.colors.windowBackground.r == 250);
+    assert(ctrl.current.colors.windowBackground.r == 247);
 
     ctrl.setMode(ThemeMode.dark, 200f);
     ctrl.tick(100f);
     ctrl.tick(100f);
     assert(!ctrl.animating);
-    assert(ctrl.current.colors.windowBackground.r == 9);
+    assert(ctrl.current.colors.windowBackground.r == 15);
 }
