@@ -40,6 +40,7 @@ public import dui.components;
 public import dui.meter;
 public import dui.status;
 public import dui.listbox;
+public import dui.tags;
 public import dui.reveal;
 public import dui.waveform;
 public import dui.grid;

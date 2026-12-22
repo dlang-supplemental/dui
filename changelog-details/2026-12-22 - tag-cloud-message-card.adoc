@@ -1,0 +1,5 @@
+= 2026-12-22
+
+== Tag cloud and message cards
+
+dui.tags adds TagCloud, a wrapping row of clickable tag chips with optional counts, used for tag-based sections such as the tool groups on Vibrato's Tools page. It also adds MessageCard, a small colored card with a status icon, wrapping title and detail text, a minimum width, and optional action buttons. MessageCard replaces plaintext "[warning]" and "[info]" lines, as on the Windows Explorer PATH Status card.
