@@ -4,6 +4,16 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2026-12-22
 
+=== Wish-list components: status visuals, sigmoid easing, reveal expanders, smooth scroll-to, list box styles, severity meters (0.1.24)
+
+* Added `dui.status`: `CircularCheck` (placed right of a name; capital-height circle aligned on the text baseline, or x-height circle centered on the text line; green disc with a dark checkmark), the `UiStatus` status system with shape-coded `StatusIcon`, `StatusLabel`, `StatusTag` (status shown by a colored tag background, no icon), `LedIndicator`, `StatusLed`, `LedStatusItem`, and `LedStatusStrip`.
+* Added a smooth S-curve to `dui.anim`: `easeInOutSigmoid` (normalized logistic), `EasingCurve`, `ease`, `easeLerp`, and an optional per-animation easing argument on `AnimationRegistry.animateTo` (existing animations keep easeOutCubic).
+* Added `ScrollbarController.scrollToAnchor` for sigmoid-eased smooth scrolling to an anchored section; anchored programmatic scrolls survive rebuilds.
+* Added `dui.reveal` (`RevealBody`, `revealProgress`): `Expander` and `Accordion` now animate open/close by default, the container growing downward while contents fade in behind a transparency gradient that slides with the bottom edge. `Accordion` headers now show a caret icon instead of `v`/`>` text. `Expander` gains optional `animate` and `animKey` parameters.
+* Added `dui.listbox`: `ListBox` with `ListBoxStyle` (`blend` legacy, `themeHardcoded`, `themeDerivedCompileTime`, `themeBlendedRuntime`), `blendOver`, and `StepFlowArrow` (centered or left-padded bold down arrow, 26px tall by default).
+* Extended `dui.meter`: `MeterBarOptions.segmentSeverityHue` colors segments by position (green on the left to red on the right), and `MeterSegmentFillMode.roundedIntensity` fills whole segments with rounded intensity. Defaults are unchanged (`partialSegments`, single tone).
+
+
 === Aesthetic token refresh, rounded border fixes & media/grid widgets (0.1.23)
 
 * Refined `lightTokens()` (alabaster surfaces) and `darkTokens()` (obsidian-charcoal studio surfaces) inspired by `solid-ui` and the semantic token contract, adding `alertInfoBg`, `alertSuccessBg`, `alertWarningBg`, `alertDestructiveBg`, `recordAccent`, `waveformBar`, `waveformPlayed`, and `waveformGrid` to `ThemeColors` with full transition interpolation.

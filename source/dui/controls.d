@@ -5,6 +5,7 @@ module dui.controls;
 
 import dew;
 import dui.anim;
+import dui.reveal;
 import dui.components;
 import dui.icons_lucide;
 import dui.state;
@@ -242,7 +243,7 @@ Widget GroupBox(const(char)[] title, Widget[] kids...) @safe
 
 /// Single-section collapsible disclosure (HTML `<details><summary>` / .NET `Expander`).
 Widget Expander(const(char)[] title, ref State!bool expanded, Widget content,
-    const(char)[] summary = null) @trusted
+    const(char)[] summary = null, bool animate = true, string animKey = null) @trusted
 {
     auto expPtr = &expanded;
     const isOpen = expanded.value;
@@ -267,16 +268,20 @@ Widget Expander(const(char)[] title, ref State!bool expanded, Widget content,
         false,
         4f);
 
-    if (!isOpen)
+    const key = "expander:" ~ (animKey.length ? animKey : title).idup;
+    const progress = animate ? revealProgress(key, isOpen) : (isOpen ? 1f : 0f);
+
+    if (progress <= 0.001f)
         return hintSurface(
             VStack(header).spacing(0).padding(4).width(Length.percent(100)).alignItems(AlignItems.Stretch),
             SurfaceRole.card, true);
 
+    auto bodyContent = Container(content).paddingXY(8, 6).width(Length.percent(100));
     return hintSurface(
         VStack(
             header,
             Separator(false),
-            Container(content).paddingXY(8, 6).width(Length.percent(100))
+            RevealBody(key, progress, bodyContent)
         ).spacing(4).padding(4).width(Length.percent(100)).alignItems(AlignItems.Stretch),
         SurfaceRole.card, true);
 }

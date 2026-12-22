@@ -6,6 +6,8 @@ import dew;
 import dew.layout : shiftSubtree;
 import dui.overlay : maxScrollYFor;
 import dui.theme;
+import dui.anim : easeInOutSigmoid;
+import dew.probe : findNodeByAnchor;
 import std.algorithm : clamp, max, min;
 import std.math : copysign, exp, fabs;
 import std.string : strip, toLower;
@@ -127,6 +129,12 @@ struct SmoothScrollAnim
     float elapsedMs = 0;
     float durationMs = 100.0f;
     MonoTime lastTick;
+    /// Use the sigmoid S-curve instead of linear interpolation (programmatic scroll-to).
+    bool sigmoid = false;
+    /// Anchor id of the scrolled `ScrollView` (stable across rebuilds), empty if it has none.
+    string scrollAnchor;
+    /// Suspended by a rebuild; resumed by restoreAnchoredScrolls.
+    bool suspended;
 }
 
 /// Manages hit-testing, proximity expansion, macOS auto-hide visibility, live thumb dragging,
@@ -241,7 +249,11 @@ struct ScrollbarController
         foreach (ref a; _smoothScrolls)
         {
             if (!onlyNode.valid || a.scrollNode.index == onlyNode.index)
+            {
+                if (a.active && a.sigmoid && a.scrollAnchor.length && !onlyNode.valid)
+                    a.suspended = true;
                 a.active = false;
+            }
         }
         foreach (ref o; _overscrolls)
         {
@@ -363,11 +375,18 @@ struct ScrollbarController
                 dtMs = 50.0f;
             a.elapsedMs += dtMs;
             const float t = clamp(a.elapsedMs / max(1.0f, a.durationMs), 0.0f, 1.0f);
-            const float nextY = a.startScrollY + (a.targetScrollY - a.startScrollY) * t;
+            const float eased = a.sigmoid ? easeInOutSigmoid(t) : t;
+            const float nextY = a.startScrollY + (a.targetScrollY - a.startScrollY) * eased;
             applyScrollY(store, a.scrollNode, nextY);
             anyMoved = true;
             if (t >= 1.0f)
+            {
                 a.active = false;
+                if (a.sigmoid && a.scrollAnchor.length)
+                    _retainedScroll.remove(a.scrollAnchor);
+            }
+            else if (a.sigmoid && a.scrollAnchor.length)
+                _retainedScroll[a.scrollAnchor] = nextY;
         }
 
         // Advance critically damped overscroll bounceback springs.
@@ -419,6 +438,128 @@ struct ScrollbarController
             }
         }
         return anyMoved;
+    }
+
+
+    private string _pendingAnchor;
+    private float _pendingDurationMs = 450f;
+    private float _pendingMargin = 8f;
+    /// Scroll offsets kept by `ScrollView` anchor id so programmatic smooth scrolls survive rebuilds.
+    private float[string] _retainedScroll;
+
+    /// Smoothly scroll the `ScrollView` that contains the node with `anchorId` so that node
+    /// sits near the top of the viewport. Uses the sigmoid S-curve. Safe to call from click
+    /// handlers: the request is resolved after the next layout, and survives rebuilds.
+    void scrollToAnchor(string anchorId, float durationMs = 450f, float topMarginPx = 8f) @safe
+    {
+        if (!anchorId.length)
+            return;
+        _pendingAnchor = anchorId;
+        _pendingDurationMs = durationMs > 1f ? durationMs : 450f;
+        _pendingMargin = topMarginPx;
+    }
+
+    bool hasPendingScrollTo() const @safe @nogc pure nothrow
+    {
+        return _pendingAnchor.length > 0;
+    }
+
+    /// Resolve a pending `scrollToAnchor` request (call after layout). Returns true if a scroll started.
+    bool resolvePendingScrollTo(ref NodeStore store, NodeId root) @safe
+    {
+        if (!_pendingAnchor.length)
+            return false;
+        const anchor = _pendingAnchor;
+        _pendingAnchor = null;
+        auto target = findNodeByAnchor(store, root, anchor);
+        if (!target.valid)
+            return false;
+        NodeId sv;
+        for (auto p = store[target].parent; p.valid && p.index < store.length; p = store[p].parent)
+        {
+            if (store[p].kind == NodeKind.ScrollView)
+            {
+                sv = p;
+                break;
+            }
+        }
+        if (!sv.valid)
+            return false;
+        const float maxS = maxScrollYFor(store, sv);
+        const float curY = store[sv].scrollY;
+        // Content-space offset of the target below the viewport top.
+        const float delta = store[target].y - store[sv].y - _pendingMargin;
+        const float dest = clamp(curY + delta, 0f, maxS);
+        string svAnchor = store[sv].anchorId.length ? store[sv].anchorId.idup : "";
+        const now = MonoTime.currTime;
+        foreach (ref a; _smoothScrolls)
+        {
+            if (a.active && a.scrollNode.index == sv.index)
+            {
+                a.startScrollY = curY;
+                a.targetScrollY = dest;
+                a.elapsedMs = 0;
+                a.durationMs = _pendingDurationMs;
+                a.lastTick = now;
+                a.sigmoid = true;
+                a.scrollAnchor = svAnchor;
+                return true;
+            }
+        }
+        SmoothScrollAnim a;
+        a.active = true;
+        a.scrollNode = sv;
+        a.startScrollY = curY;
+        a.targetScrollY = dest;
+        a.durationMs = _pendingDurationMs;
+        a.lastTick = now;
+        a.sigmoid = true;
+        a.scrollAnchor = svAnchor;
+        _smoothScrolls ~= a;
+        return true;
+    }
+
+    /// Before a rebuild: remember offsets of anchored scroll views driven by sigmoid scrolls.
+    void retainAnchoredScrolls(ref NodeStore store) @trusted
+    {
+        foreach (ref a; _smoothScrolls)
+        {
+            if (a.sigmoid && a.scrollAnchor.length && a.scrollNode.valid && a.scrollNode.index < store.length)
+                _retainedScroll[a.scrollAnchor] = store[a.scrollNode].scrollY;
+        }
+    }
+
+    /// After a rebuild and layout: restore retained offsets, and rebind active sigmoid scrolls
+    /// to the rebuilt scroll view nodes (rebuilds otherwise cancel smooth scrolls).
+    void restoreAnchoredScrolls(ref NodeStore store, NodeId root) @trusted
+    {
+        foreach (anchor, y; _retainedScroll)
+        {
+            auto sv = findNodeByAnchor(store, root, anchor);
+            if (sv.valid && store[sv].kind == NodeKind.ScrollView)
+                applyScrollY(store, sv, clamp(y, 0f, maxScrollYFor(store, sv)));
+        }
+        foreach (ref a; _smoothScrolls)
+        {
+            if (!a.suspended || !a.sigmoid || !a.scrollAnchor.length)
+                continue;
+            a.suspended = false;
+            auto sv = findNodeByAnchor(store, root, a.scrollAnchor);
+            if (sv.valid)
+            {
+                a.scrollNode = sv;
+                a.active = true;
+            }
+        }
+        if (_retainedScroll.length)
+        {
+            bool anyActive = false;
+            foreach (ref a; _smoothScrolls)
+                if (a.active && a.sigmoid)
+                    anyActive = true;
+            if (!anyActive)
+                _retainedScroll.clear();
+        }
     }
 
     bool isDragging() const @safe @nogc pure nothrow
@@ -982,4 +1123,57 @@ unittest
         sc.tickSmoothScroll(ui.store, 16.0f);
     assert(!sc.hasOverscroll());
     assert(fabs(ui.store[sv.id].overscrollY) < 0.01f);
+}
+
+
+unittest
+{
+    import dew.backend.software : SoftwareBackend;
+    import dui.app : DuiApp;
+    import dui.components : Label;
+    import dui.state : State;
+    import core.thread : Thread;
+    import core.time : msecs;
+
+    DuiApp app;
+    app.init((ref UiBuilder ui) {
+        Widget[] kids;
+        foreach (i; 0 .. 6)
+            kids ~= Label("Section top").height(60);
+        kids ~= Label("Evidence").anchorId("evidence").height(60);
+        foreach (i; 0 .. 10)
+            kids ~= Label("More").height(60);
+        return ScrollView(kids).anchorId("page-scroll").width(300).height(200)
+            .spacing(0);
+    }, new SoftwareBackend(320, 220));
+    app.dew.resize(320, 220);
+    app.frame();
+
+    app.scrollbars.scrollToAnchor("evidence", 200f);
+    assert(app.hasActiveAnimations());
+    app.frame(); // resolves after layout and starts the sigmoid scroll
+    float prev = 0;
+    float[] samples;
+    foreach (i; 0 .. 40)
+    {
+        Thread.sleep(12.msecs);
+        app.tickAnimations();
+        app.frame();
+        float y = 0;
+        foreach (ref n; app.dew.ui.store.nodes)
+            if (n.kind == NodeKind.ScrollView)
+                y = n.scrollY;
+        samples ~= y;
+        if (!app.scrollbars.hasSmoothScroll())
+            break;
+    }
+    const finalY = samples[$ - 1];
+    assert(finalY > 300f, "should have scrolled down to the evidence section");
+    // S-curve: early progress is slower than the middle.
+    assert(samples.length >= 6);
+    const early = samples[1] - samples[0];
+    const middle = samples[samples.length / 2] - samples[samples.length / 2 - 1];
+    assert(middle >= early);
+    foreach (i; 1 .. samples.length)
+        assert(samples[i] >= samples[i - 1] - 0.01f);
 }

@@ -4,6 +4,7 @@ module dui.components;
 import dew;
 import dew.layout : measureText;
 import dui.anim;
+import dui.reveal;
 import dui.controls : RadioButton;
 import dui.icons_lucide;
 import dui.state;
@@ -897,10 +898,14 @@ Widget Accordion(AccordionSection[] sections, ref State!size_t openIndex) @trust
     foreach (idx, sec; sections)
     {
         const isOpen = openIndex.value == idx;
-        rows ~= StyledButton((isOpen ? "v " : "> ") ~ sec.title, ButtonVariant.plain,
+        auto caret = Icon(isOpen ? lucideChevronDown() : lucideChevronRight(), 14).width(14).height(14);
+        auto hdr = StyledButton(sec.title, ButtonVariant.plain,
             makeAccordionToggleHandler(ptr, idx), false, isOpen).width(Length.percent(100));
-        if (isOpen)
-            rows ~= Container(sec.content).padding(8).width(Length.percent(100));
+        rows ~= HStack(caret, hdr).spacing(6).alignItems(AlignItems.Center).width(Length.percent(100));
+        const akey = "accordion:" ~ sec.title.idup;
+        const progress = revealProgress(akey, isOpen);
+        if (progress > 0.001f)
+            rows ~= RevealBody(akey, progress, Container(sec.content).padding(8).width(Length.percent(100)));
         if (idx + 1 < sections.length)
             rows ~= Separator(false);
     }

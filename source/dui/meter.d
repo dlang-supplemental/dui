@@ -3,6 +3,7 @@ module dui.meter;
 
 import dew;
 import dui.theme;
+import dui.theme : lerpColor;
 import dui.theme_paint : hintCustomPaint;
 import std.algorithm : max, min;
 import std.math : floor;
@@ -42,6 +43,55 @@ struct MeterBarOptions
     bool partialLastSegment = true;
     /// Draw an outer recessed frame housing around the bar/segments.
     bool showFrame = false;
+    /// Color each segment by its position: left segments are less severe (green),
+    /// right segments more severe (amber, then red), instead of one color for the whole bar.
+    bool segmentSeverityHue = false;
+    /// How filled segments are drawn (segmented styles only).
+    MeterSegmentFillMode segmentFillMode = MeterSegmentFillMode.partialSegments;
+    /// Intensity steps used by `MeterSegmentFillMode.roundedIntensity` (rounding resolution).
+    size_t intensitySteps = 4;
+}
+
+/// Fill behavior for segmented meters.
+enum MeterSegmentFillMode : ubyte
+{
+    /// Default: whole segments filled, boundary segment filled proportionally (fine-grained percentage).
+    partialSegments,
+    /// Variant: every touched segment is filled entirely; its color strength reflects how full it is,
+    /// rounded to `intensitySteps` levels. Not the default.
+    roundedIntensity,
+}
+
+/// Severity hue for a segment whose center sits at `pos01` along the bar:
+/// green (low) -> amber (middle) -> red (high).
+ColorRgba meterSeverityColor(float pos01, const ref ThemeColors c) @safe @nogc pure nothrow
+{
+    const p = clampMeter01(pos01);
+    if (p <= 0.5f)
+        return lerpColor(c.success, c.warning, p / 0.5f);
+    return lerpColor(c.warning, c.destructive, (p - 0.5f) / 0.5f);
+}
+
+/// Rounded intensity in (0, 1] for a segment that is `frac` full (rounded to `steps` levels, min one level).
+float meterRoundedIntensity(float frac, size_t steps = 4) @safe @nogc pure nothrow
+{
+    if (frac <= 0f)
+        return 0f;
+    if (frac >= 1f)
+        return 1f;
+    const n = steps > 0 ? cast(float) steps : 4f;
+    float lvl = floor(frac * n + 0.5f);
+    if (lvl < 1f)
+        lvl = 1f;
+    if (lvl > n)
+        lvl = n;
+    return lvl / n;
+}
+
+/// Blend a segment color toward the empty track by intensity (1 = full strength).
+ColorRgba meterIntensityColor(ColorRgba full, ColorRgba track, float intensity) @safe @nogc pure nothrow
+{
+    return lerpColor(track, full, clampMeter01(intensity));
 }
 
 private float clampMeter01(float v) @safe @nogc pure nothrow
@@ -168,12 +218,35 @@ Widget MeterBar(float value01, MeterBarOptions opts = MeterBarOptions.init) @saf
                     : cast(size_t)(scaled + 0.5f);
                 const float frac = cfg.partialLastSegment ? (scaled - floor(scaled)) : 0f;
 
+                const bool intensityMode = cfg.segmentFillMode == MeterSegmentFillMode.roundedIntensity;
                 foreach (i; 0 .. segCount)
                 {
                     const sx = ix + cast(float) i * (segW + gap);
+                    const segColor = cfg.segmentSeverityHue
+                        ? meterSeverityColor((cast(float) i + 0.5f) / cast(float) segCount, c)
+                        : fillColor;
+                    if (intensityMode)
+                    {
+                        // Whole-segment fill; strength = rounded fullness of this segment.
+                        float segFrac = scaled - cast(float) i;
+                        segFrac = segFrac < 0f ? 0f : (segFrac > 1f ? 1f : segFrac);
+                        if (segFrac > 0.001f)
+                        {
+                            const inten = meterRoundedIntensity(segFrac, cfg.intensitySteps);
+                            list.fillRoundedRect(sx, iy, segW, ih, segR,
+                                meterIntensityColor(segColor, c.meterTrackBackground, inten));
+                            list.strokeRect(sx, iy, segW, ih, c.meterTrackBorder, 1f, segR);
+                        }
+                        else
+                        {
+                            list.fillRoundedRect(sx, iy, segW, ih, segR, c.meterTrackBackground);
+                            list.strokeRect(sx, iy, segW, ih, c.meterTrackBorder, 1f, segR);
+                        }
+                        continue;
+                    }
                     if (i < fullCount)
                     {
-                        list.fillRoundedRect(sx, iy, segW, ih, segR, fillColor);
+                        list.fillRoundedRect(sx, iy, segW, ih, segR, segColor);
                     }
                     else if (cfg.partialLastSegment && i == fullCount && frac > 0.01f)
                     {
@@ -181,7 +254,7 @@ Widget MeterBar(float value01, MeterBarOptions opts = MeterBarOptions.init) @saf
                         list.strokeRect(sx, iy, segW, ih, c.meterTrackBorder, 1f, segR);
                         const partW = max(2f, segW * frac);
                         list.clipPush(sx, iy, partW, ih);
-                        list.fillRoundedRect(sx, iy, segW, ih, segR, fillColor);
+                        list.fillRoundedRect(sx, iy, segW, ih, segR, segColor);
                         list.clipPop();
                     }
                     else
@@ -278,5 +351,53 @@ unittest
             assert(sawTrackBorder, "Expected meterTrackBorder stroke command");
             assert(sawFill, "Expected resolved fill color draw command");
         }
+    }
+}
+
+unittest
+{
+    import dew.backend.software : SoftwareBackend;
+    import dui.app : DuiApp;
+    auto dark = Theme.dark().tokens.colors;
+    // Left segments are less severe than right segments.
+    const left = meterSeverityColor(0.05f, dark);
+    const mid = meterSeverityColor(0.5f, dark);
+    const right = meterSeverityColor(0.95f, dark);
+    assert(left == dark.success || (left.g > left.r));
+    assert(right.r > right.g);
+    assert(mid.r > left.r && right.r > left.r && right.g < mid.g);
+    // Rounded intensity: monotone steps, never zero for a touched segment.
+    assert(meterRoundedIntensity(0f) == 0f);
+    assert(meterRoundedIntensity(0.05f) == 0.25f);
+    assert(meterRoundedIntensity(0.5f) == 0.5f);
+    assert(meterRoundedIntensity(1f) == 1f);
+    assert(MeterBarOptions.init.segmentFillMode == MeterSegmentFillMode.partialSegments);
+    assert(!MeterBarOptions.init.segmentSeverityHue);
+
+    foreach (mode; [MeterSegmentFillMode.partialSegments, MeterSegmentFillMode.roundedIntensity])
+    {
+        MeterBarOptions o;
+        o.style = MeterStyle.segmentedRounded;
+        o.tone = MeterTone.autoThreshold;
+        o.segments = 16;
+        o.height = 18f;
+        o.segmentSeverityHue = true;
+        o.segmentFillMode = mode;
+        DuiApp app;
+        app.init((ref UiBuilder ui) => VStack(MeterBar(0.93f, o)).padding(8).width(320), new SoftwareBackend(340, 60));
+        app.theme.reset(ThemeMode.dark);
+        app.frame();
+        bool sawGreen = false, sawRed = false;
+        foreach (ref cmd; app.dew.list.cmds)
+        {
+            if (cmd.op != DrawOp.FillRoundedRect)
+                continue;
+            if (cmd.color.g > cmd.color.r + 40 && cmd.color.g > 100)
+                sawGreen = true;
+            if (cmd.color.r > cmd.color.g + 60)
+                sawRed = true;
+        }
+        assert(sawGreen, "left segments should be green at critical fill");
+        assert(sawRed, "right segments should be red at critical fill");
     }
 }

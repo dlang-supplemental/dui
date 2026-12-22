@@ -5,6 +5,7 @@ import dew;
 import dew.layout;
 import dew.inspect;
 import dui.anim;
+import dui.reveal : componentAnims, revealAnimating;
 import dui.overlay;
 import dui.tooltip;
 import dui.scrollbar;
@@ -64,6 +65,7 @@ struct DuiApp
 
     void rebuild() @safe
     {
+        scrollbars.retainAnchoredScrolls(dew.ui.store);
         scrollbars.cancelSmoothScroll();
         paintHints.clear();
         hoveredNode = NodeId.init;
@@ -92,12 +94,13 @@ struct DuiApp
         return eff.blink || eff.shimmer;
     }
 
-    bool hasActiveAnimations() const @safe nothrow
+    bool hasActiveAnimations() const @safe
     {
         return theme.animating || anims.hasActive()
             || scrollbars.hasActiveAnimations() || scrollbars.isAutoScrolling()
+            || scrollbars.hasPendingScrollTo()
             || tooltips.hasActiveTimer()
-            || hasActiveCaretAnimation();
+            || hasActiveCaretAnimation() || revealAnimating();
     }
 
     bool tickAnimations() @safe
@@ -110,6 +113,12 @@ struct DuiApp
         }
         if (anims.tick())
             changed = true;
+        if (componentAnims.tick())
+        {
+            // Reveal animations change layout heights, so rebuild the tree.
+            requestRebuild();
+            changed = true;
+        }
         if (tooltips.tick())
             changed = true;
         if (scrollbars.hasActiveAnimations())
@@ -123,6 +132,8 @@ struct DuiApp
                 markLayoutValid();
             changed = true;
         }
+        if (scrollbars.hasPendingScrollTo())
+            changed = true;
         if (scrollbars.tickAutoScroll(dew.ui.store))
         {
             if (!needsRebuild)
@@ -158,6 +169,8 @@ struct DuiApp
         if (!skipNextLayout)
             layoutTree(dew.ui.store, dew.root, dew.width, dew.height);
         skipNextLayout = false;
+        scrollbars.restoreAnchoredScrolls(dew.ui.store, dew.root);
+        scrollbars.resolvePendingScrollTo(dew.ui.store, dew.root);
         if (tooltips.needsAnchorSync)
             tooltips.syncAfterLayout(dew.ui.store, dew.root, paintHints, lastPointerX, lastPointerY);
         dew.windowBackground = theme.current.colors.windowBackground;
