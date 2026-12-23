@@ -3,7 +3,7 @@ module dui.theme_paint;
 
 import dew;
 import dui.caret : CaretStyle, paintCaret;
-import dui.color_picker : contrastTextFor;
+import dui.color : contrastTextFor;
 import dui.text_edit;
 import dui.theme;
 import std.algorithm : max, min;
@@ -956,7 +956,7 @@ private void paintTextField(ref DisplayList list, ref Node n, const ref NodePain
                     {
                         const localCaret = min(cast(size_t)(caretByte - start), seg.length);
                         const cx = innerX - sx + measureText(seg[0 .. localCaret], n.fontSize, n.bold, n.fontFamily);
-                        paintCaret(list, cx, lineTop + 1, n.fontSize * 1.15f, effCaret, bgCol, c);
+                        paintCaret(list, cx, lineTop + 1, n.fontSize * 1.15f, effCaret, bgCol, c.focusRing);
                     }
                 }
                 ly += lineH;
@@ -986,7 +986,7 @@ private void paintTextField(ref DisplayList list, ref Node n, const ref NodePain
     {
         const cPos = caretByte >= 0 ? min(cast(size_t) caretByte, n.text.length) : n.text.length;
         const cx = innerX - sx + measureText(n.text[0 .. cPos], n.fontSize, n.bold, n.fontFamily);
-        paintCaret(list, cx, caretTop, n.fontSize * 1.15f, effCaret, bgCol, c);
+        paintCaret(list, cx, caretTop, n.fontSize * 1.15f, effCaret, bgCol, c.focusRing);
     }
 }
 

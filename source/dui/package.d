@@ -2,58 +2,42 @@
  * dui — app-kit on top of dew.
  *
  * Tagline lives on the engine (`dewSlogan`); this package adds state helpers,
- * opinionated app scaffolding, light/dark themes, and desktop UI components.
+ * opinionated app scaffolding, light/dark themes, and five role-based widget
+ * packages: `dui.controls`, `dui.display`, `dui.layout`, `dui.navigation`, and
+ * `dui.overlays`.
  */
 module dui;
 
 public import dew;
+
+// Flat non-widget runtime core
 public import dui.anim;
 public import dui.app;
 public import dui.caret;
+public import dui.clipboard;
+public import dui.color;
+public import dui.engine_defaults;
+public import dui.focus;
+public import dui.gesture;
+public import dui.hybrid;
+public import dui.icons_lucide;
+public import dui.probe;
 public import dui.state;
 public import dui.text_edit;
-public import dui.forms;
-public import dui.focus;
-public import dui.hybrid;
-public import dui.nav;
-public import dui.deep_link;
-public import dui.gesture;
-public import dui.editor;
-public import dui.undo;
-public import dui.clipboard;
 public import dui.theme;
 public import dui.theme_paint;
-public import dui.icons_lucide;
-public import dui.overlay;
-public import dui.tooltip;
-public import dui.context_menu;
-public import dui.scrollbar;
-public import dui.engine_defaults;
-public import dui.split_pane;
-public import dui.tree;
-public import dui.three_pane;
-public import dui.color_picker;
-public import dui.split_button;
-public import dui.segmented_group;
-public import dui.mode_toggle;
-public import dui.font_size_picker;
-public import dui.placeholder;
-public import dui.components;
-public import dui.meter;
-public import dui.status;
-public import dui.listbox;
-public import dui.tags;
-public import dui.reveal;
-public import dui.waveform;
-public import dui.chart;
-public import dui.chart_extra;
-public import dui.grid;
-public import dui.media;
-public import dui.kit;
-public import dui.controls;
+public import dui.undo;
+
+// Pre-built app-kit settings sections
 public import dui.render_settings;
 public import dui.updates_diagnostics;
-public import dui.probe;
+
+// Five role-based widget packages
+public import dui.controls;
+public import dui.display;
+public import dui.layout;
+public import dui.navigation;
+public import dui.overlays;
 
 enum string duiVersion = {
     import std.string : strip;

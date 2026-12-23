@@ -1,5 +1,5 @@
 name "dui-charts"
-description "Chart gallery: every dui.chart type in light and dark, rendered to PNG (headless software paint)"
+description "Chart gallery: every dui.display.chart type in light and dark, rendered to PNG (headless software paint)"
 authors "amdphreak"
 license "BSL-1.0"
 dependency "dui" path="../.."

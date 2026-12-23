@@ -8,7 +8,9 @@ module dui.hybrid;
 
 import dew;
 import dui.app;
-import dui.components;
+import dui.controls.button : StyledButton;
+import dui.display.text : Label;
+import dui.layout.stack : Card, CardHeader;
 import dui.state;
 import dui.theme;
 

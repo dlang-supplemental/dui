@@ -1,0 +1,141 @@
+/// Pure spatial framing containers: `Col`, `Row`, `WideRow`, `LongCol`, `ButtonWrap`, `Separator`, `Card`, `CardHeader`, `GroupBox`, `SettingRow`, `formRow`.
+module dui.layout.stack;
+
+import dew;
+import dew.layout : measureText;
+import dui.display.text : Label;
+import dui.theme : LabelStyle;
+import dui.theme_paint : SurfaceRole, hintSurface;
+import std.algorithm : min;
+
+/// Vertical stack that stretches children to full width.
+Widget Col(Widget[] kids...) @safe
+{
+    return VStack(kids).spacing(8).alignItems(AlignItems.Stretch).width(Length.percent(100));
+}
+
+/// Horizontal row of controls, vertically centered.
+Widget Row(Widget[] kids...) @safe
+{
+    return HStack(kids).spacing(8).alignItems(AlignItems.Center);
+}
+
+/// Full-width horizontal row (spacers work inside).
+Widget WideRow(Widget[] kids...) @safe
+{
+    return HStack(kids).spacing(8).alignItems(AlignItems.Center).width(Length.percent(100));
+}
+
+/// Column that splits >100 children into nested groups to stay safely under per-node child caps.
+Widget LongCol(Widget[] kids, float spacingPx = 6f) @safe
+{
+    enum size_t chunk = 100;
+    if (kids.length <= chunk)
+        return VStack(kids).spacing(spacingPx).alignItems(AlignItems.Stretch).width(Length.percent(100));
+    Widget[] groups;
+    for (size_t i = 0; i < kids.length; i += chunk)
+    {
+        const end = min(kids.length, i + chunk);
+        groups ~= VStack(kids[i .. end])
+            .spacing(spacingPx)
+            .alignItems(AlignItems.Stretch)
+            .width(Length.percent(100));
+    }
+    return LongCol(groups, spacingPx);
+}
+
+/// Button row wrapped to `maxWidth` logical px (labels estimated via `measureText`).
+Widget ButtonWrap(Widget[] buttons, const(char)[][] labels, float maxWidth = 0f,
+    float spacingPx = 6f) @trusted
+{
+    const limit = maxWidth > 160f ? maxWidth : (maxWidth > 0f ? 160f : 640f);
+    Widget[] rows;
+    Widget[] cur;
+    float used = 0f;
+    foreach (i, b; buttons)
+    {
+        const w = (i < labels.length ? measureText(labels[i], 13, false) : 80f) + 38f;
+        if (cur.length && used + w > limit)
+        {
+            rows ~= HStack(cur).spacing(spacingPx).alignItems(AlignItems.Center);
+            cur = null;
+            used = 0f;
+        }
+        cur ~= b;
+        used += w + spacingPx;
+    }
+    if (cur.length)
+        rows ~= HStack(cur).spacing(spacingPx).alignItems(AlignItems.Center);
+    if (!rows.length)
+        return Container().height(0);
+    if (rows.length == 1)
+        return rows[0];
+    return VStack(rows).spacing(spacingPx).alignItems(AlignItems.Start).width(Length.percent(100));
+}
+
+/// Horizontal or vertical 1px divider line.
+Widget Separator(bool vertical = false) @safe
+{
+    auto w = vertical
+        ? Container().width(1).height(Length.percent(100))
+        : Container().width(Length.percent(100)).height(1);
+    return hintSurface(w, SurfaceRole.divider);
+}
+
+/// Elevated card surface with crisp rounded border and comfortable breathing room.
+Widget Card(Widget[] kids...) @safe
+{
+    return hintSurface(
+        VStack(kids).spacing(10).padding(14).width(Length.percent(100)).alignItems(AlignItems.Stretch),
+        SurfaceRole.card, true);
+}
+
+/// Standard card title + optional muted subtitle header.
+Widget CardHeader(const(char)[] title, const(char)[] subtitle = null) @safe
+{
+    if (subtitle.length)
+        return VStack(
+            Label(title, LabelStyle.title3),
+            Label(subtitle, LabelStyle.secondary)
+        ).spacing(2).alignItems(AlignItems.Stretch);
+    return Label(title, LabelStyle.title3);
+}
+
+/// Vertically-centered settings row pairing left title/description with a right-aligned control.
+Widget SettingRow(const(char)[] title, const(char)[] description, Widget control) @safe
+{
+    Widget[] leftKids;
+    leftKids ~= Label(title, LabelStyle.headline);
+    if (description.length)
+        leftKids ~= Label(description, LabelStyle.caption).wrap(true);
+    auto leftCol = VStack(leftKids)
+        .spacing(2)
+        .flexGrow(1)
+        .alignItems(AlignItems.Stretch);
+
+    return HStack(leftCol, control)
+        .spacing(16)
+        .paddingXY(2, 2)
+        .width(Length.percent(100))
+        .alignItems(AlignItems.Center);
+}
+
+/// Titled bordered group container (HTML `<fieldset><legend>` / .NET `GroupBox`).
+Widget GroupBox(const(char)[] title, Widget[] kids...) @safe
+{
+    Widget[] body;
+    body.reserve(kids.length + 2);
+    body ~= Label(title, LabelStyle.headline);
+    body ~= Separator(false);
+    foreach (k; kids)
+        body ~= k;
+    return Card(body);
+}
+
+Widget formRow(const(char)[] label, Widget control) @safe
+{
+    return VStack(
+        Text(label).fontSize(12).bold(),
+        control
+    ).spacing(4).alignItems(AlignItems.Stretch);
+}

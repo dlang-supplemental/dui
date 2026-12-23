@@ -4,6 +4,19 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2026-12-22
 
+=== Package taxonomy redesign, cycle removal & wish-components integration (0.2.0)
+
+* **Breaking (selective imports only; `import dui;` unchanged):** Reorganized all UI widgets into five shallow, role-based packages and dissolved legacy flat catch-all files (`components.d`, `controls.d`, `kit.d`, `forms.d`, `editor.d`, `media.d`, `tags.d`, `listbox.d`, `color_picker.d`, `font_size_picker.d`, `segmented_group.d`, `mode_toggle.d`, `split_button.d`, `context_menu.d`, `overlay.d`, `tooltip.d`, `meter.d`, `status.d`, `placeholder.d`, `chart.d`, `chart_extra.d`, `waveform.d`, `tree.d`, `grid.d`, `split_pane.d`, `three_pane.d`, `scrollbar.d`, `reveal.d`, `nav.d`, `deep_link.d`):
+  * `dui.controls`: `button`, `text`, `toggle`, `slider`, `select`, `pickers` (all display readouts and layout wrappers removed).
+  * `dui.display`: `text`, `badge`, `status`, `meter`, `placeholder`, `chart`, `chart_extra`, `waveform`, `collection`.
+  * `dui.layout`: `stack`, `grid`, `split`, `scroll`, `disclosure`, `chrome`.
+  * `dui.navigation`: `tabs`, `sidebar`, `breadcrumb`, `router`, `deep_link`.
+  * `dui.overlays`: `manager`, `dialog`, `menu`, `tooltip`.
+* Extracted pure color/luminance/HSL helpers into `dui.color` and moved `CaretContrastBadge` into `dui.display.badge`, eliminating all three circular imports (`components ↔ controls`, `theme_paint → color_picker → components`, `theme_paint → caret → components`).
+* Required explicit `minVal` and `maxVal` on the ranged threshold `MeterBar(value, minVal, maxVal, ...)` overload so 1-arg `MeterBar(value01)` resolves unambiguously.
+* Integrated all `agent/wish-components` (`0.1.24`) additions: `TreeView`, `ThreePane`, `dui.display.chart`, `dui.display.chart_extra`, `dui.display.status`, `ListBox`/`ListBoxSurface`, `TagCloud`/`MessageCard`, animated `RevealBody`/`Expander`/`Accordion`, `MetricStatCard` row fix, and 6 new Lucide icons.
+* Added automated `source/dui/taxonomy_test.d` enforcing allowed root modules, zero import cycles (strict DAG), leaf-core isolation, and zero display/layout exports from `dui.controls`.
+
 === Tree view and three-pane layout
 
 * Added `dui.tree`: `TreeNode`, `TreeRow`, `flattenTree`, `visibleTreeIds`, `neighbourTreeId`, and `TreeView` for expandable navigation trees with 14px per-depth indentation, Lucide chevrons, optional icons, single-line clipped labels, optional right-aligned badges, and caller-owned expansion/selection state.

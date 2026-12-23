@@ -23,7 +23,7 @@ auto defaults = loadAndApplyDuiEngineDefaults(app);
 
 == Scrolling & Opt-in Overscroll Bounceback
 
-* Default wheel distance: `wheelStepPx = 108.0f` (customizable via `DuiEngineDefaults`).
+* Default wheel distance: `wheelStepPx = 108.0f` (customizable via `DuiEngineDefaults`, implemented in `dui.layout.scroll`).
 * Constant-speed boundary handling: clamped extra wheel ticks never reset `elapsedMs`, and short tail distances scale duration proportionally.
 * Opt-in bounceback (`overscrollBounceEnabled = false` by default on desktop):
   * `OverscrollModel.appleRubberBand`: UIKit-style resistance curve + critically damped spring (`ω=18, ζ=1`).

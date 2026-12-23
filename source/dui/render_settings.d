@@ -2,11 +2,12 @@
 module dui.render_settings;
 
 import dew;
-import dui.components;
-import dui.controls;
-import dui.deep_link;
+import dui.controls.select : CompoundModeToggle, SegmentItem;
+import dui.display.badge : Badge, BadgeVariant;
+import dui.display.text : Label, VectorIcon;
 import dui.icons_lucide;
-import dui.segmented_group;
+import dui.layout.stack : Card, Separator, SettingRow;
+import dui.navigation.deep_link;
 import dui.state;
 import dui.theme;
 import dui.theme_paint;

@@ -17,7 +17,8 @@ Drive **DUI** applications with typed D code, `dub test --compiler=ldc2`, headle
 - **Hybrid UI:** `dui.hybrid` (`duiMarkup!`, `duiImport!`, `buildThemedAdapterView`)
 - **Theme & Paint:** `ThemeController` (`dui.theme`), `SurfaceRole`, `hintSurface` (`dui.theme_paint`). Cards automatically render `dew.background.Background` stacks (with per-layer and group `opacity`, `brightness`, and EV `exposure`) and skip redundant fills when `hasOpaqueBase()` is true.
 - **Engine Defaults (`dui.engine_defaults`):** `DuiEngineDefaults` loaded once at startup from `%LOCALAPPDATA%\DevCentr\dui\defaults-v0.1.kdl` (POSIX: `~/.config/devcentr/dui/defaults-v0.1.kdl`). Supports `inherit "<old-version.kdl>"` links so apps share user-tuned defaults (scroll speed, smooth scroll duration, Apple/Android overscroll bounceback, scrollbar style, font/vector smoothing) with zero per-frame filesystem cost. Editable via **UniConfig** (`duiEngineDefaultsSchemaJson`).
-- **Scrolling & Bounceback (`dui.scrollbar`):**
+- **Widget Packages (v0.2.0+):** `dui.controls` (interactive buttons, text, toggles, sliders, selects, pickers), `dui.display` (read-only text, badges, status, meters, placeholders, charts, waveforms, collections), `dui.layout` (stacks, grids, splits, scrollbars, disclosure, chrome bars), `dui.navigation` (tabs, sidebar, breadcrumbs, routers, deep links), and `dui.overlays` (manager, dialog, menus, tooltips). `import dui;` re-exports everything.
+- **Scrolling & Bounceback (`dui.layout.scroll`):**
   - Default `wheelStepPx = 108.0f` (~3 lines per wheel notch).
   - Non-diminishing boundary clamp + proportional duration near edges.
   - Opt-in elastic overscroll bounceback (`overscrollBounceEnabled = false` on desktop; `OverscrollModel.appleRubberBand` or `OverscrollModel.androidStretch`).
@@ -33,5 +34,5 @@ Drive **DUI** applications with typed D code, `dub test --compiler=ldc2`, headle
 ## Constraints
 
 - Keep `VERSION`, `DUI_VERSION`, `dub.sdl` `version`, and git tag `vX.Y.Z` in sync.
-- Keep committed `dew` dependency registry-safe (`~>0.1.21`).
+- Keep committed `dew` dependency registry-safe (`~>0.1.23`).
 - Never depend on removed package `rmgui`.

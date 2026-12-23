@@ -2,8 +2,14 @@
 module dui.updates_diagnostics;
 
 import dew;
-import dui.components;
-import dui.deep_link;
+import dui.controls.button : StyledButton;
+import dui.controls.toggle : SwitchControl;
+import dui.display.badge : Badge, BadgeVariant;
+import dui.display.meter : ProgressBar;
+import dui.display.status : Alert, AlertVariant;
+import dui.display.text : Label;
+import dui.layout.stack : Card;
+import dui.navigation.deep_link;
 import dui.state;
 import dui.theme;
 

@@ -11,8 +11,8 @@ module dui.engine_defaults;
 
 import dew.render_policy : FontSmoothingMode, VectorSmoothingMode;
 import dui.app : DuiApp;
-public import dui.scrollbar : OverscrollModel, overscrollModelName, parseOverscrollModel;
-import dui.scrollbar : ScrollbarStyle;
+public import dui.layout.scroll : OverscrollModel, overscrollModelName, parseOverscrollModel;
+import dui.layout.scroll : ScrollbarStyle;
 import std.algorithm : clamp;
 import std.conv : to;
 import std.datetime : SysTime;

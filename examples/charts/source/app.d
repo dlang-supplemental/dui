@@ -1,4 +1,4 @@
-/// Chart gallery: renders every dui.chart type in light and dark to PNG (headless software paint).
+/// Chart gallery: renders every dui.display.chart type in light and dark to PNG (headless software paint).
 module charts_example;
 
 import std.file : exists, mkdirRecurse, write;

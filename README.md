@@ -5,7 +5,7 @@
 <br />
 <h3 align="center">dui</h3>
 <p align="center">
-App-kit on top of <a href="https://github.com/dlang-supplemental/dew">dew</a> — state helpers and higher-level UI sugar for D.<br />
+App-kit on top of <a href="https://github.com/dlang-supplemental/dew">dew</a> — state helpers, theming, and five role-based widget packages for D.<br />
 Engine slogan: <strong>Dew it!</strong>
 </p>
 </div>
@@ -16,7 +16,21 @@ Engine slogan: <strong>Dew it!</strong>
 | Package | Owns |
 | --- | --- |
 | `dew` | Layout, `@nogc` `ArenaUi` DSL, bidirectional CTFE markup, 13 format adapters, paint, Vello/wgpu, **DPI/content scale** (`dew.scale`), **touch/pointer/focus primitives**, TextField/CheckBox nodes |
-| `dui` | `DuiApp`, `State!T`, `dui.hybrid` (`duiMarkup!`, `duiImport!`, `buildThemedAdapterView`), forms/focus/nav/gesture helpers |
+| `dui` | `DuiApp`, `State!T`, `dui.hybrid` (`duiMarkup!`, `duiImport!`, `buildThemedAdapterView`), theming, engine defaults, probe host, and five role-based widget packages |
+
+## Widget packages (v0.2.0+)
+
+`import dui;` re-exports everything. For selective imports, widgets are organized into five shallow role-based packages with a cycle-free DAG enforced by unit tests:
+
+| Package | Contents |
+| --- | --- |
+| `dui.controls` | Direct user manipulation: buttons, links, text fields, text areas, checkboxes, switches, radios, sliders, steppers, dropdowns, segmented toggles, chips, tag clouds, color/font-size pickers (`button`, `text`, `toggle`, `slider`, `select`, `pickers`) |
+| `dui.display` | Read-only projections & visualizations: labels, vector icons, badges, status visuals, alerts, KPI cards, meters, progress/capacity bars, placeholders, charts, waveforms, collections (`ListView`, `ListBox`, `DataTable`, `TreeView`) |
+| `dui.layout` | Spatial framing & containers: `Col`, `Row`, `Card`, `GroupBox`, `SettingRow`, `Separator`, `CardGrid`, `SplitPane`, `ThreePane`, `ScrollPanel`/scrollbars, `Expander`/`Accordion`/`RevealBody`, `WindowTitleBar`/`Toolbar`/`StatusBar` |
+| `dui.navigation` | Route/view switching & anchors: `TabBar`, `TabView`, `PageStack`, `Sidebar`, `Breadcrumb`, `BreadcrumbBar`, `NavStack`, `PageNavigator`, `DeepLinkController` |
+| `dui.overlays` | Detached Z-layer surfaces: `OverlayManager`, `Dialog`, `PopupMenu`, context menus, `TooltipController`, `Tooltip` |
+
+Non-widget runtime core modules remain flat at `dui.*` (`anim`, `app`, `caret`, `clipboard`, `color`, `engine_defaults`, `focus`, `gesture`, `hybrid`, `icons_lucide`, `probe`, `state`, `text_edit`, `theme`, `theme_paint`, `undo`), alongside the pre-built Settings panels `dui.render_settings` and `dui.updates_diagnostics`.
 
 ## Quick start
 

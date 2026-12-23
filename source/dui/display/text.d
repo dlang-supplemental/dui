@@ -1,0 +1,77 @@
+/// Leaf typographic and icon display widgets (`Label`, `VectorIcon`, `PageHeader`, `KeyValueRow`).
+module dui.display.text;
+
+import dew;
+import dui.theme;
+import dui.theme_paint;
+
+/// Styled text label using `LabelStyle` tokens.
+Widget Label(const(char)[] text, LabelStyle style = LabelStyle.body) @safe
+{
+    float size = 13;
+    bool isBold = false;
+    final switch (style)
+    {
+    case LabelStyle.largeTitle:
+        size = 24;
+        isBold = true;
+        break;
+    case LabelStyle.title1:
+        size = 20;
+        isBold = true;
+        break;
+    case LabelStyle.title2:
+        size = 16;
+        isBold = true;
+        break;
+    case LabelStyle.title3:
+        size = 14;
+        isBold = true;
+        break;
+    case LabelStyle.headline:
+        size = 13;
+        isBold = true;
+        break;
+    case LabelStyle.body:
+        size = 13;
+        break;
+    case LabelStyle.secondary:
+        size = 12;
+        break;
+    case LabelStyle.tertiary:
+        size = 11;
+        break;
+    case LabelStyle.caption:
+        size = 10;
+        break;
+    }
+    return hintLabel(Text(text).fontSize(size).bold(isBold), style);
+}
+
+/// Inline vector icon widget (`dew.icon.IconGlyph`).
+Widget VectorIcon(const(IconGlyph)* glyph, float size = 16, SurfaceRole role = SurfaceRole.none) @safe
+{
+    auto ic = Icon(glyph, size).width(size).height(size);
+    return role == SurfaceRole.none ? ic : hintSurface(ic, role);
+}
+
+
+/// Page title with optional muted lede subtitle.
+Widget PageHeader(const(char)[] title, const(char)[] lede = null) @safe
+{
+    if (!lede.length)
+        return Label(title, LabelStyle.title1);
+    return VStack(
+        Label(title, LabelStyle.title1),
+        Label(lede, LabelStyle.secondary).wrap(true)
+    ).spacing(4).alignItems(AlignItems.Stretch).width(Length.percent(100));
+}
+
+/// Horizontal `key: value` metadata row.
+Widget KeyValueRow(const(char)[] key, const(char)[] value) @safe
+{
+    return HStack(
+        Label(key, LabelStyle.headline),
+        Label(value.length ? value : "—", LabelStyle.body)
+    ).spacing(8).alignItems(AlignItems.Center);
+}

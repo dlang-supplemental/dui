@@ -10,9 +10,6 @@ module dui.caret;
 
 import dew;
 import dui.anim : AnimationRegistry;
-import dui.components : Badge, BadgeVariant, Label, VectorIcon;
-import dui.icons_lucide : lucideShield;
-import dui.theme : LabelStyle, ThemeColors;
 import std.algorithm : clamp, max, min;
 import std.format : format;
 import std.math : fabs, pow;
@@ -225,7 +222,7 @@ ColorRgba sampleRgbaAverage(const(ubyte)[] rgba, uint imgW, uint imgH,
 }
 
 /// Resolve caret color for `style` against `bg` and populate `report`.
-ColorRgba resolveCaretColor(const ref CaretStyle style, ColorRgba bg, const ref ThemeColors colors,
+ColorRgba resolveCaretColor(const ref CaretStyle style, ColorRgba bg, ColorRgba accentColor,
     out CaretContrastReport report) @safe
 {
     ColorRgba chosen;
@@ -237,7 +234,7 @@ ColorRgba resolveCaretColor(const ref CaretStyle style, ColorRgba bg, const ref 
             : ColorRgba.rgb(248, 250, 252);
         break;
     case CaretColorMode.accent:
-        chosen = colors.focusRing;
+        chosen = accentColor;
         break;
     case CaretColorMode.custom:
         chosen = style.customColor;
@@ -263,7 +260,7 @@ float shimmerBandTopY(float caretY, float caretH, float bandH, float phase01) @s
 /// Paint an I-beam caret with optional sampling scope (`textBoxAverage` / `behindCaretAverage` / `perPixel`)
 /// and optional bottom-up bright linear shimmer overlay sweep.
 void paintCaret(ref DisplayList list, float cx, float cy, float h,
-    const ref CaretStyle style, ColorRgba fieldBg, const ref ThemeColors colors,
+    const ref CaretStyle style, ColorRgba fieldBg, ColorRgba accentColor,
     float shimmerPhase01 = -1f, const(ubyte)[] bgRgba = null, uint bgW = 0, uint bgH = 0,
     float bgOriginX = 0, float bgOriginY = 0) @safe
 {
@@ -283,7 +280,7 @@ void paintCaret(ref DisplayList list, float cx, float cy, float h,
             const py = cast(int)(sy - bgOriginY);
             const avg = sampleRgbaAverage(bgRgba, bgW, bgH, px, py, px + cast(int) max(1f, cw), py + cast(int) max(1f, stripH), fieldBg);
             CaretContrastReport rep;
-            const col = resolveCaretColor(style, avg, colors, rep);
+            const col = resolveCaretColor(style, avg, accentColor, rep);
             list.fillRect(cx, sy, cw, stripH + 0.25f, col);
         }
     }
@@ -305,7 +302,7 @@ void paintCaret(ref DisplayList list, float cx, float cy, float h,
             }
         }
         CaretContrastReport rep;
-        const baseColor = resolveCaretColor(style, effectiveBg, colors, rep);
+        const baseColor = resolveCaretColor(style, effectiveBg, accentColor, rep);
         list.fillRect(cx, cy, cw, h, baseColor);
     }
 
@@ -328,17 +325,6 @@ void paintCaret(ref DisplayList list, float cx, float cy, float h,
     }
 }
 
-/// Reusable warning badge surfaced in Settings when a user-chosen caret color fails WCAG contrast.
-Widget CaretContrastBadge(const ref CaretContrastReport report) @safe
-{
-    if (report.passesUiComponent)
-        return Badge(format("Contrast %.1f:1 (OK)", report.ratio), BadgeVariant.outline);
-    return HStack(
-        VectorIcon(lucideShield(), 14),
-        Badge(format("Low contrast %.1f:1", report.ratio), BadgeVariant.destructive),
-        Label(report.warning, LabelStyle.caption)
-    ).spacing(6).alignItems(AlignItems.Center);
-}
 
 unittest
 {
@@ -388,7 +374,7 @@ unittest
     // 6. paintCaret emits clipped shimmer gradient overlay & supports split per-pixel sampling
     DisplayList list;
     auto sh = CaretStyle.shimmering(ColorRgba.rgb(59, 130, 246));
-    paintCaret(list, 10, 20, 18, sh, white, lightColors, 0.5f);
+    paintCaret(list, 10, 20, 18, sh, white, lightColors.focusRing, 0.5f);
     bool sawGrad;
     foreach (ref cmd; list.cmds)
         if (cmd.op == DrawOp.FillRoundedRect && cmd.hasGradient)
@@ -409,7 +395,7 @@ unittest
     }
     DisplayList splitList;
     auto pp = CaretStyle.autoHighContrast(CaretSampleScope.perPixel);
-    paintCaret(splitList, 1, 0, 16, pp, white, darkColors, -1f, splitBuf, 4, 16, 0, 0);
+    paintCaret(splitList, 1, 0, 16, pp, white, darkColors.focusRing, -1f, splitBuf, 4, 16, 0, 0);
     assert(splitList.cmds.length >= 2);
     assert(contrastRatio(splitList.cmds[0].color, black) >= 4.5f); // high-contrast light caret on black top
     assert(contrastRatio(splitList.cmds[$ - 1].color, white) >= 4.5f); // high-contrast dark caret on white bottom
