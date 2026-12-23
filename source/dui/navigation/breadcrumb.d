@@ -40,7 +40,7 @@ Widget BreadcrumbBar(const(char)[][] crumbs, void delegate(size_t) @safe onSelec
     items ~= VectorIconButton(&iconBack, onBack, ButtonVariant.bordered, !canBack, 26, 14);
     if (canForward && onForward !is null)
         items ~= VectorIconButton(&iconForward, onForward, ButtonVariant.plain, false, 26, 14);
-    items ~= Breadcrumb(crumbs, onSelect);
+    items ~= Breadcrumb(crumbs, onSelect).flexGrow(1);
     return hintSurface(
         HStack(items)
             .spacing(8)
