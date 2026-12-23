@@ -1,0 +1,6 @@
+
+= 2026-12-22
+
+== Charts
+
+dui.chart is the shared chart component. Perfalyzer's frame-time graph was hand-painted inside the app; it now uses LineChart so other apps (Vibrato performance views, Retrace, perfalyzer) get the same axes, tick labels, legend, thresholds and light/dark theming. The module also provides area, step, bar, scatter, histogram and sparkline charts. Series data is plain XYPoint slices, and dense series are reduced to a min/max envelope per pixel column so short spikes are never averaged away.
