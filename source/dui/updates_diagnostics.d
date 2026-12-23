@@ -8,7 +8,7 @@ import dui.display.badge : Badge, BadgeVariant;
 import dui.display.meter : ProgressBar;
 import dui.display.status : Alert, AlertVariant;
 import dui.display.text : Label;
-import dui.layout.stack : Card;
+import dui.layout.stack : ButtonWrap, Card;
 import dui.navigation.deep_link;
 import dui.state;
 import dui.theme;
@@ -134,7 +134,7 @@ Widget UpdatesDiagnosticsSection(
     {
         updateBtns ~= StyledButton("View release", ButtonVariant.plain, actions.onOpenReleaseNotes);
     }
-    updateKids ~= HStack(updateBtns).spacing(8).alignItems(AlignItems.Center);
+    updateKids ~= ButtonWrap(updateBtns, null, 0f, 8f);
     updateKids ~= SwitchControl(autoCheckEnabled, "Check automatically on startup");
 
     auto updatesCard = maybeAnchor(deepLink, "settings.updates", Card(updateKids));
@@ -161,7 +161,7 @@ Widget UpdatesDiagnosticsSection(
     );
     if (actions.onExportDebugDump !is null)
         debugBtns ~= StyledButton("Export debug dump...", ButtonVariant.bordered, actions.onExportDebugDump);
-    debugKids ~= HStack(debugBtns).spacing(8).alignItems(AlignItems.Center);
+    debugKids ~= ButtonWrap(debugBtns, null, 0f, 8f);
 
     if (m.feedbackMessage.length)
         debugKids ~= Alert("Diagnostics", m.feedbackMessage, AlertVariant.info);
@@ -190,7 +190,7 @@ Widget UpdatesDiagnosticsSection(
     if (actions.onSendFeedback !is null)
         logBtns ~= StyledButton("Report issue...", ButtonVariant.plain, actions.onSendFeedback);
 
-    logKids ~= HStack(logBtns).spacing(8).alignItems(AlignItems.Center);
+    logKids ~= ButtonWrap(logBtns, null, 0f, 8f);
     logKids ~= SwitchControl(verboseLogging, "Debug logging (verbose)");
 
     auto logsCard = maybeAnchor(deepLink, "settings.logs", Card(logKids));

@@ -681,6 +681,12 @@ private struct ThemedClipRect
     }
 }
 
+private bool isThemedContainerKind(NodeKind k) @safe @nogc pure nothrow
+{
+    return k == NodeKind.VStack || k == NodeKind.HStack || k == NodeKind.Container
+        || k == NodeKind.ScrollView || k == NodeKind.Canvas || k == NodeKind.Custom;
+}
+
 private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList list,
     const ref ThemeTokens tokens, const ref ThemePaintHints hints,
     PaintInteractionState interaction, ThemedClipRect clipRect = ThemedClipRect.init,
@@ -699,10 +705,12 @@ private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList lis
         return;
     if (hasTransform)
         list.pushTransform(n.transform, n.x, n.y, n.w, n.h);
-    const clip = n.clipContent || n.kind == NodeKind.ScrollView;
-    if (clip)
-        list.clipPush(n.x, n.y, n.w, n.h);
-    const childClip = clip ? (hasTransform ? ThemedClipRect.init : clipRect.intersect(n.x, n.y, n.w, n.h)) : (hasTransform ? ThemedClipRect.init : clipRect);
+    const bool wantsClip = (n.overflow != Overflow.visible && n.clipContent) || n.kind == NodeKind.ScrollView;
+    const bool clipKids = wantsClip && isThemedContainerKind(n.kind);
+    const bool clipLeafText = n.overflow != Overflow.visible && n.clipContent && n.w > 0 && n.h > 0;
+    const childClip = clipKids
+        ? (hasTransform ? ThemedClipRect.init : clipRect.intersect(n.x, n.y, n.w, n.h))
+        : (hasTransform ? ThemedClipRect.init : clipRect);
 
     const c = tokens.colors;
     const m = tokens.metrics;
@@ -774,6 +782,8 @@ private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList lis
             col = c.onAccent;
         else if (h.surfaceRole == SurfaceRole.badgeDestructive)
             col = c.onDestructive;
+        if (clipLeafText)
+            list.clipPush(n.x, n.y, n.w, n.h + 2f);
         if (n.wrap && n.w > 0)
         {
             auto lines = wrapTextLines(n.text, n.w - n.padX * 2, n.fontSize, n.bold, n.fontFamily);
@@ -790,6 +800,8 @@ private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList lis
             list.textRun(n.x + n.padX, n.y + n.padY + n.fontSize,
                 n.fontSize, n.bold, n.text, col, n.fontFamily);
         }
+        if (clipLeafText)
+            list.clipPop();
         break;
     case NodeKind.Button:
         paintButtonNode(list, n, h, tokens, focused, hovered, pressed);
@@ -798,10 +810,12 @@ private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList lis
         paintTextField(list, n, h, tokens, focused);
         break;
     case NodeKind.CheckBox:
-        paintCheckBox(list, n, c, focused);
+        paintCheckBox(list, n, c, focused, clipLeafText);
         break;
     }
 
+    if (clipKids)
+        list.clipPush(n.x, n.y, n.w, n.h);
     if (h.customPaint !is null)
         h.customPaint(list, tokens, n.x, n.y, n.w, n.h);
 
@@ -811,13 +825,13 @@ private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList lis
     if (h.postPaint !is null)
         h.postPaint(list, tokens, n.x, n.y, n.w, n.h);
 
-    if (clip)
+    if (clipKids)
         list.clipPop();
     if (hasTransform)
         list.popTransform();
 }
 
-private void paintCheckBox(ref DisplayList list, ref Node n, const ref ThemeColors c, bool focused) @safe nothrow
+private void paintCheckBox(ref DisplayList list, ref Node n, const ref ThemeColors c, bool focused, bool clipLeafText = false) @safe nothrow
 {
     const box = n.fontSize;
     const bx = n.x + n.padX;
@@ -832,8 +846,12 @@ private void paintCheckBox(ref DisplayList list, ref Node n, const ref ThemeColo
         list.pathLineTo(bx + box * 0.8f, by + box * 0.28f);
         list.pathStroke(2, c.onAccent);
     }
+    if (clipLeafText)
+        list.clipPush(n.x, n.y, n.w, n.h + 2f);
     list.textRun(n.x + n.padX + box + 6, n.y + n.h * 0.5f + n.fontSize * 0.35f,
         n.fontSize, false, n.text, c.label, n.fontFamily);
+    if (clipLeafText)
+        list.clipPop();
 }
 
 private void paintTextField(ref DisplayList list, ref Node n, const ref NodePaintHint h,

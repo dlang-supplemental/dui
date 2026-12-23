@@ -45,16 +45,27 @@ Widget LongCol(Widget[] kids, float spacingPx = 6f) @safe
 }
 
 /// Button row wrapped to `maxWidth` logical px (labels estimated via `measureText`).
+/// When `maxWidth <= 0f`, emits an auto-reflowing `FlowBox` so buttons wrap to the container's real width.
 Widget ButtonWrap(Widget[] buttons, const(char)[][] labels, float maxWidth = 0f,
     float spacingPx = 6f) @trusted
 {
-    const limit = maxWidth > 160f ? maxWidth : (maxWidth > 0f ? 160f : 640f);
+    if (!buttons.length)
+        return Container().height(0);
+    if (maxWidth <= 0f)
+    {
+        return HStack(buttons)
+            .spacing(spacingPx)
+            .flexWrap(FlexWrap.Wrap)
+            .width(Length.percent(100))
+            .alignItems(AlignItems.Center);
+    }
+    const limit = maxWidth > 160f ? maxWidth : 160f;
     Widget[] rows;
     Widget[] cur;
     float used = 0f;
     foreach (i, b; buttons)
     {
-        const w = (i < labels.length ? measureText(labels[i], 13, false) : 80f) + 38f;
+        const w = (i < labels.length ? measureText(labels[i], 13, false) : 80f) + 40f;
         if (cur.length && used + w > limit)
         {
             rows ~= HStack(cur).spacing(spacingPx).alignItems(AlignItems.Center);
@@ -71,6 +82,18 @@ Widget ButtonWrap(Widget[] buttons, const(char)[][] labels, float maxWidth = 0f,
     if (rows.length == 1)
         return rows[0];
     return VStack(rows).spacing(spacingPx).alignItems(AlignItems.Start).width(Length.percent(100));
+}
+
+unittest
+{
+    import dui.controls.button : StyledButton;
+    import dui.theme : ButtonVariant;
+    import dew.units : FlexWrap;
+    UiBuilder b;
+    beginUi(b);
+    scope (exit) endUi();
+    auto row = ButtonWrap([StyledButton("One", ButtonVariant.secondary, null), StyledButton("Two", ButtonVariant.secondary, null)], null, 0f, 8f);
+    assert(b.store[row.id].flexWrap == FlexWrap.Wrap);
 }
 
 /// Horizontal or vertical 1px divider line.

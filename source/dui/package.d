@@ -38,6 +38,7 @@ public import dui.display;
 public import dui.layout;
 public import dui.navigation;
 public import dui.overlays;
+public import dui.window;
 
 enum string duiVersion = {
     import std.string : strip;
