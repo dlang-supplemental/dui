@@ -4,6 +4,11 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2026-12-22
 
+=== Tree view and three-pane layout
+
+* Added `dui.tree`: `TreeNode`, `TreeRow`, `flattenTree`, `visibleTreeIds`, `neighbourTreeId`, and `TreeView` for expandable navigation trees with 14px per-depth indentation, Lucide chevrons, optional icons, single-line clipped labels, optional right-aligned badges, and caller-owned expansion/selection state.
+* Added `dui.three_pane`: `ThreePane` (left navigation pane, flexible center pane, right context sidebar with two draggable 7px dividers reusing `SplitPane` styling) and pure helper `clampPaneWidths`. Both written with the Antigravity CLI and audited; used by DevCentr Projects.
+
 === Charts: line, area, step, bar, scatter, histogram, sparkline
 
 * Added `dui.chart`: `Chart`, `LineChart`, `AreaChart`, `BarChart`, `ScatterChart`, `HistogramChart` and `Sparkline`. Charts draw axes, nice tick labels, grid lines, an optional legend and header title, horizontal threshold lines (`ChartConfig.yLines`), vertical markers (`xMarkers`), and category labels (`xAxis.categories`), in the active light or dark theme. Dense series are reduced to a min/max envelope per pixel column so spikes stay visible. Helpers: `niceScale`, `tickValues`, `formatChartTick`, `histogramBins`, `chartPaletteColor`, `lineSeries`/`areaSeries`/`stepSeries`/`barSeries`/`scatterSeries`, `withColor`.

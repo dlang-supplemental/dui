@@ -1,0 +1,7 @@
+= 2026-12-22
+
+== Tree view and three-pane layout
+
+dui.tree adds TreeNode, TreeRow, flattenTree, visibleTreeIds, neighbourTreeId, and TreeView for expandable navigation trees such as owner > repo > worktree. Rows indent 14px per depth level, render Lucide chevron controls for branch nodes, support optional icons and right-aligned badges, clip labels to a single line, and highlight the selected row with SurfaceRole.listRowSelected while leaving expansion and selection state with the caller.
+
+dui.three_pane adds ThreePane, a three-column layout with a fixed left pane, a flexible clipped center pane, and a fixed right pane separated by two draggable 7px dividers matching SplitPane (with the right divider dragging opposite so moving left widens the right pane), plus the pure clampPaneWidths helper.

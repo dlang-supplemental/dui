@@ -30,6 +30,8 @@ public import dui.context_menu;
 public import dui.scrollbar;
 public import dui.engine_defaults;
 public import dui.split_pane;
+public import dui.tree;
+public import dui.three_pane;
 public import dui.color_picker;
 public import dui.split_button;
 public import dui.segmented_group;
