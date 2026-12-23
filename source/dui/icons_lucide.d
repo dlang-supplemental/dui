@@ -84,6 +84,12 @@ const(IconGlyph)* lucideBug() @safe { return getCached("bug", import("lucide/bug
 const(IconGlyph)* lucideInfo() @safe { return getCached("info", import("lucide/info.svg")); }
 const(IconGlyph)* lucideRefreshCw() @safe { return getCached("refresh-cw", import("lucide/refresh-cw.svg")); }
 const(IconGlyph)* lucideCircleArrowUp() @safe { return getCached("circle-arrow-up", import("lucide/circle-arrow-up.svg")); }
+const(IconGlyph)* lucideVideo() @safe { return getCached("video", import("lucide/video.svg")); }
+const(IconGlyph)* lucideChartLine() @safe { return getCached("chart-line", import("lucide/chart-line.svg")); }
+const(IconGlyph)* lucideChartColumn() @safe { return getCached("chart-column", import("lucide/chart-column.svg")); }
+const(IconGlyph)* lucideActivity() @safe { return getCached("activity", import("lucide/activity.svg")); }
+const(IconGlyph)* lucideMonitor() @safe { return getCached("monitor", import("lucide/monitor.svg")); }
+const(IconGlyph)* lucideGauge() @safe { return getCached("gauge", import("lucide/gauge.svg")); }
 
 unittest
 {
@@ -94,4 +100,7 @@ unittest
     assert(lucideExternalLink() !is null && lucideExternalLink().layers.length > 0);
     assert(lucideRefreshCw() !is null && lucideRefreshCw().layers.length > 0);
     assert(lucideCircleArrowUp() !is null && lucideCircleArrowUp().layers.length >= 3);
+    assert(lucideVideo() !is null && lucideVideo().layers.length > 0);
+    assert(lucideChartLine() !is null && lucideActivity() !is null && lucideMonitor() !is null);
+    assert(lucideChartColumn() !is null && lucideGauge() !is null);
 }
