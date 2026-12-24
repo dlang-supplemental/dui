@@ -2,6 +2,15 @@
 
 See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlang-supplemental Docs Hub Changelog].
 
+== 2026-12-24
+
+=== Safe Sidebar/NavList/bindClick API, TagCloud closure fix, and Windows DWM frame chrome (0.4.1)
+
+* Fixed `TagCloud` (`dui.controls.select`) capturing the shared `foreach` loop index in its click closure, which caused clicking any tag chip to fire with the last index. Added a regression unit test covering all chips.
+* Added `bindClick`, `SidebarItem`, `NavList`, and icon/header/footer-capable `Sidebar` overloads (`dui.navigation.sidebar`) so apps no longer have to hand-roll `foreach` + `NavRow` closures that trigger the last-item bug. Added `.justifyContent(JustifyContent.Start)` to the plain `Sidebar` overload and `DuiApp.tap` regression tests clicking every row.
+* Added `dui.window.frame_chrome` (`colorRefBgr`, `syncNativeWindowFrame`) to apply Windows DWM dark mode, caption, border, and title text colors (`DWMWA_USE_IMMERSIVE_DARK_MODE`, `DWMWA_CAPTION_COLOR`, `DWMWA_BORDER_COLOR`, `DWMWA_TEXT_COLOR`) with a non-client frame refresh (`SWP_FRAMECHANGED`).
+* Synced `DUI_VERSION` and `VERSION` with `dub.sdl` (`0.4.1`).
+
 == 2026-12-23
 
 === Luma+Chroma accents, zero-jitter NavRow, pointer cursors, and OS dark-mode probe (0.4.0)

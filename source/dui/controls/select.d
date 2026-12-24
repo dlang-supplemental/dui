@@ -217,7 +217,7 @@ Widget TagCloud(TagCloudItem[] items, void delegate(size_t index) @safe onPick =
         }
         ClickHandler click = null;
         if (onPick !is null)
-            click = () @trusted { onPick(idx); };
+            click = makeSegmentClick(onPick, i);
         auto chip = Chip(text, it.selected, click);
         if (it.anchor.length)
             chip = chip.anchorId(it.anchor);
@@ -225,6 +225,30 @@ Widget TagCloud(TagCloudItem[] items, void delegate(size_t index) @safe onPick =
     }
     return HStack(chips).spacing(gap).alignItems(AlignItems.Center)
         .flexWrap(FlexWrap.Wrap).width(Length.percent(100));
+}
+
+unittest
+{
+    TagCloudItem[] tags = [
+        TagCloudItem("alpha", 1, false),
+        TagCloudItem("beta", 2, true),
+        TagCloudItem("gamma", 3, false),
+    ];
+    size_t picked = 99;
+    UiBuilder tb;
+    beginUi(tb);
+    scope (exit)
+        endUi();
+    auto tc = TagCloud(tags, (size_t idx) @safe { picked = idx; });
+    size_t count = 0;
+    for (auto c = tb.store[tc.id].firstChild; c.valid; c = tb.store[c].nextSibling)
+    {
+        assert(tb.store[c].onClick !is null);
+        tb.store[c].onClick();
+        assert(picked == count, "TagCloud chip click should pass its own index, not the last loop index");
+        count++;
+    }
+    assert(count == 3);
 }
 
 struct SegmentItem

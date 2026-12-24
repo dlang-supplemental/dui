@@ -2,15 +2,36 @@
 module dui.navigation.sidebar;
 
 import dew;
+import dew.units : JustifyContent;
 import dui.display.badge : Badge, BadgeVariant;
 import dui.display.text : Label, VectorIcon;
 import dui.state;
 import dui.theme : LabelStyle;
 import dui.theme_paint : SurfaceRole, hintSurface;
 
+/// Capture a value `val` by copy in its own frame so click handlers built inside
+/// `foreach` loops never alias the last iteration's loop variable.
+ClickHandler bindClick(T)(void delegate(T) @safe cb, T val) @safe
+{
+    return () @safe {
+        if (cb !is null)
+            cb(val);
+    };
+}
+
 private ClickHandler makeSelectHandler(State!size_t* statePtr, size_t idx) @trusted
 {
     return () @trusted { *statePtr = idx; };
+}
+
+/// Declarative navigation entry for `NavList` and `Sidebar`.
+struct SidebarItem
+{
+    const(IconGlyph)* icon = null;
+    const(char)[] label;
+    const(char)[] badgeText = null;
+    const(IconGlyph)* trailingIcon = null;
+    string focusKey = null;
 }
 
 /**
@@ -51,6 +72,29 @@ Widget NavRow(const(IconGlyph)* icon, const(char)[] label, bool selected,
     return hintSurface(row, selected ? SurfaceRole.listRowSelected : SurfaceRole.listRow, false, 6f);
 }
 
+/// Build stacked zero-jitter `NavRow` widgets from declarative `SidebarItem` entries.
+/// Captures each item's index safely via `bindClick` so clicking any item selects that item.
+Widget[] NavList(const(SidebarItem)[] items, size_t activeIndex,
+    void delegate(size_t) @safe onSelect, float rowHeight = 32f) @trusted
+{
+    Widget[] rows;
+    rows.reserve(items.length);
+    foreach (idx, ref item; items)
+    {
+        rows ~= NavRow(
+            item.icon,
+            item.label,
+            activeIndex == idx,
+            onSelect !is null ? bindClick(onSelect, idx) : null,
+            item.focusKey,
+            item.trailingIcon,
+            item.badgeText,
+            rowHeight,
+        );
+    }
+    return rows;
+}
+
 /// Navigation sidebar with stacked zero-jitter selectable items (defaults to 200px width).
 Widget Sidebar(const(char)[][] items, ref State!size_t activeIndex, float sidebarWidth = 200) @trusted
 {
@@ -65,11 +109,57 @@ Widget Sidebar(const(char)[][] items, ref State!size_t activeIndex, float sideba
     return hintSurface(
         VStack(rows)
             .spacing(3)
+            .justifyContent(JustifyContent.Start)
             .padding(8)
             .width(sidebarWidth)
             .height(Length.percent(100))
             .alignItems(AlignItems.Stretch),
         SurfaceRole.sidebar, true);
+}
+
+/// Callback-driven navigation sidebar with icons, optional header/footer slots, and safe index capture.
+Widget Sidebar(const(SidebarItem)[] items, size_t activeIndex,
+    void delegate(size_t) @safe onSelect, float sidebarWidth = 200,
+    Widget[] header = null, Widget[] footer = null, float rowHeight = 32f,
+    float spacing = 4f, float padding = 10f) @trusted
+{
+    Widget[] children;
+    children.reserve(header.length + items.length + (footer.length ? footer.length + 1 : 0));
+    children ~= header;
+    children ~= NavList(items, activeIndex, onSelect, rowHeight);
+    if (footer.length > 0)
+    {
+        children ~= Spacer();
+        children ~= footer;
+    }
+    return hintSurface(
+        VStack(children)
+            .spacing(spacing)
+            .justifyContent(JustifyContent.Start)
+            .padding(padding)
+            .width(sidebarWidth)
+            .height(Length.percent(100))
+            .alignItems(AlignItems.Stretch),
+        SurfaceRole.sidebar, true);
+}
+
+/// State-bound convenience overload for `SidebarItem` navigation sidebars.
+Widget Sidebar(const(SidebarItem)[] items, ref State!size_t activeIndex,
+    float sidebarWidth = 200, Widget[] header = null, Widget[] footer = null,
+    float rowHeight = 32f, float spacing = 4f, float padding = 10f) @trusted
+{
+    auto ptr = &activeIndex;
+    return Sidebar(
+        items,
+        activeIndex.value,
+        (size_t idx) @trusted { *ptr = idx; },
+        sidebarWidth,
+        header,
+        footer,
+        rowHeight,
+        spacing,
+        padding,
+    );
 }
 
 unittest
@@ -126,4 +216,83 @@ unittest
     assert(ui3.store[b4.id].cursor == CursorShape.Pointer);
     assert(ui3.store[b5.id].cursor == CursorShape.Pointer);
     endUi();
+
+    // 3. Verify clicking every row in rich Sidebar(SidebarItem[], ...) selects that exact index
+    {
+        import dew.backend.software : SoftwareBackend;
+        import dui.app : DuiApp;
+        import dui.icons_lucide : lucideActivity, lucideChartLine, lucideMonitor, lucideVideo;
+        import std.algorithm : sort;
+
+        static struct RowBox
+        {
+            float cx, cy, y;
+        }
+
+        RowBox[] collectClickableRows(ref NodeStore store)
+        {
+            RowBox[] outRows;
+            foreach (ref n; store.nodes)
+            {
+                if (n.kind == NodeKind.HStack && n.onClick !is null && n.w > 10 && n.h > 10)
+                    outRows ~= RowBox(n.x + n.w * 0.5f, n.y + n.h * 0.5f, n.y);
+            }
+            outRows.sort!((a, b) => a.y < b.y);
+            return outRows;
+        }
+
+        SidebarItem[4] items = [
+            SidebarItem(lucideVideo(), "Recording"),
+            SidebarItem(lucideChartLine(), "PresentMon"),
+            SidebarItem(lucideActivity(), "Diagnostics"),
+            SidebarItem(lucideMonitor(), "Environment"),
+        ];
+        size_t picked = 99;
+        State!size_t activeIdx = State!size_t(0);
+        DuiApp app;
+        app.bind(activeIdx);
+        app.init((ref UiBuilder ui) {
+            return Sidebar(
+                items[],
+                activeIdx.value,
+                (size_t i) @safe {
+                    picked = i;
+                    activeIdx = i;
+                },
+                220f,
+                [Label("HEADER", LabelStyle.title3).height(26)],
+                [Label("FOOTER", LabelStyle.caption).height(16)],
+                36f,
+            );
+        }, new SoftwareBackend(220, 400));
+        app.dew.resize(220, 400);
+        app.frame();
+
+        foreach (size_t expected; 0 .. 4)
+        {
+            auto rows = collectClickableRows(app.dew.ui.store);
+            assert(rows.length == 4);
+            assert(app.tap(rows[expected].cx, rows[expected].cy));
+            assert(picked == expected);
+            assert(activeIdx.value == expected);
+        }
+
+        // 4. Verify plain Sidebar(const(char)[][], State!size_t) overload via DuiApp.tap
+        State!size_t plainActive = State!size_t(3);
+        DuiApp plainApp;
+        plainApp.bind(plainActive);
+        plainApp.init((ref UiBuilder ui) {
+            return Sidebar(["Home", "Tools", "Environments", "Storage"], plainActive, 220f);
+        }, new SoftwareBackend(220, 400));
+        plainApp.dew.resize(220, 400);
+        plainApp.frame();
+
+        foreach (size_t expected; 0 .. 4)
+        {
+            auto rows = collectClickableRows(plainApp.dew.ui.store);
+            assert(rows.length == 4);
+            assert(plainApp.tap(rows[expected].cx, rows[expected].cy));
+            assert(plainActive.value == expected);
+        }
+    }
 }
