@@ -24,6 +24,8 @@ struct DuiApp
     OverlayBuilder buildOverlay;
     bool needsRebuild = true;
     private bool skipNextLayout;
+    private float _lastPaintedScaleX = -1f;
+    private float _lastPaintedScaleY = -1f;
     /// When true, `frame` paints with `theme.current` instead of dew defaults.
     bool themedPaint = true;
     ThemeController theme;
@@ -164,8 +166,14 @@ struct DuiApp
 
     private void themedFrame() @safe
     {
+        import std.math : fabs;
         if (dew.scaleSource !is null)
             dew.contentScale = dew.scaleSource.contentScale();
+        const eff = dew.effectiveScale;
+        if (_lastPaintedScaleX > 0 && (fabs(eff.x - _lastPaintedScaleX) > 1e-4f || fabs(eff.y - _lastPaintedScaleY) > 1e-4f))
+            skipNextLayout = false;
+        _lastPaintedScaleX = eff.x;
+        _lastPaintedScaleY = eff.y;
         if (!skipNextLayout)
             layoutTree(dew.ui.store, dew.root, dew.width, dew.height);
         skipNextLayout = false;
@@ -178,7 +186,7 @@ struct DuiApp
         dew.list.renderPolicy = dew.renderPolicy;
         dew.list.clearColor = theme.current.colors.windowBackground;
         dew.list.hasClearColor = true;
-        auto interaction = PaintInteractionState(dew.focused, hoveredNode, pressedNode);
+        auto interaction = PaintInteractionState(dew.focused, hoveredNode, pressedNode, dew.focusVisible);
         paintThemedTree(dew.ui.store, dew.root, dew.list, theme.current, paintHints, interaction);
         scrollbars.paint(dew.ui.store, dew.list, theme.current.colors, lastPointerX, lastPointerY);
         if (overlays.isOpen() && buildOverlay !is null)

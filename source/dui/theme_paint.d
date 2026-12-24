@@ -67,7 +67,7 @@ struct NodePaintHint
     const(BorderLayer)[] borderLayers;
     bool hasOutlineOverride;
     OutlineStyle outlineOverride;
-    float focusOutlineOffset = 1.5f;
+    float focusOutlineOffset = -0.5f;
     bool hasCaretStyle;
     CaretStyle caretStyle;
     const(IconGlyph)* leadingIcon;
@@ -78,12 +78,13 @@ struct NodePaintHint
     ChromaAccent chromaOverride;
 }
 
-/// Live pointer/focus state for painting hover, pressed, and focus rings.
+/// Live pointer/focus state for painting hover, pressed, and keyboard focus rings.
 struct PaintInteractionState
 {
     NodeId focused;
     NodeId hovered;
     NodeId pressed;
+    bool focusVisible;
 }
 
 /// Per-frame table of node paint hints; cleared on each rebuild.
@@ -427,9 +428,9 @@ private void paintSurfaceRole(ref DisplayList list, ref Node n, const ref NodePa
                 ? applyChromaToLuma(ColorRgba.rgb(156, 163, 175), effC.chroma, effC.strength)
                 : c.focusRing;
             list.fillRoundedRect(n.x, n.y, n.w, n.h, r, selBg);
-            // Inset 3px left indicator bar — zero layout box shift
-            if (n.h >= 16f && n.w >= 12f)
-                list.fillRoundedRect(n.x + 2f, n.y + 6f, 3f, n.h - 12f, 1.5f, pillCol);
+            // Inset 3px left indicator bar with clean breathing room from border — zero layout box shift
+            if (n.h >= 16f && n.w >= 16f)
+                list.fillRoundedRect(n.x + 5f, n.y + 6f, 3f, n.h - 12f, 1.5f, pillCol);
         }
         break;
     case SurfaceRole.tabActive:
@@ -525,9 +526,10 @@ private ColorRgba labelColorFor(LabelStyle s, const ref ThemeColors c) @safe @no
     case LabelStyle.title1:
     case LabelStyle.title2:
     case LabelStyle.title3:
-    case LabelStyle.headline:
     case LabelStyle.body:
         return c.label;
+    case LabelStyle.headline:
+        return c.settingLabel.a > 0 ? c.settingLabel : c.label;
     case LabelStyle.secondary:
         return c.secondaryLabel;
     case LabelStyle.tertiary:
@@ -738,6 +740,7 @@ private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList lis
     ref Node n = store[id];
     const h = hints.lookup(id);
     const bool focused = interaction.focused.valid && interaction.focused.index == id.index;
+    const bool showFocusRing = focused && interaction.focusVisible;
     const bool hovered = interaction.hovered.valid && interaction.hovered.index == id.index;
     const bool pressed = interaction.pressed.valid && interaction.pressed.index == id.index;
     const bool closeHot = parentCloseHot || (h.surfaceRole == SurfaceRole.windowCloseHover
@@ -748,9 +751,11 @@ private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList lis
         return;
     if (hasTransform)
         list.pushTransform(n.transform, n.x, n.y, n.w, n.h);
-    const bool wantsClip = (n.overflow != Overflow.visible && n.clipContent) || n.kind == NodeKind.ScrollView;
+    const bool wantsClip = (n.overflow == Overflow.clip || n.overflow == Overflow.hidden || n.clipContent)
+        || n.kind == NodeKind.ScrollView;
     const bool clipKids = wantsClip && isThemedContainerKind(n.kind);
-    const bool clipLeafText = n.overflow != Overflow.visible && n.clipContent && n.w > 0 && n.h > 0;
+    const bool clipLeafText = (n.overflow == Overflow.clip || n.overflow == Overflow.hidden || n.clipContent)
+        && n.w > 0 && n.h > 0;
     const childClip = clipKids
         ? (hasTransform ? ThemedClipRect.init : clipRect.intersect(n.x, n.y, n.w, n.h))
         : (hasTransform ? ThemedClipRect.init : clipRect);
@@ -770,7 +775,7 @@ private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList lis
         if (h.borderLayers.length)
             list.strokeBorders(n.x, n.y, n.w, n.h,
                 h.radiusOverride >= 0 ? h.radiusOverride : m.radiusControl, h.borderLayers);
-        if (focused && n.focusable)
+        if (showFocusRing && n.focusable)
             paintFocusRing(list, n, h, tokens);
         if (h.hasOutlineOverride && h.outlineOverride.enabled)
             list.strokeOutline(n.x, n.y, n.w, n.h,
@@ -856,13 +861,13 @@ private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList lis
             list.clipPop();
         break;
     case NodeKind.Button:
-        paintButtonNode(list, n, h, tokens, focused, hovered, pressed);
+        paintButtonNode(list, n, h, tokens, showFocusRing, hovered, pressed);
         break;
     case NodeKind.TextField:
-        paintTextField(list, n, h, tokens, focused);
+        paintTextField(list, n, h, tokens, focused, showFocusRing);
         break;
     case NodeKind.CheckBox:
-        paintCheckBox(list, n, c, focused, clipLeafText);
+        paintCheckBox(list, n, c, showFocusRing, clipLeafText);
         break;
     }
 
@@ -907,14 +912,14 @@ private void paintCheckBox(ref DisplayList list, ref Node n, const ref ThemeColo
 }
 
 private void paintTextField(ref DisplayList list, ref Node n, const ref NodePaintHint h,
-    const ref ThemeTokens tokens, bool focused) @safe
+    const ref ThemeTokens tokens, bool focused, bool showFocusRing = false) @safe
 {
     const c = tokens.colors;
     const m = tokens.metrics;
     const bgCol = n.fillBackground ? n.bgColor : c.textFieldBackground;
     list.fillRoundedRect(n.x, n.y, n.w, n.h, m.radiusControl, bgCol);
     list.strokeRoundedRect(n.x, n.y, n.w, n.h, m.radiusControl, focused ? c.focusRing : c.controlBorder);
-    if (focused)
+    if (showFocusRing)
         paintFocusRing(list, n, h, tokens);
     if (h.hasOutlineOverride && h.outlineOverride.enabled)
         list.strokeOutline(n.x, n.y, n.w, n.h, m.radiusControl, h.outlineOverride);

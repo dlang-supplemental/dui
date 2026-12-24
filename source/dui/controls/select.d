@@ -258,6 +258,15 @@ struct SegmentItem
     bool keepText = true;
 }
 
+/// Corner styling variation for compound and segmented button groups.
+enum ButtonGroupCorners : ubyte
+{
+    /// Outer ends rounded (left 2 corners on first item, right 2 on last; inner items square).
+    roundedEnds,
+    /// All options use crisp square corners (0px radius) for uniform, easy-to-reason-about geometry.
+    square,
+}
+
 struct SegmentedGroupStyle
 {
     bool showOuterBorder = true;
@@ -271,6 +280,8 @@ struct SegmentedGroupStyle
     float height = 28f;
     float iconSize = 14f;
     float fontSize = 12.5f;
+    ButtonGroupCorners corners = ButtonGroupCorners.roundedEnds;
+    float maxWidth = 0f;
 }
 
 private ClickHandler makeSegmentClick(void delegate(size_t) @safe onSelect, size_t idx) @safe
@@ -296,86 +307,36 @@ private float measureSegmentFixedWidth(const ref SegmentItem item, const ref Seg
     return max(style.minSegmentWidth, w);
 }
 
-/// Conjoined N-button mutually exclusive toggle group with fixed-width cells and zero border overlap.
+/// Conjoined N-button mutually exclusive toggle group with fixed-width cells, wrapping, and preserved corner geometry.
 Widget SegmentedButtonGroup(string groupId, SegmentItem[] items, size_t activeIndex,
     void delegate(size_t) @safe onSelect,
     SegmentedGroupStyle style = SegmentedGroupStyle.init,
     AnimationRegistry* anims = null) @safe
 {
+    if (!items.length)
+        return Container().height(0);
     if (anims !is null)
         anims.animateTo("seg:" ~ groupId, cast(float) activeIndex, 140f, cast(float) activeIndex);
 
-    float[] widths;
-    widths.length = items.length;
-    float maxSegW = style.minSegmentWidth;
-    foreach (idx, ref item; items)
-    {
-        widths[idx] = measureSegmentFixedWidth(item, style);
-        if (widths[idx] > maxSegW)
-            maxSegW = widths[idx];
-    }
-
-    const innerH = max(18f, style.height - style.outerPadding * 2f);
-    const sepH = max(10f, innerH - 6f);
-
-    Widget[] kids;
-    foreach (idx, item; items)
-    {
-        if (idx > 0 && style.showDividers)
-            kids ~= hintSurface(Container().width(1).height(sepH), SurfaceRole.divider);
-
-        const bool isActive = idx == activeIndex;
-        const float segW = style.uniformWidth ? maxSegW : widths[idx];
-
-        Widget[] inner;
-        if (item.icon !is null)
-            inner ~= Icon(item.icon, style.iconSize).width(style.iconSize).height(style.iconSize);
-        if (item.keepText && item.label.length)
-        {
-            auto txt = Text(item.label)
-                .fontSize(style.fontSize)
-                .bold(isActive);
-            inner ~= hintLabel(txt, isActive ? LabelStyle.headline : LabelStyle.secondary);
-        }
-
-        auto seg = HStack(inner)
-            .spacing(5)
-            .paddingXY(4, style.itemPaddingY)
-            .width(segW)
-            .height(innerH)
-            .alignItems(AlignItems.Center)
-            .justifyContent(JustifyContent.Center)
-            .focusable(true)
-            .touchFriendly(true)
-            .cursor(CursorShape.Pointer)
-            .onClick(makeSegmentClick(onSelect, idx));
-
-        hintSurface(seg, isActive ? SurfaceRole.tabActive : SurfaceRole.listRow, false, 4f);
-        if (isActive)
-        {
-            // Subtle layered border inside active cell so focus/hover never bleeds into neighbors
-            hintBorders(seg, [
-                BorderLayer.solid(ColorRgba(128, 128, 142, 72), 1f, 0f),
-                BorderLayer.gradient(ColorRgba(255, 255, 255, 42), ColorRgba(255, 255, 255, 0), 1f, 90f, 1f),
-            ]);
-        }
-        // Inset focus outline (-0.5px) guarantees focus ring stays strictly inside the segment cell
-        hintFocusOutlineOffset(seg, -0.5f);
-        kids ~= seg;
-    }
-
-    return hintSurface(
-        HStack(kids)
-            .spacing(style.segmentGap)
-            .padding(style.outerPadding)
-            .height(style.height)
-            .alignItems(AlignItems.Center),
-        style.showOuterBorder ? SurfaceRole.muted : SurfaceRole.none,
-        style.showOuterBorder,
-        6f);
+    // Delegate to CompoundModeToggle-style geometry so corners, wrapping, and fixed segment sizes stay consistent.
+    CompoundToggleStyle cs;
+    cs.uniformWidth = style.uniformWidth;
+    cs.minSegmentWidth = style.minSegmentWidth;
+    cs.itemPaddingX = style.itemPaddingX;
+    cs.itemPaddingY = style.itemPaddingY;
+    cs.height = style.height;
+    cs.iconSize = style.iconSize;
+    cs.fontSize = style.fontSize;
+    cs.cornerRadius = style.corners == ButtonGroupCorners.square ? 0f : 6f;
+    cs.corners = style.corners;
+    cs.maxWidth = style.maxWidth;
+    cs.showOuterBorder = style.showOuterBorder;
+    cs.showDividers = style.showDividers;
+    cs.accentActiveFill = false;
+    return CompoundModeToggle(groupId, items, activeIndex, onSelect, cs);
 }
 
-/// Compound N-way mode toggle style (single rounded container with internal 1px dividers, no inner button borders).
+/// Compound N-way mode toggle style (single container with 1px dividers, wrapping, and corner-geometry variation).
 struct CompoundToggleStyle
 {
     bool uniformWidth = false;
@@ -386,11 +347,24 @@ struct CompoundToggleStyle
     float iconSize = 14f;
     float fontSize = 12.5f;
     float cornerRadius = 6f;
+    /// Corner variation: `roundedEnds` (left-2 on first, right-2 on last) or `square` (all 0px corners).
+    ButtonGroupCorners corners = ButtonGroupCorners.roundedEnds;
+    /// When `> 0`, wraps segments cleanly into joined rows while keeping exact button sizes & group styling.
+    float maxWidth = 0f;
+    bool showOuterBorder = true;
+    bool showDividers = true;
+    /// When true, selected cell fills with `c.accent`/`c.onAccent`; when false, uses subtle selected surface + edge light.
+    bool accentActiveFill = true;
+    /// Draw a subtle left inset edge-light bar inside the selected segment.
+    bool showSelectedEdgeBar = false;
 }
 
 private float measureCompoundSegmentWidth(const ref SegmentItem item, const ref CompoundToggleStyle style) @safe nothrow
 {
+    // Always measure with bold font weight so switching active state never changes button size.
     float w = style.itemPaddingX * 2f + 2f;
+    if (style.showSelectedEdgeBar)
+        w += 6f;
     if (item.icon !is null)
         w += style.iconSize;
     if (item.keepText && item.label.length)
@@ -402,11 +376,47 @@ private float measureCompoundSegmentWidth(const ref SegmentItem item, const ref 
     return max(style.minSegmentWidth, w);
 }
 
-/// Compound N-way mode toggle: single rounded outer container with 1px vertical divider lines and zero inner button borders.
+/// Build a segment cell painter that fills its exact per-corner geometry without turning active items into pills.
+private CustomPaintFn makeCompoundCellPainter(bool isActive, bool accentActiveFill, bool showEdgeBar,
+    float rTL, float rTR, float rBR, float rBL) @safe nothrow
+{
+    return (ref DisplayList list, const ref ThemeTokens tokens, float x, float y, float w, float h) @safe
+    {
+        const c = tokens.colors;
+        ColorRgba bg;
+        if (isActive)
+            bg = accentActiveFill ? c.accent : c.selectedContentBackground;
+        else
+            bg = lerpColor(c.controlBackground, c.mutedBackground, 0.45f);
+        list.fillCornerRoundedRect(x, y, w, h, rTL, rTR, rBR, rBL, bg);
+        if (isActive && showEdgeBar && h >= 16f && w >= 16f)
+        {
+            const barCol = accentActiveFill ? c.onAccent : c.focusRing;
+            list.fillRoundedRect(x + 5f, y + 6f, 3f, h - 12f, 1.5f, barCol);
+        }
+    };
+}
+
+private CustomPaintFn makeCompoundRowBorderPainter(bool showBorder,
+    float rTL, float rTR, float rBR, float rBL) @safe nothrow
+{
+    return (ref DisplayList list, const ref ThemeTokens tokens, float x, float y, float w, float h) @safe
+    {
+        if (showBorder)
+            list.strokeCornerRoundedRect(x, y, w, h, rTL, rTR, rBR, rBL, tokens.colors.controlBorder, 1f);
+    };
+}
+
+/// Compound N-way mode toggle: cohesive bordered container with visible inactive fills, 1px dividers,
+/// preserved corner geometry on selected options (never rounded-pill conversion), optional all-square
+/// variation, and width-aware row wrapping that keeps exact segment sizes and group styling intact.
 Widget CompoundModeToggle(string groupId, const(SegmentItem)[] items, size_t activeIndex,
     void delegate(size_t) @safe onSelect,
     CompoundToggleStyle style = CompoundToggleStyle.init) @safe
 {
+    if (!items.length)
+        return Container().height(0);
+
     float[] widths;
     widths.length = items.length;
     float maxSegW = style.minSegmentWidth;
@@ -417,62 +427,166 @@ Widget CompoundModeToggle(string groupId, const(SegmentItem)[] items, size_t act
             maxSegW = widths[idx];
     }
 
-    const innerH = max(20f, style.height - 2f);
-    Widget[] kids;
-    foreach (idx, item; items)
+    const float divW = style.showDividers ? 1f : 0f;
+    const float borderPad = style.showOuterBorder ? 1f : 0f;
+    const float innerH = max(20f, style.height - borderPad * 2f);
+    const float outerR = (style.corners == ButtonGroupCorners.square || style.cornerRadius <= 0f)
+        ? 0f : style.cornerRadius;
+    const float innerR = max(0f, outerR - borderPad);
+
+    // Partition segments greedily into rows when maxWidth > 0; sizes stay 100% constant across rows.
+    struct RowSlice { size_t start; size_t end; float totalW; }
+    RowSlice[] rows;
+    size_t curStart = 0;
+    float curSegSum = 0f;
+    size_t curLen = 0;
+    foreach (idx; 0 .. items.length)
     {
-        if (idx > 0)
-            kids ~= Separator(true);
-
-        const bool isActive = idx == activeIndex;
-        const float segW = style.uniformWidth ? maxSegW : widths[idx];
-
-        Widget[] inner;
-        if (item.icon !is null)
+        const float sw = style.uniformWidth ? maxSegW : widths[idx];
+        const float candW = curSegSum + sw + curLen * divW + borderPad * 2f;
+        if (style.maxWidth > 0f && curLen > 0 && candW > style.maxWidth)
         {
-            auto ic = Icon(item.icon, style.iconSize).width(style.iconSize).height(style.iconSize);
-            if (isActive)
-                ic = hintSurface(ic, SurfaceRole.badgeAccent);
-            inner ~= ic;
+            const float rowW = curSegSum + (curLen - 1) * divW + borderPad * 2f;
+            rows ~= RowSlice(curStart, idx, rowW);
+            curStart = idx;
+            curSegSum = sw;
+            curLen = 1;
         }
-        if (item.keepText && item.label.length)
+        else
         {
-            auto txt = Text(item.label)
-                .fontSize(style.fontSize)
-                .bold(isActive);
-            hintLabel(txt, isActive ? LabelStyle.headline : LabelStyle.secondary);
-            if (isActive)
-                hintSurface(txt, SurfaceRole.badgeAccent);
-            inner ~= txt;
+            curSegSum += sw;
+            curLen++;
         }
-
-        auto seg = HStack(inner)
-            .spacing(5)
-            .paddingXY(4, style.itemPaddingY)
-            .width(segW)
-            .height(innerH)
-            .alignItems(AlignItems.Center)
-            .justifyContent(JustifyContent.Center)
-            .focusable(true)
-            .touchFriendly(true)
-            .cursor(CursorShape.Pointer)
-            .onClick(makeSegmentClick(onSelect, idx));
-
-        hintSurface(seg, isActive ? SurfaceRole.badgeAccent : SurfaceRole.listRow, false, 4f);
-        hintFocusOutlineOffset(seg, -0.5f);
-        kids ~= seg;
+    }
+    if (curLen > 0)
+    {
+        const float rowW = curSegSum + (curLen - 1) * divW + borderPad * 2f;
+        rows ~= RowSlice(curStart, items.length, rowW);
     }
 
-    return hintSurface(
-        HStack(kids)
+    float maxRowW = 0f;
+    foreach (ref rs; rows)
+        if (rs.totalW > maxRowW)
+            maxRowW = rs.totalW;
+
+    Widget[] rowWidgets;
+    rowWidgets.length = rows.length;
+    foreach (rIdx, ref rs; rows)
+    {
+        const bool isFirstRow = rIdx == 0;
+        const bool isLastRow = rIdx + 1 == rows.length;
+        const bool widerThanPrev = !isFirstRow && rs.totalW > rows[rIdx - 1].totalW + 1f;
+        const bool widerThanNext = !isLastRow && rs.totalW > rows[rIdx + 1].totalW + 1f;
+
+        const float rowTL = isFirstRow ? outerR : 0f;
+        const float rowTR = (isFirstRow || widerThanPrev) ? outerR : 0f;
+        const float rowBR = (isLastRow || widerThanNext) ? outerR : 0f;
+        const float rowBL = isLastRow ? outerR : 0f;
+
+        const float cellTL = isFirstRow ? innerR : 0f;
+        const float cellTR = (isFirstRow || widerThanPrev) ? innerR : 0f;
+        const float cellBR = (isLastRow || widerThanNext) ? innerR : 0f;
+        const float cellBL = isLastRow ? innerR : 0f;
+
+        Widget[] kids;
+        const size_t rowCount = rs.end - rs.start;
+        foreach (localIdx; 0 .. rowCount)
+        {
+            const size_t idx = rs.start + localIdx;
+            if (localIdx > 0 && style.showDividers)
+            {
+                kids ~= hintSurface(Container().width(1).height(innerH), SurfaceRole.divider);
+            }
+
+            const item = items[idx];
+            const bool isActive = idx == activeIndex;
+            const float segW = style.uniformWidth ? maxSegW : widths[idx];
+            const bool isFirstInRow = localIdx == 0;
+            const bool isLastInRow = localIdx + 1 == rowCount;
+
+            // Round ONLY exposed outer corners of the cell; never round interior edges of a selected cell!
+            const float rTL = isFirstInRow ? cellTL : 0f;
+            const float rBL = isFirstInRow ? cellBL : 0f;
+            const float rTR = isLastInRow ? cellTR : 0f;
+            const float rBR = isLastInRow ? cellBR : 0f;
+
+            Widget[] inner;
+            if (item.icon !is null)
+            {
+                auto ic = Icon(item.icon, style.iconSize).width(style.iconSize).height(style.iconSize);
+                if (isActive && style.accentActiveFill)
+                    ic = hintSurface(ic, SurfaceRole.badgeAccent);
+                inner ~= ic;
+            }
+            if (item.keepText && item.label.length)
+            {
+                auto txt = Text(item.label)
+                    .fontSize(style.fontSize)
+                    .bold(isActive);
+                hintLabel(txt, isActive ? (style.accentActiveFill ? LabelStyle.body : LabelStyle.headline) : LabelStyle.secondary);
+                if (isActive && style.accentActiveFill)
+                    hintSurface(txt, SurfaceRole.badgeAccent);
+                inner ~= txt;
+            }
+
+            auto seg = HStack(inner)
+                .spacing(5)
+                .paddingXY(4, style.itemPaddingY)
+                .width(segW)
+                .height(innerH)
+                .margin(0)
+                .alignItems(AlignItems.Center)
+                .justifyContent(JustifyContent.Center)
+                .focusable(true)
+                .touchFriendly(true)
+                .cursor(CursorShape.Pointer)
+                .onClick(makeSegmentClick(onSelect, idx));
+
+            // Use per-corner custom paint so selected cells preserve exact group corner geometry.
+            seg = hintCustomPaint(seg, makeCompoundCellPainter(
+                isActive, style.accentActiveFill, style.showSelectedEdgeBar, rTL, rTR, rBR, rBL));
+            seg = hintFocusOutlineOffset(seg, -1.0f);
+            kids ~= seg;
+        }
+
+        auto rowBox = HStack(kids)
             .spacing(0)
-            .padding(1)
+            .padding(borderPad)
+            .width(rs.totalW)
             .height(style.height)
-            .clipContent(true)
-            .alignItems(AlignItems.Center),
-        SurfaceRole.muted,
-        true,
-        style.cornerRadius);
+            .margin(0)
+            .alignItems(AlignItems.Center);
+        rowBox = hintPostPaint(rowBox, makeCompoundRowBorderPainter(style.showOuterBorder, rowTL, rowTR, rowBR, rowBL));
+        rowWidgets[rIdx] = rowBox;
+    }
+
+    if (rowWidgets.length == 1)
+    {
+        return rowWidgets[0].marginTop(4f).marginBottom(4f);
+    }
+
+    // Multi-row wrapped group: stack rows tightly with -1px shared seam via Container stack + explicit max width.
+    Widget[] stacked;
+    stacked.reserve(rowWidgets.length * 2);
+    foreach (i, rw; rowWidgets)
+    {
+        if (i > 0)
+            stacked ~= hintSurface(Container().width(min(rows[i - 1].totalW, rows[i].totalW)).height(1f).margin(0),
+                SurfaceRole.divider);
+        stacked ~= rw;
+    }
+    return VStack(stacked)
+        .spacing(0)
+        .padding(0)
+        .width(maxRowW)
+        .marginTop(4f)
+        .marginBottom(4f)
+        .alignItems(AlignItems.Start);
+}
+
+private float min(float a, float b) @safe @nogc pure nothrow
+{
+    return a < b ? a : b;
 }
 
 /// Convenience overload for `CompoundModeToggle` taking plain text labels.
@@ -580,6 +694,52 @@ unittest
     assert(segCount == 3);
     assert(divCount == 2);
     assert(picked == 2);
+
+    // 1. CompoundModeToggle inside a 600px Stretch VStack must NOT stretch to 600px
+    cb.beginFrame();
+    chints.clear();
+    auto unstretched = CompoundModeToggle("no-stretch", ["Alpha", "Beta", "Gamma"], 1, null);
+    auto stretchHost = VStack(unstretched).width(600).alignItems(AlignItems.Stretch);
+    layoutTree(cb.store, stretchHost.id, 600, 100);
+    assert(cb.store[unstretched.id].w < 350f, "CompoundModeToggle must hug its segments, not stretch to parent width");
+    float[3] singleSegW;
+    size_t k = 0;
+    for (auto c = cb.store[unstretched.id].firstChild; c.valid; c = cb.store[c].nextSibling)
+        if (cb.store[c].kind == NodeKind.HStack && k < 3)
+            singleSegW[k++] = cb.store[c].w;
+    assert(k == 3);
+
+    // 2. Wrapping at maxWidth preserves identical segment widths and compound styling
+    cb.beginFrame();
+    chints.clear();
+    CompoundToggleStyle ws;
+    ws.maxWidth = 140f;
+    auto wrapped = CompoundModeToggle("wrap-test", ["Alpha", "Beta", "Gamma"], 1, null, ws);
+    layoutTree(cb.store, wrapped.id, 140, 200);
+    assert(cb.store[wrapped.id].kind == NodeKind.VStack);
+    float[3] wrapSegW;
+    size_t wk = 0;
+    for (auto r = cb.store[wrapped.id].firstChild; r.valid; r = cb.store[r].nextSibling)
+    {
+        if (cb.store[r].kind != NodeKind.HStack) continue;
+        for (auto c = cb.store[r].firstChild; c.valid; c = cb.store[c].nextSibling)
+            if (cb.store[c].kind == NodeKind.HStack && wk < 3)
+                wrapSegW[wk++] = cb.store[c].w;
+    }
+    assert(wk == 3);
+    assert(wrapSegW[0] == singleSegW[0] && wrapSegW[1] == singleSegW[1] && wrapSegW[2] == singleSegW[2]);
+
+    // 3. ButtonGroupCorners.square emits pure rectangular FillRect (zero radius) for all segments
+    cb.beginFrame();
+    chints.clear();
+    CompoundToggleStyle sqs;
+    sqs.corners = ButtonGroupCorners.square;
+    auto sqGroup = CompoundModeToggle("sq-test", ["One", "Two", "Three"], 0, null, sqs);
+    layoutTree(cb.store, sqGroup.id, 400, 40);
+    DisplayList sqList;
+    paintThemedTree(cb.store, sqGroup.id, sqList, Theme.dark().tokens, chints);
+    foreach (ref cmd; sqList.cmds)
+        assert(cmd.op != DrawOp.PathQuadTo && cmd.op != DrawOp.FillRoundedRect);
 }
 
 /// Two-mode pill slider toggle (`leftLabel` <-> `rightLabel`) with animated sliding thumb.

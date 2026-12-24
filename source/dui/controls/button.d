@@ -12,6 +12,15 @@ import dui.theme_paint;
 import std.algorithm : max;
 import std.math : ceil;
 
+/// Shared base defaults applied to every button control so spacing, cursor, focus, and touch propagate uniformly.
+Widget applyButtonBase(Widget w, bool disabled = false, float vMargin = 4f) @safe @nogc nothrow
+{
+    w = w.marginTop(vMargin).marginBottom(vMargin).focusable(!disabled).touchFriendly(!disabled);
+    if (!disabled)
+        w = w.cursor(CursorShape.Pointer);
+    return w;
+}
+
 /// Button with explicit `ButtonVariant` (`accent`, `secondary`, `destructive`, `plain`, `bordered`, `segmented`, `link`).
 Widget StyledButton(const(char)[] label, ButtonVariant variant = ButtonVariant.accent,
     ClickHandler onClick = null, bool disabled = false, bool selected = false) @safe
@@ -24,15 +33,10 @@ Widget StyledButton(const(char)[] label, ButtonVariant variant = ButtonVariant.a
         .bold(isBold)
         .paddingXY(12, 6)
         .height(32)
-        .minWidth(minW)
-        .focusable(!disabled)
-        .touchFriendly(!disabled);
-    if (!disabled)
-    {
-        w = w.cursor(CursorShape.Pointer);
-        if (onClick !is null)
-            w = w.onClick(onClick);
-    }
+        .minWidth(minW);
+    w = applyButtonBase(w, disabled);
+    if (!disabled && onClick !is null)
+        w = w.onClick(onClick);
     return hintButton(w, variant, disabled, selected);
 }
 
@@ -68,9 +72,13 @@ Widget VectorIconButton(const(IconGlyph)* glyph, ClickHandler onClick = null,
         .justifyContent(JustifyContent.Center);
     if (!disabled)
     {
-        box = box.focusable(true).touchFriendly(true).cursor(CursorShape.Pointer);
+        box = applyButtonBase(box, false, 2f);
         if (onClick !is null)
             box = box.onClick(onClick);
+    }
+    else
+    {
+        box = applyButtonBase(box, true, 2f);
     }
     SurfaceRole role = hoverRole;
     if (variant == ButtonVariant.accent)
@@ -101,9 +109,13 @@ Widget IconLabelButton(const(IconGlyph)* glyph, const(char)[] label, ClickHandle
         .alignItems(AlignItems.Center);
     if (!disabled)
     {
-        row = row.focusable(true).touchFriendly(true).cursor(CursorShape.Pointer);
+        row = applyButtonBase(row, false, 4f);
         if (onClick !is null)
             row = row.onClick(onClick);
+    }
+    else
+    {
+        row = applyButtonBase(row, true, 4f);
     }
     SurfaceRole role = SurfaceRole.listRow;
     bool border = false;
@@ -135,10 +147,8 @@ Widget SoftCloseButton(ClickHandler onClick, AnimationRegistry* anims = null,
         .height(boxSize)
         .padding(pad > 0 ? pad : 0)
         .alignItems(AlignItems.Center)
-        .justifyContent(JustifyContent.Center)
-        .focusable(true)
-        .touchFriendly(true)
-        .cursor(CursorShape.Pointer);
+        .justifyContent(JustifyContent.Center);
+    box = applyButtonBase(box, false, 2f);
     if (onClick !is null)
         box = box.onClick(onClick);
     auto w = hintSurface(box, SurfaceRole.windowCloseHover, false, 8f);
@@ -157,10 +167,8 @@ Widget GhostIconButton(const(IconGlyph)* glyph, ClickHandler onClick, bool activ
         .height(boxSize)
         .padding(pad > 0 ? pad : 0)
         .alignItems(AlignItems.Center)
-        .justifyContent(JustifyContent.Center)
-        .focusable(true)
-        .touchFriendly(true)
-        .cursor(CursorShape.Pointer);
+        .justifyContent(JustifyContent.Center);
+    box = applyButtonBase(box, false, 2f);
     if (onClick !is null)
         box = box.onClick(onClick);
     auto w = hintSurface(box, active ? SurfaceRole.listRowSelected : SurfaceRole.listRow, active, 6f);
@@ -182,10 +190,8 @@ Widget Hyperlink(const(char)[] label, ClickHandler onClick,
         .fontSize(size)
         .bold(false)
         .paddingXY(2, 2)
-        .height(22)
-        .focusable(true)
-        .touchFriendly(true)
-        .cursor(CursorShape.Pointer);
+        .height(22);
+    w = applyButtonBase(w, false, 2f);
     if (onClick !is null)
         w = w.onClick(onClick);
     return hintButton(w, ButtonVariant.link, false, alwaysAccent);
@@ -213,10 +219,8 @@ Widget RecordButton(bool recording, ClickHandler onClick, float size = 44f) @saf
 
     auto w = Container()
         .width(sz)
-        .height(sz)
-        .focusable(true)
-        .touchFriendly(true)
-        .cursor(CursorShape.Pointer);
+        .height(sz);
+    w = applyButtonBase(w, false, 4f);
     if (onClick !is null)
         w = w.onClick(onClick);
 
@@ -309,6 +313,8 @@ Widget SplitButton(const(IconGlyph)* primaryIcon, const(char)[] primaryLabel,
             .spacing(0)
             .padding(1)
             .height(28)
+            .marginTop(4f)
+            .marginBottom(4f)
             .alignItems(AlignItems.Center),
         outerRole, true, 6f);
 }
@@ -422,7 +428,7 @@ Widget DropdownButton(const(IconGlyph)* icon, const(char)[] label, ClickHandler 
         role = SurfaceRole.listRow;
         border = false;
     }
-    auto surfaced = hintSurface(row, role, border, 6f);
+    auto surfaced = hintSurface(row.marginTop(4f).marginBottom(4f), role, border, 6f);
     if (onRect !is null)
     {
         return hintPostPaint(surfaced, (ref DisplayList, const ref ThemeTokens, float x, float y, float w, float h) @safe {

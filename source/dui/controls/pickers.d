@@ -11,7 +11,7 @@ import dui.layout.stack : Separator;
 import dui.state;
 import dui.theme;
 import dui.theme_paint;
-import std.algorithm : clamp;
+import std.algorithm : clamp, max;
 import std.conv : to;
 import std.format : format;
 
@@ -426,4 +426,281 @@ Widget buildFontSizeDropdownMenu(int currentSize, FontSizePickerState st,
     .width(Length.percent(100))
     .height(Length.percent(100))
     .alignItems(AlignItems.Stretch);
+}
+
+/// Named preset square for `AccentColorSelector`.
+struct AccentPreset
+{
+    string id;
+    string name;
+    ColorRgba color;
+}
+
+static immutable AccentPreset[8] defaultAccentPresets = [
+    AccentPreset("devcentr-teal", "Teal",    ColorRgba.rgb(15, 118, 110)),
+    AccentPreset("magenta",       "Magenta", ColorRgba.rgb(224, 36, 154)),
+    AccentPreset("blue",          "Blue",    ColorRgba.rgb(37, 99, 235)),
+    AccentPreset("indigo",        "Indigo",  ColorRgba.rgb(99, 102, 241)),
+    AccentPreset("violet",        "Violet",  ColorRgba.rgb(139, 92, 246)),
+    AccentPreset("rose",          "Rose",    ColorRgba.rgb(225, 29, 72)),
+    AccentPreset("amber",         "Amber",   ColorRgba.rgb(217, 119, 6)),
+    AccentPreset("emerald",       "Emerald", ColorRgba.rgb(5, 150, 105)),
+];
+
+private ClickHandler makeAccentPresetClick(void delegate(bool, ColorRgba) @safe onChange,
+    ColorPickerState st, ColorRgba col) @safe
+{
+    return () @safe {
+        if (st !is null)
+            st.syncFromColor(col);
+        if (onChange !is null)
+            onChange(true, col);
+    };
+}
+
+/// Update `st.hue`/`st.sat` from a local pointer coordinate `(lx, ly)` inside a color wheel disc of `diameter`.
+void pickColorWheelPoint(ColorPickerState st, float lx, float ly, float diameter) @safe @nogc pure nothrow
+{
+    import std.math : atan2, hypot, PI;
+    if (st is null || diameter <= 4f)
+        return;
+    const float r = diameter * 0.5f;
+    const float dx = lx - r;
+    const float dy = ly - r;
+    float hue = atan2(dy, dx) / (2.0f * cast(float) PI);
+    if (hue < 0f)
+        hue += 1.0f;
+    st.hue = clamp(hue, 0.0f, 1.0f);
+    st.sat = clamp(hypot(dx, dy) / r, 0.0f, 1.0f);
+}
+
+/// Interactive circular HSV/HSL color wheel rendered via concentric polar segments + draggable selection reticle.
+Widget ColorWheelWidget(ColorPickerState st, float diameter = 148f,
+    void delegate(ColorRgba) @safe onLivePick = null) @trusted
+{
+    import std.math : cos, sin, PI;
+
+    const float dia = diameter >= 80f ? diameter : 148f;
+    const float curHue = st !is null ? st.hue : 0.5f;
+    const float curSat = st !is null ? st.sat : 0.7f;
+    const float curLight = st !is null ? st.light : 0.52f;
+
+    auto disc = Container()
+        .width(dia)
+        .height(dia)
+        .focusable(true)
+        .cursor(CursorShape.Pointer)
+        .onPointer((PointerEvent ev) @trusted {
+            if (st is null)
+                return;
+            if (ev.phase == PointerPhase.Down || (ev.phase == PointerPhase.Move && ev.pressed))
+            {
+                pickColorWheelPoint(st, ev.x, ev.y, dia);
+                auto col = st.previewColor();
+                st.hexInput = colorToHex(col);
+                if (onLivePick !is null)
+                    onLivePick(col);
+            }
+        });
+
+    disc = hintCustomPaint(disc, (ref DisplayList list, const ref ThemeTokens tokens,
+        float x, float y, float w, float h) @safe
+    {
+        const float cx = x + w * 0.5f;
+        const float cy = y + h * 0.5f;
+        const float maxR = (w < h ? w : h) * 0.5f - 2f;
+        enum int hueSteps = 36;
+        enum int satRings = 4;
+        foreach (ri; 0 .. satRings)
+        {
+            const float rOuter = maxR * (1.0f - ri * 0.22f);
+            const float sVal = clamp(1.0f - ri * 0.25f, 0.12f, 1.0f);
+            const float dotR = max(5.5f, rOuter * 0.21f);
+            foreach (hi; 0 .. hueSteps)
+            {
+                const float hNorm = cast(float) hi / cast(float) hueSteps;
+                const float ang = hNorm * 2.0f * cast(float) PI;
+                const float px = cx + cos(ang) * (rOuter - dotR * 0.55f);
+                const float py = cy + sin(ang) * (rOuter - dotR * 0.55f);
+                list.fillCircle(px, py, dotR, hslToRgb(hNorm, sVal, curLight));
+            }
+        }
+        list.fillCircle(cx, cy, maxR * 0.20f, hslToRgb(0f, 0f, curLight));
+        list.strokeCircle(cx, cy, maxR, 1.5f, tokens.colors.controlBorder);
+
+        // Selection reticle
+        const float selAng = curHue * 2.0f * cast(float) PI;
+        const float selDist = curSat * maxR;
+        const float rx = cx + cos(selAng) * selDist;
+        const float ry = cy + sin(selAng) * selDist;
+        list.fillCircle(rx, ry, 6.5f, ColorRgba.rgb(255, 255, 255));
+        list.fillCircle(rx, ry, 4.5f, hslToRgb(curHue, curSat, curLight));
+        list.strokeCircle(rx, ry, 6.5f, 1.5f, ColorRgba.rgb(20, 20, 24));
+    });
+
+    // Clickable/draggable lightness bar below the wheel
+    auto lightBar = Container()
+        .width(dia)
+        .height(14)
+        .cursor(CursorShape.Pointer)
+        .onPointer((PointerEvent ev) @trusted {
+            if (st is null)
+                return;
+            if (ev.phase == PointerPhase.Down || (ev.phase == PointerPhase.Move && ev.pressed))
+            {
+                st.light = clamp(0.15f + (ev.x / dia) * 0.70f, 0.15f, 0.85f);
+                auto col = st.previewColor();
+                st.hexInput = colorToHex(col);
+                if (onLivePick !is null)
+                    onLivePick(col);
+            }
+        });
+    lightBar = hintCustomPaint(lightBar, (ref DisplayList list, const ref ThemeTokens tokens,
+        float x, float y, float w, float h) @safe
+    {
+        enum int stops = 16;
+        const float sw = w / cast(float) stops;
+        foreach (i; 0 .. stops)
+        {
+            const float lVal = 0.15f + (cast(float) i / cast(float)(stops - 1)) * 0.70f;
+            list.fillRect(x + i * sw, y + 2f, sw + 0.5f, h - 4f, hslToRgb(curHue, curSat, lVal));
+        }
+        list.strokeRect(x, y + 2f, w, h - 4f, tokens.colors.controlBorder, 1f, 4f);
+        const float knobX = x + clamp((curLight - 0.15f) / 0.70f, 0f, 1f) * w;
+        list.fillRoundedRect(knobX - 4f, y, 8f, h, 3f, ColorRgba.rgb(255, 255, 255));
+        list.strokeRect(knobX - 4f, y, 8f, h, ColorRgba.rgb(20, 20, 24), 1.2f, 3f);
+    });
+
+    return VStack(disc, lightBar).spacing(8).alignItems(AlignItems.Center);
+}
+
+/// Reusable Accent Color Selector with square preset swatches, Neutral/None square,
+/// and a Custom button opening an interactive HSV/HSL color wheel.
+Widget AccentColorSelector(bool enabled, ColorRgba currentColor, ColorPickerState wheelState,
+    void delegate(bool enabled, ColorRgba color) @safe onChange) @trusted
+{
+    Widget[] squares;
+
+    // 1. Neutral / None square (disables chroma tint)
+    auto noneSquare = hintCustomPaint(
+        Container()
+            .width(26)
+            .height(26)
+            .focusable(true)
+            .touchFriendly(true)
+            .cursor(CursorShape.Pointer)
+            .onClick(() @safe {
+                if (onChange !is null)
+                    onChange(false, currentColor);
+            }),
+        (ref DisplayList list, const ref ThemeTokens tokens, float x, float y, float w, float h) @safe
+        {
+            list.fillRoundedRect(x, y, w, h, 5f, tokens.colors.mutedBackground);
+            list.line(x + 6f, y + h - 6f, x + w - 6f, y + 6f, 1.8f, tokens.colors.secondaryLabel);
+            list.strokeRect(x, y, w, h,
+                !enabled ? tokens.colors.focusRing : tokens.colors.controlBorder,
+                !enabled ? 2f : 1f, 5f);
+        }
+    );
+    squares ~= hintTooltip(noneSquare, "None (Neutral)");
+
+    // 2. Preset color squares
+    bool matchedPreset = false;
+    foreach (ref p; defaultAccentPresets)
+    {
+        const bool isSel = enabled
+            && p.color.r == currentColor.r
+            && p.color.g == currentColor.g
+            && p.color.b == currentColor.b;
+        if (isSel)
+            matchedPreset = true;
+        auto sq = ColorSwatchSquare(p.color, 26f, isSel,
+            makeAccentPresetClick(onChange, wheelState, p.color), 5f);
+        squares ~= hintTooltip(sq, p.name);
+    }
+
+    // 3. Custom color wheel toggle button (rainbow border square)
+    const bool wheelOpen = wheelState !is null && wheelState.customDialogOpen;
+    auto customBtn = hintCustomPaint(
+        Container()
+            .width(26)
+            .height(26)
+            .focusable(true)
+            .touchFriendly(true)
+            .cursor(CursorShape.Pointer)
+            .onClick(() @trusted {
+                if (wheelState !is null)
+                {
+                    if (!wheelState.customDialogOpen)
+                        wheelState.syncFromColor(currentColor);
+                    wheelState.customDialogOpen = !wheelState.customDialogOpen;
+                }
+                if (onChange !is null)
+                    onChange(enabled, currentColor);
+            }),
+        (ref DisplayList list, const ref ThemeTokens tokens, float x, float y, float w, float h) @safe
+        {
+            const float cx = x + w * 0.5f;
+            const float cy = y + h * 0.5f;
+            list.fillRoundedRect(x, y, w, h, 5f, tokens.colors.controlBackground);
+            foreach (k; 0 .. 6)
+            {
+                import std.math : cos, sin, PI;
+                const float ang = k * (2.0f * cast(float) PI / 6.0f);
+                list.fillCircle(cx + cos(ang) * 6.5f, cy + sin(ang) * 6.5f, 3.0f,
+                    hslToRgb(k / 6.0f, 0.85f, 0.55f));
+            }
+            if (enabled && !matchedPreset)
+                list.fillCircle(cx, cy, 3.8f, currentColor);
+            list.strokeRect(x, y, w, h,
+                (wheelOpen || (enabled && !matchedPreset)) ? tokens.colors.focusRing : tokens.colors.controlBorder,
+                (wheelOpen || (enabled && !matchedPreset)) ? 2f : 1f, 5f);
+        }
+    );
+    squares ~= hintTooltip(customBtn, "Custom color wheel…");
+
+    Widget[] outKids = [
+        HStack(squares).spacing(8).flexWrap(FlexWrap.Wrap).width(Length.percent(100))
+            .marginTop(2f).marginBottom(2f).alignItems(AlignItems.Center)
+    ];
+
+    if (wheelOpen && wheelState !is null)
+    {
+        auto liveCol = wheelState.previewColor();
+        outKids ~= hintSurface(
+            HStack(
+                ColorWheelWidget(wheelState, 136f, (ColorRgba picked) @safe {
+                    if (onChange !is null)
+                        onChange(true, picked);
+                }),
+                VStack(
+                    HStack(
+                        ColorSwatchSquare(liveCol, 32f, false, null, 6f),
+                        VStack(
+                            Label("Custom accent", LabelStyle.headline).margin(0),
+                            Label(colorToHex(liveCol), LabelStyle.caption).margin(0)
+                        ).spacing(1)
+                    ).spacing(8).alignItems(AlignItems.Center),
+                    StyledButton("Done", ButtonVariant.bordered, () @trusted {
+                        wheelState.customDialogOpen = false;
+                        if (onChange !is null)
+                            onChange(true, wheelState.previewColor());
+                    }).margin(0)
+                ).spacing(10).alignItems(AlignItems.Start)
+            ).spacing(16).padding(12).alignItems(AlignItems.Center),
+            SurfaceRole.muted, true, 8f);
+    }
+
+    return VStack(outKids).spacing(8).width(Length.percent(100)).alignItems(AlignItems.Start);
+}
+
+unittest
+{
+    import std.math : fabs;
+    auto st = new ColorPickerState();
+    pickColorWheelPoint(st, 160f, 80f, 160f); // right edge -> hue ~0, sat ~1
+    assert(st.hue < 0.02f || st.hue > 0.98f);
+    assert(fabs(st.sat - 1.0f) < 0.01f);
+    pickColorWheelPoint(st, 80f, 80f, 160f); // center -> sat 0
+    assert(fabs(st.sat) < 0.01f);
 }

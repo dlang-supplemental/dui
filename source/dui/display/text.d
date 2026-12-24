@@ -10,33 +10,49 @@ Widget Label(const(char)[] text, LabelStyle style = LabelStyle.body) @safe
 {
     float size = 13;
     bool isBold = false;
+    float mt = 0f;
+    float mb = 0f;
     final switch (style)
     {
     case LabelStyle.largeTitle:
-        size = 24;
+        size = 26;
         isBold = true;
+        mt = 6f;
+        mb = 4f;
         break;
     case LabelStyle.title1:
-        size = 20;
+        size = 22;
         isBold = true;
+        mt = 6f;
+        mb = 4f;
         break;
     case LabelStyle.title2:
-        size = 16;
+        size = 18;
         isBold = true;
+        mt = 6f;
+        mb = 4f;
         break;
     case LabelStyle.title3:
-        size = 14;
+        size = 16;
         isBold = true;
+        mt = 4f;
+        mb = 2f;
         break;
     case LabelStyle.headline:
         size = 13;
         isBold = true;
+        mt = 4f;
+        mb = 2f;
         break;
     case LabelStyle.body:
         size = 13;
+        mt = 2f;
+        mb = 2f;
         break;
     case LabelStyle.secondary:
         size = 12;
+        mt = 2f;
+        mb = 2f;
         break;
     case LabelStyle.tertiary:
         size = 11;
@@ -45,7 +61,7 @@ Widget Label(const(char)[] text, LabelStyle style = LabelStyle.body) @safe
         size = 10;
         break;
     }
-    return hintLabel(Text(text).fontSize(size).bold(isBold), style);
+    return hintLabel(Text(text).fontSize(size).bold(isBold).marginTop(mt).marginBottom(mb), style);
 }
 
 /// Inline vector icon widget (`dew.icon.IconGlyph`).

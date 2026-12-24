@@ -23,6 +23,7 @@ private enum string[] allowedRootModules = [
     "package.d",
     "probe.d",
     "render_settings.d",
+    "settings_shell.d",
     "state.d",
     "taxonomy_test.d",
     "text_edit.d",

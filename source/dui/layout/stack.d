@@ -57,6 +57,8 @@ Widget ButtonWrap(Widget[] buttons, const(char)[][] labels, float maxWidth = 0f,
             .spacing(spacingPx)
             .flexWrap(FlexWrap.Wrap)
             .width(Length.percent(100))
+            .marginTop(4f)
+            .marginBottom(4f)
             .alignItems(AlignItems.Center);
     }
     const limit = maxWidth > 160f ? maxWidth : 160f;
@@ -80,8 +82,8 @@ Widget ButtonWrap(Widget[] buttons, const(char)[][] labels, float maxWidth = 0f,
     if (!rows.length)
         return Container().height(0);
     if (rows.length == 1)
-        return rows[0];
-    return VStack(rows).spacing(spacingPx).alignItems(AlignItems.Start).width(Length.percent(100));
+        return rows[0].marginTop(4f).marginBottom(4f);
+    return VStack(rows).spacing(spacingPx).marginTop(4f).marginBottom(4f).alignItems(AlignItems.Start).width(Length.percent(100));
 }
 
 unittest
@@ -101,7 +103,7 @@ Widget Separator(bool vertical = false) @safe
 {
     auto w = vertical
         ? Container().width(1).height(Length.percent(100))
-        : Container().width(Length.percent(100)).height(1);
+        : Container().width(Length.percent(100)).height(1).marginTop(4f).marginBottom(4f);
     return hintSurface(w, SurfaceRole.divider);
 }
 
@@ -109,8 +111,32 @@ Widget Separator(bool vertical = false) @safe
 Widget Card(Widget[] kids...) @safe
 {
     return hintSurface(
-        VStack(kids).spacing(10).padding(14).width(Length.percent(100)).alignItems(AlignItems.Stretch),
+        VStack(kids).spacing(10).padding(14).marginTop(4f).marginBottom(4f).width(Length.percent(100)).alignItems(AlignItems.Stretch),
         SurfaceRole.card, true);
+}
+
+/// Standardized section header holding a consistent vertical slot whether or not an action/badge sits on the right.
+Widget SectionHeader(const(char)[] title, Widget rightAction = Widget.init, float minHeaderHeight = 32f) @safe
+{
+    auto titleLbl = Label(title, LabelStyle.title3).margin(0);
+    if (rightAction.id.valid)
+    {
+        rightAction.margin(0);
+        return HStack(titleLbl, Spacer(), rightAction)
+            .spacing(8)
+            .minHeight(minHeaderHeight)
+            .marginTop(2f)
+            .marginBottom(4f)
+            .width(Length.percent(100))
+            .alignItems(AlignItems.Center);
+    }
+    return HStack(titleLbl, Spacer())
+        .spacing(8)
+        .minHeight(minHeaderHeight)
+        .marginTop(2f)
+        .marginBottom(4f)
+        .width(Length.percent(100))
+        .alignItems(AlignItems.Center);
 }
 
 /// Standard card title + optional muted subtitle header.

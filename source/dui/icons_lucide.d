@@ -38,6 +38,7 @@ const(IconGlyph)* lucideExternalLink() @safe { return getCached("external-link",
 const(IconGlyph)* lucideChevronDown() @safe { return getCached("chevron-down", import("lucide/chevron-down.svg")); }
 const(IconGlyph)* lucideChevronRight() @safe { return getCached("chevron-right", import("lucide/chevron-right.svg")); }
 const(IconGlyph)* lucideChevronLeft() @safe { return getCached("chevron-left", import("lucide/chevron-left.svg")); }
+const(IconGlyph)* lucideArrowLeft() @safe { return getCached("arrow-left", `<svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m12 19-7-7 7-7"/><path d="M19 12H5"/></svg>`); }
 const(IconGlyph)* lucideEllipsisVertical() @safe { return getCached("ellipsis-vertical", import("lucide/ellipsis-vertical.svg")); }
 const(IconGlyph)* lucideSearch() @safe { return getCached("search", import("lucide/search.svg")); }
 const(IconGlyph)* lucideFolder() @safe { return getCached("folder", import("lucide/folder.svg")); }

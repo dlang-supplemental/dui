@@ -24,6 +24,7 @@ struct ThemeColors
     ColorRgba sidebarBackground;
     ColorRgba toolbarBackground;
     ColorRgba label;
+    ColorRgba settingLabel;
     ColorRgba secondaryLabel;
     ColorRgba tertiaryLabel;
     ColorRgba quaternaryLabel;
@@ -92,10 +93,10 @@ struct ThemeMetrics
     float radiusGroup = 10;
     float radiusSheet = 12;
 
-    float fontLargeTitle = 24;
-    float fontTitle1 = 20;
-    float fontTitle2 = 16;
-    float fontTitle3 = 14;
+    float fontLargeTitle = 26;
+    float fontTitle1 = 22;
+    float fontTitle2 = 18;
+    float fontTitle3 = 16;
     float fontHeadline = 13;
     float fontBody = 13;
     float fontCallout = 12;
@@ -278,6 +279,7 @@ ThemeColors lerpThemeColors(ThemeColors from, ThemeColors to, float t) @safe @no
     out_.sidebarBackground = lerpColor(from.sidebarBackground, to.sidebarBackground, t);
     out_.toolbarBackground = lerpColor(from.toolbarBackground, to.toolbarBackground, t);
     out_.label = lerpColor(from.label, to.label, t);
+    out_.settingLabel = lerpColor(from.settingLabel, to.settingLabel, t);
     out_.secondaryLabel = lerpColor(from.secondaryLabel, to.secondaryLabel, t);
     out_.tertiaryLabel = lerpColor(from.tertiaryLabel, to.tertiaryLabel, t);
     out_.quaternaryLabel = lerpColor(from.quaternaryLabel, to.quaternaryLabel, t);
@@ -479,6 +481,7 @@ private ThemeTokens lightTokens() @safe @nogc pure nothrow
     t.colors.sidebarBackground = ColorRgba.rgb(241, 241, 245);
     t.colors.toolbarBackground = ColorRgba.rgb(255, 255, 255);
     t.colors.label = ColorRgba.rgb(18, 18, 22);
+    t.colors.settingLabel = ColorRgba.rgb(63, 63, 70);
     t.colors.secondaryLabel = ColorRgba.rgb(82, 82, 92);
     t.colors.tertiaryLabel = ColorRgba.rgb(113, 113, 126);
     t.colors.quaternaryLabel = ColorRgba.rgb(156, 156, 168);
@@ -537,6 +540,7 @@ private ThemeTokens darkTokens() @safe @nogc pure nothrow
     t.colors.sidebarBackground = ColorRgba.rgb(20, 20, 24);
     t.colors.toolbarBackground = ColorRgba.rgb(20, 20, 24);
     t.colors.label = ColorRgba.rgb(245, 245, 248);
+    t.colors.settingLabel = ColorRgba.rgb(209, 213, 219);
     t.colors.secondaryLabel = ColorRgba.rgb(166, 166, 178);
     t.colors.tertiaryLabel = ColorRgba.rgb(120, 120, 134);
     t.colors.quaternaryLabel = ColorRgba.rgb(88, 88, 100);

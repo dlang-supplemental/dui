@@ -115,6 +115,7 @@ struct AutoScrollState
     float originY = 0;
     float curX = 0;
     float curY = 0;
+    float smoothedVelY = 0;
     float subpixelRem = 0;
     bool heldDrag;
     MonoTime lastTick;
@@ -663,28 +664,37 @@ struct ScrollbarController
             ? (dtOverrideMs / 1000.0f)
             : (cast(float)(now - _auto.lastTick).total!"usecs" / 1_000_000.0f);
         _auto.lastTick = now;
-        dtSec = clamp(dtSec, 0.001f, 0.05f);
+        dtSec = clamp(dtSec, 0.001f, 0.033f);
 
-        enum float deadzone = 12.0f;
+        enum float deadzone = 15.0f;
+        enum float tauSec = 0.045f; // EMA low-pass filter time constant for silky browser-grade acceleration
         const float dy = _auto.curY - _auto.originY;
         const float absDy = fabs(dy);
-        if (absDy <= deadzone)
+        float targetVel = 0.0f;
+        if (absDy > deadzone)
         {
-            _auto.subpixelRem = 0;
+            const float eff = absDy - deadzone;
+            const float speed = min(3600.0f, eff * 2.2f + eff * eff * 0.045f);
+            targetVel = (dy > 0 ? 1.0f : -1.0f) * speed;
+        }
+        const float alpha = 1.0f - exp(-dtSec / tauSec);
+        _auto.smoothedVelY += (targetVel - _auto.smoothedVelY) * alpha;
+        if (absDy <= deadzone && fabs(_auto.smoothedVelY) < 2.0f)
+        {
+            _auto.smoothedVelY = 0.0f;
+            _auto.subpixelRem = 0.0f;
             return false;
         }
 
-        const float eff = absDy - deadzone;
-        const float speed = min(3200.0f, eff * 5.0f + eff * eff * 0.065f);
-        const float signedDelta = (dy > 0 ? 1.0f : -1.0f) * speed * dtSec + _auto.subpixelRem;
+        const float signedDelta = _auto.smoothedVelY * dtSec + _auto.subpixelRem;
         const float maxS = maxScrollYFor(store, _auto.scrollNode);
         const float oldS = store[_auto.scrollNode].scrollY;
         const float target = clamp(oldS + signedDelta, 0.0f, maxS);
         const float applied = target - oldS;
         _auto.subpixelRem = (target == 0.0f || target == maxS) ? 0.0f : (signedDelta - applied);
 
-        if (fabs(applied) < 0.01f)
-            return false;
+        if (fabs(applied) < 0.005f)
+            return fabs(_auto.smoothedVelY) >= 2.0f;
 
         applyScrollY(store, _auto.scrollNode, target);
         notifyScrollActivity(_auto.originX, _auto.originY);
@@ -869,6 +879,7 @@ struct ScrollbarController
                 _auto.scrollNode = target;
                 _auto.originX = _auto.curX = ev.x;
                 _auto.originY = _auto.curY = ev.y;
+                _auto.smoothedVelY = 0;
                 _auto.subpixelRem = 0;
                 _auto.heldDrag = false;
                 _auto.lastTick = MonoTime.currTime;
@@ -942,9 +953,9 @@ struct ScrollbarController
         if (_auto.active)
         {
             const float dy = _auto.curY - _auto.originY;
-            if (dy < -12.0f)
+            if (dy < -15.0f)
                 return CursorShape.ScrollN;
-            if (dy > 12.0f)
+            if (dy > 15.0f)
                 return CursorShape.ScrollS;
             return CursorShape.ScrollNS;
         }

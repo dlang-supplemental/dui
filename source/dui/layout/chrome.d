@@ -67,6 +67,8 @@ Widget WindowTitleBar(WindowChromeMode chromeMode, Widget[] leftKids, Widget[] c
             *winActions.closeNodeIdOut = closeBtn.id;
         row ~= closeBtn;
     }
+    foreach (ref rw; row)
+        rw.margin(0);
     return hintSurface(
         HStack(row)
             .spacing(6)

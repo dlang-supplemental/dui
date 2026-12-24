@@ -2,11 +2,11 @@
 module dui.render_settings;
 
 import dew;
-import dui.controls.select : CompoundModeToggle, SegmentItem;
+import dui.controls.select : ButtonGroupCorners, CompoundModeToggle, CompoundToggleStyle, SegmentItem;
 import dui.display.badge : Badge, BadgeVariant;
 import dui.display.text : Label, VectorIcon;
 import dui.icons_lucide;
-import dui.layout.stack : Card, Separator, SettingRow;
+import dui.layout.stack : Card, SectionHeader, Separator;
 import dui.navigation.deep_link;
 import dui.state;
 import dui.theme;
@@ -17,15 +17,15 @@ private string describeFontMode(FontSmoothingMode m) @safe pure nothrow
     final switch (m)
     {
     case FontSmoothingMode.osDefault:
-        return "Inherits the host operating system ClearType / subpixel font smoothing setting.";
+        return "Inherits your operating system ClearType / font smoothing policy.";
     case FontSmoothingMode.subpixel:
-        return "Forces Windows ClearType Natural subpixel LCD filtering across UI labels and notes.";
+        return "ClearType (Natural) — modern browser norm (Chrome/Edge DirectWrite): RGB subpixel AA with natural letter spacing.";
     case FontSmoothingMode.subpixelGridFit:
-        return "Uses ClearType subpixel rendering with crisp grid-fitted horizontal glyph stems.";
+        return "ClearType (Grid-Fit) — classic Windows GDI stem snapping: extra-crisp stems at 100% DPI with tighter spacing.";
     case FontSmoothingMode.grayscale:
-        return "Uses neutral grayscale anti-aliasing without RGB subpixel color fringes.";
+        return "Grayscale — neutral monochrome AA (high-DPI / macOS style), no RGB color fringes.";
     case FontSmoothingMode.aliased:
-        return "Renders sharp bi-level aliased bitmap glyphs without smoothing.";
+        return "Aliased — sharp pixel-stepped glyphs with no smoothing.";
     }
 }
 
@@ -34,22 +34,23 @@ private string describeVectorMode(VectorSmoothingMode m) @safe pure nothrow
     final switch (m)
     {
     case VectorSmoothingMode.osDefault:
-        return "Uses the engine default gamma-linear edge blending tuned for crisp thin strokes.";
-    case VectorSmoothingMode.linearAA:
-        return "Gamma-correct linear-light anti-aliasing preventing washed-out thin lines and curves.";
+        return "Standard sRGB (OS Default) — matches Chrome/Skia and Apple CoreGraphics UI compositing.";
     case VectorSmoothingMode.srgbAA:
-        return "Standard sRGB-space alpha blending for smooth 2D edges and icons.";
+        return "Standard sRGB — Chrome/Skia & Apple standard alpha blending for crisp, consistent UI icons and lines.";
+    case VectorSmoothingMode.linearAA:
+        return "Linear AA — gamma-correct linear-light blending preventing thin diagonal strokes from dimming.";
     case VectorSmoothingMode.crisp:
-        return "Snaps vector edge coverage without soft anti-aliasing halos.";
+        return "Crisp — hard pixel-snapped edges without soft anti-aliasing halos.";
     }
 }
 
 /**
- * Reusable settings card exposing `dew.render_policy.RenderPolicy` controls and a live
- * typography + Lucide icon preview strip. Drop into any `dui` app's Settings page.
+ * Reusable settings card exposing `dew.render_policy.RenderPolicy` controls, plain-language
+ * explanations under each wrapping compound button group, and a live preview strip.
  */
 Widget RenderingSettingsCard(RenderPolicy current, void delegate(RenderPolicy) @safe onChange,
-    DeepLinkController* deepLink = null, string anchorKey = "settings.rendering") @trusted
+    DeepLinkController* deepLink = null, string anchorKey = "settings.rendering",
+    float maxWidth = 0f, ButtonGroupCorners corners = ButtonGroupCorners.roundedEnds) @trusted
 {
     const hostCaps = detectHostRenderPolicy();
 
@@ -72,8 +73,8 @@ Widget RenderingSettingsCard(RenderPolicy current, void delegate(RenderPolicy) @
 
     static immutable VectorSmoothingMode[4] vecModes = [
         VectorSmoothingMode.osDefault,
-        VectorSmoothingMode.linearAA,
         VectorSmoothingMode.srgbAA,
+        VectorSmoothingMode.linearAA,
         VectorSmoothingMode.crisp,
     ];
     size_t vecActiveIdx = 0;
@@ -86,6 +87,11 @@ Widget RenderingSettingsCard(RenderPolicy current, void delegate(RenderPolicy) @
             vecActiveIdx = i;
     }
 
+    CompoundToggleStyle toggleStyle;
+    toggleStyle.maxWidth = maxWidth > 48f ? (maxWidth - 28f) : 0f;
+    toggleStyle.corners = corners;
+    toggleStyle.accentActiveFill = true;
+
     auto fontToggle = CompoundModeToggle("render-font-smoothing", fontItems, fontActiveIdx, (size_t idx) @safe {
         if (idx < fontModes.length && onChange !is null)
         {
@@ -93,7 +99,7 @@ Widget RenderingSettingsCard(RenderPolicy current, void delegate(RenderPolicy) @
             next.fontSmoothing = fontModes[idx];
             onChange(next);
         }
-    });
+    }, toggleStyle);
 
     auto vecToggle = CompoundModeToggle("render-vector-smoothing", vecItems, vecActiveIdx, (size_t idx) @safe {
         if (idx < vecModes.length && onChange !is null)
@@ -102,7 +108,7 @@ Widget RenderingSettingsCard(RenderPolicy current, void delegate(RenderPolicy) @
             next.vectorSmoothing = vecModes[idx];
             onChange(next);
         }
-    });
+    }, toggleStyle);
 
     auto previewStrip = hintSurface(
         HStack(
@@ -112,18 +118,24 @@ Widget RenderingSettingsCard(RenderPolicy current, void delegate(RenderPolicy) @
             VectorIcon(lucidePaintbrush(), 16),
             VectorIcon(lucidePin(), 16),
             Separator(true).height(16),
-            Label("AaBbCc 0123 — Crisp subpixel typography & icon stroke preview", LabelStyle.body).wrap(true).flexGrow(1)
+            Label("AaBbCc 0123 — Crisp subpixel typography & icon stroke preview", LabelStyle.body).wrap(true).flexGrow(1).margin(0)
         ).spacing(10).paddingXY(12, 8).width(Length.percent(100)).alignItems(AlignItems.Center),
         SurfaceRole.muted, true, 6f);
 
     auto card = Card(
-        HStack(
-            Label("2D & Font Rendering", LabelStyle.title3),
-            Spacer(),
-            Badge("Host: " ~ hostCaps.summary, BadgeVariant.outline)
-        ).spacing(8).width(Length.percent(100)).alignItems(AlignItems.Center),
-        SettingRow("Font Smoothing", describeFontMode(current.fontSmoothing), fontToggle),
-        SettingRow("2D Vector & Icons", describeVectorMode(current.vectorSmoothing), vecToggle),
+        SectionHeader("2D & Font Rendering", Badge("Host: " ~ hostCaps.summary, BadgeVariant.outline)),
+        VStack(
+            Label("Font Smoothing", LabelStyle.headline),
+            fontToggle,
+            Label(describeFontMode(current.fontSmoothing), LabelStyle.secondary).wrap(true).width(Length.percent(100)),
+            Label("Natural ClearType is the modern Chrome/Edge norm on Windows; Grid-Fit snaps stems like classic GDI; Grayscale matches high-DPI & macOS.", LabelStyle.caption).wrap(true).width(Length.percent(100))
+        ).spacing(4).width(Length.percent(100)).alignItems(AlignItems.Start),
+        VStack(
+            Label("2D Vector & Icons", LabelStyle.headline),
+            vecToggle,
+            Label(describeVectorMode(current.vectorSmoothing), LabelStyle.secondary).wrap(true).width(Length.percent(100)),
+            Label("Default is Standard sRGB (Chrome/Skia & Apple UI compositing). Linear AA boosts thin diagonal contrast; Crisp disables soft halos.", LabelStyle.caption).wrap(true).width(Length.percent(100))
+        ).spacing(4).width(Length.percent(100)).alignItems(AlignItems.Start),
         previewStrip,
     );
 
