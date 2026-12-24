@@ -117,7 +117,8 @@ Widget SettingsShell(const(SettingsCategorySpec)[] categories, ref SettingsShell
     void delegate(string catId) @safe onCategoryChanged = null,
     size_t[string] categoryMatchCounts = null,
     float sidebarWidth = 236f,
-    bool showTopBar = true) @trusted
+    bool showTopBar = true,
+    bool embedded = false) @trusted
 {
     if (!st.activeCategoryId.length && categories.length)
         st.activeCategoryId = categories[0].id;
@@ -272,11 +273,13 @@ Widget SettingsShell(const(SettingsCategorySpec)[] categories, ref SettingsShell
         ).spacing(8).paddingXY(14, 6).height(44).width(Length.percent(100)).alignItems(AlignItems.Center),
         SurfaceRole.toolbar, false);
 
-    return VStack(topBar, Separator(false), splitBody)
+    auto root = VStack(topBar, Separator(false), splitBody)
         .spacing(0)
         .width(Length.percent(100))
-        .height(Length.percent(100))
         .alignItems(AlignItems.Stretch);
+    if (embedded)
+        return root.flexGrow(1).clipContent(true);
+    return root.height(Length.percent(100));
 }
 
 unittest

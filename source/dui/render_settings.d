@@ -123,7 +123,11 @@ Widget RenderingSettingsCard(RenderPolicy current, void delegate(RenderPolicy) @
         SurfaceRole.muted, true, 6f);
 
     auto card = Card(
-        SectionHeader("2D & Font Rendering", Badge("Host: " ~ hostCaps.summary, BadgeVariant.outline)),
+        SectionHeader("2D & Font Rendering"),
+        HStack(
+            Badge("Host: " ~ hostCaps.summary, BadgeVariant.outline),
+            Spacer()
+        ).width(Length.percent(100)).alignItems(AlignItems.Center),
         VStack(
             Label("Font Smoothing", LabelStyle.headline),
             fontToggle,
