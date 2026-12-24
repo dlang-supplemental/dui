@@ -16,8 +16,9 @@ import std.math : ceil;
 Widget StyledButton(const(char)[] label, ButtonVariant variant = ButtonVariant.accent,
     ClickHandler onClick = null, bool disabled = false, bool selected = false) @safe
 {
-    const isBold = variant == ButtonVariant.accent || variant == ButtonVariant.destructive || selected;
-    const minW = ceil(measureText(label, 13, isBold)) + 24 + 6;
+    const isBold = variant == ButtonVariant.accent || variant == ButtonVariant.destructive;
+    // Measure max of regular & bold so selection changes never resize or shift neighboring buttons.
+    const minW = ceil(max(measureText(label, 13, false), measureText(label, 13, true))) + 24 + 6;
     auto w = Button(label)
         .fontSize(13)
         .bold(isBold)
@@ -26,8 +27,12 @@ Widget StyledButton(const(char)[] label, ButtonVariant variant = ButtonVariant.a
         .minWidth(minW)
         .focusable(!disabled)
         .touchFriendly(!disabled);
-    if (!disabled && onClick !is null)
-        w = w.onClick(onClick);
+    if (!disabled)
+    {
+        w = w.cursor(CursorShape.Pointer);
+        if (onClick !is null)
+            w = w.onClick(onClick);
+    }
     return hintButton(w, variant, disabled, selected);
 }
 
@@ -63,7 +68,7 @@ Widget VectorIconButton(const(IconGlyph)* glyph, ClickHandler onClick = null,
         .justifyContent(JustifyContent.Center);
     if (!disabled)
     {
-        box = box.focusable(true).touchFriendly(true);
+        box = box.focusable(true).touchFriendly(true).cursor(CursorShape.Pointer);
         if (onClick !is null)
             box = box.onClick(onClick);
     }
@@ -96,7 +101,7 @@ Widget IconLabelButton(const(IconGlyph)* glyph, const(char)[] label, ClickHandle
         .alignItems(AlignItems.Center);
     if (!disabled)
     {
-        row = row.focusable(true).touchFriendly(true);
+        row = row.focusable(true).touchFriendly(true).cursor(CursorShape.Pointer);
         if (onClick !is null)
             row = row.onClick(onClick);
     }
@@ -179,7 +184,8 @@ Widget Hyperlink(const(char)[] label, ClickHandler onClick,
         .paddingXY(2, 2)
         .height(22)
         .focusable(true)
-        .touchFriendly(true);
+        .touchFriendly(true)
+        .cursor(CursorShape.Pointer);
     if (onClick !is null)
         w = w.onClick(onClick);
     return hintButton(w, ButtonVariant.link, false, alwaysAccent);
@@ -251,6 +257,7 @@ Widget ClickRow(Widget content, bool selected, ClickHandler onClick,
         .alignItems(AlignItems.Center)
         .width(Length.percent(100))
         .focusable()
+        .cursor(CursorShape.Pointer)
         .onClick(onClick);
     return hintSurface(row, selected ? SurfaceRole.listRowSelected : SurfaceRole.listRow, false, radius);
 }

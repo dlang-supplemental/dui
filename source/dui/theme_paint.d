@@ -3,7 +3,7 @@ module dui.theme_paint;
 
 import dew;
 import dui.caret : CaretStyle, paintCaret;
-import dui.color : contrastTextFor;
+import dui.color : applyChromaToLuma, contrastTextFor;
 import dui.text_edit;
 import dui.theme;
 import std.algorithm : max, min;
@@ -75,6 +75,7 @@ struct NodePaintHint
     CustomPaintFn customPaint;
     CustomPaintFn postPaint;
     string tooltipText;
+    ChromaAccent chromaOverride;
 }
 
 /// Live pointer/focus state for painting hover, pressed, and focus rings.
@@ -301,6 +302,23 @@ Widget hintTooltip(Widget w, const(char)[] text) @trusted nothrow
     return w;
 }
 
+/// Apply a Luma+Chroma accent tint to targeted slots of `w` without altering its luminance hierarchy.
+Widget hintChroma(Widget w, ColorRgba chroma, uint targets = ChromaTarget.borderAndText,
+    float strength = 0.85f) @trusted nothrow
+{
+    if (activeHints !is null && w.id.valid)
+    {
+        ref h = activeHints.getOrCreate(w.id);
+        h.chromaOverride = ChromaAccent(true, chroma, targets, strength);
+    }
+    return w;
+}
+
+private ChromaAccent effectiveChroma(const ref NodePaintHint h, const ref ThemeTokens tokens) @safe @nogc pure nothrow
+{
+    return h.chromaOverride.enabled ? h.chromaOverride : tokens.chroma;
+}
+
 void paintThemedTree(ref NodeStore store, NodeId root, ref DisplayList list,
     const ref ThemeTokens tokens, const ref ThemePaintHints hints,
     PaintInteractionState interaction = PaintInteractionState.init) @safe
@@ -400,7 +418,19 @@ private void paintSurfaceRole(ref DisplayList list, ref Node n, const ref NodePa
             list.fillRoundedRect(n.x, n.y, n.w, n.h, r, c.hoverBackground);
         break;
     case SurfaceRole.listRowSelected:
-        list.fillRoundedRect(n.x, n.y, n.w, n.h, r, c.selectedContentBackground);
+        {
+            const effC = effectiveChroma(h, tokens);
+            const selBg = (effC.enabled && (effC.targets & ChromaTarget.selection))
+                ? applyChromaToLuma(c.selectedContentBackground, effC.chroma, effC.strength * 0.55f)
+                : c.selectedContentBackground;
+            const pillCol = (effC.enabled && (effC.targets & (ChromaTarget.focusRing | ChromaTarget.border | ChromaTarget.icon)))
+                ? applyChromaToLuma(ColorRgba.rgb(156, 163, 175), effC.chroma, effC.strength)
+                : c.focusRing;
+            list.fillRoundedRect(n.x, n.y, n.w, n.h, r, selBg);
+            // Inset 3px left indicator bar — zero layout box shift
+            if (n.h >= 16f && n.w >= 12f)
+                list.fillRoundedRect(n.x + 2f, n.y + 6f, 3f, n.h - 12f, 1.5f, pillCol);
+        }
         break;
     case SurfaceRole.tabActive:
         list.fillRoundedRect(n.x, n.y, n.w, n.h, r, c.controlBackground);
@@ -513,7 +543,8 @@ private void paintButtonNode(ref DisplayList list, ref Node n, const ref NodePai
     const m = tokens.metrics;
     const variant = h.hasButtonVariant ? h.buttonVariant : ButtonVariant.accent;
     const radius = h.radiusOverride >= 0 ? h.radiusOverride : m.radiusControl;
-    const bool boldText = variant == ButtonVariant.accent || variant == ButtonVariant.destructive || h.selected || n.bold;
+    const bool boldText = variant == ButtonVariant.accent || variant == ButtonVariant.destructive
+        || (h.selected && variant != ButtonVariant.plain && variant != ButtonVariant.segmented) || n.bold;
 
     float textXFor(const(char)[] txt) @safe nothrow
     {
@@ -627,6 +658,18 @@ private void paintButtonNode(ref DisplayList list, ref Node n, const ref NodePai
             fg = h.selected ? c.link : c.secondaryLabel;
         }
         break;
+    }
+
+    const effC = effectiveChroma(h, tokens);
+    if (effC.enabled)
+    {
+        if (drawBorder && (effC.targets & ChromaTarget.border))
+            borderCol = applyChromaToLuma(borderCol, effC.chroma, effC.strength * 0.85f);
+        if (effC.targets & ChromaTarget.text)
+            fg = applyChromaToLuma(fg, effC.chroma, effC.strength * 0.85f);
+        if (drawBg && (effC.targets & ChromaTarget.fill)
+            && (variant == ButtonVariant.accent || h.selected))
+            bg = applyChromaToLuma(bg, effC.chroma, effC.strength * 0.85f);
     }
 
     if (drawBg)
@@ -744,6 +787,9 @@ private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList lis
             pal.danger = c.destructive;
             pal.success = c.success;
             pal.warning = c.warning;
+            const effIc = effectiveChroma(h, tokens);
+            if (effIc.enabled && (effIc.targets & ChromaTarget.icon))
+                pal.accent = applyChromaToLuma(pal.accent, effIc.chroma, effIc.strength);
             if (h.surfaceRole == SurfaceRole.badgeAccent || h.surfaceRole == SurfaceRole.tooltip)
                 pal.fg = c.onAccent;
             if (closeHot)
@@ -782,6 +828,12 @@ private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList lis
             col = c.onAccent;
         else if (h.surfaceRole == SurfaceRole.badgeDestructive)
             col = c.onDestructive;
+        else
+        {
+            const effTc = effectiveChroma(h, tokens);
+            if (effTc.enabled && (effTc.targets & ChromaTarget.text))
+                col = applyChromaToLuma(col, effTc.chroma, effTc.strength * 0.85f);
+        }
         if (clipLeafText)
             list.clipPush(n.x, n.y, n.w, n.h + 2f);
         if (n.wrap && n.w > 0)

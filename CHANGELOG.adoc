@@ -2,6 +2,17 @@
 
 See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlang-supplemental Docs Hub Changelog].
 
+== 2026-12-23
+
+=== Luma+Chroma accents, zero-jitter NavRow, pointer cursors, and OS dark-mode probe (0.4.0)
+
+* Added `applyChromaToLuma` (`dui.color`), `ChromaTarget`, `ChromaAccent`, `applyChromaAccent`, `ThemeTokens.chroma`, and `hintChroma` (`dui.theme_paint`) so apps can apply brand chroma tints (e.g. Magenta) onto targeted monochrome luma control slots (`border`, `text`, `fill`, `focusRing`, `selection`, `icon`, `badge`) without altering contrast hierarchy.
+* Added `ThemeController.setThemePair`, `clearThemePair`, and `setTokens` (instant snap or animated transitions between custom light/dark palettes) plus `systemPrefersDark()` reading Windows `AppsUseLightTheme`.
+* Added zero-jitter `NavRow` (`dui.navigation.sidebar`) with constant row height, constant non-bold `LabelStyle.body` metrics, inset 3px left selection pill inside `SurfaceRole.listRowSelected`, and `CursorShape.Pointer`; updated `Sidebar` to build rows with `NavRow`.
+* Fixed `StyledButton` selection width jumps by sizing `minWidth` from `max(regular, bold)` and keeping `plain`/`segmented` non-bold.
+* Added default `CursorShape.Pointer` across `StyledButton`, `VectorIconButton`, `IconLabelButton`, `Hyperlink`, `ClickRow`, `SwitchControl`, and `boundCheckBox`.
+* Synced `DUI_VERSION` and `VERSION` with `dub.sdl` (`0.4.0`).
+
 == 2026-12-22
 
 === Package taxonomy redesign, cycle removal & wish-components integration (0.2.0)

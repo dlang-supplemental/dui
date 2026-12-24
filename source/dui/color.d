@@ -146,10 +146,44 @@ ColorRgba hslToRgb(float h, float s, float l) @safe @nogc pure nothrow
         cast(ubyte) clamp(hue2rgb(p, q, h - 1.0f / 3.0f) * 255.0f + 0.5f, 0.0f, 255.0f));
 }
 
+/// Apply hue and saturation from `chromaSource` onto the lightness (luma) of `baseLuma`.
+/// Preserves light/dark contrast hierarchy while tinting monochrome luma controls with brand chroma.
+ColorRgba applyChromaToLuma(ColorRgba baseLuma, ColorRgba chromaSource, float strength = 1.0f) @safe @nogc pure nothrow
+{
+    if (strength <= 0.0f)
+        return baseLuma;
+    strength = clamp(strength, 0.0f, 1.0f);
+    float bh, bs, bl;
+    rgbToHsl(baseLuma, bh, bs, bl);
+    float ch, cs, cl;
+    rgbToHsl(chromaSource, ch, cs, cl);
+    if (cs < 0.01f)
+        return baseLuma;
+    const float outS = clamp(bs + (cs - bs) * strength, 0.0f, 1.0f);
+    auto rgb = hslToRgb(ch, outS, bl);
+    rgb.a = baseLuma.a;
+    return rgb;
+}
+
 unittest
 {
     const darkYellow = resolveStickyThemeColor(defaultStickyColors[0].light, true);
     assert(relativeLuminance(darkYellow) < 0.35f);
     const ink = contrastTextFor(darkYellow);
     assert(relativeLuminance(ink) > 0.8f);
+
+    // applyChromaToLuma preserves identity at strength == 0 and preserves lightness hierarchy at full strength
+    const baseDarkBorder = ColorRgba.rgb(92, 92, 102);
+    const baseLightBorder = ColorRgba.rgb(180, 180, 190);
+    const magenta = ColorRgba.rgb(224, 36, 154);
+    assert(applyChromaToLuma(baseDarkBorder, magenta, 0.0f) == baseDarkBorder);
+
+    const tintedDark = applyChromaToLuma(baseDarkBorder, magenta, 0.85f);
+    const tintedLight = applyChromaToLuma(baseLightBorder, magenta, 0.85f);
+    assert(tintedDark.r > tintedDark.g && tintedDark.b > tintedDark.g);
+    assert(tintedLight.r > tintedLight.g && tintedLight.b > tintedLight.g);
+    float h0, s0, l0, h1, s1, l1;
+    rgbToHsl(baseDarkBorder, h0, s0, l0);
+    rgbToHsl(tintedDark, h1, s1, l1);
+    assert(l1 >= l0 - 0.02f && l1 <= l0 + 0.02f);
 }

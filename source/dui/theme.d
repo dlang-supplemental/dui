@@ -104,11 +104,108 @@ struct ThemeMetrics
     float fontCaption = 10;
 }
 
+/// Bitflags selecting which monochrome luma control slots receive a `ChromaAccent` tint.
+enum ChromaTarget : uint
+{
+    none          = 0,
+    border        = 1u << 0,
+    text          = 1u << 1,
+    fill          = 1u << 2,
+    focusRing     = 1u << 3,
+    selection     = 1u << 4,
+    icon          = 1u << 5,
+    badge         = 1u << 6,
+    borderAndText = border | text,
+    chromeOutline = border | text | focusRing | icon,
+    all           = border | text | fill | focusRing | selection | icon | badge,
+}
+
+/// Optional chroma tint layered on top of a monochrome luma theme.
+struct ChromaAccent
+{
+    bool enabled;
+    ColorRgba chroma;
+    uint targets = ChromaTarget.borderAndText;
+    float strength = 0.85f;
+}
+
 struct ThemeTokens
 {
     ThemeColors colors;
     ThemeMetrics metrics;
     CaretStyle caret;
+    ChromaAccent chroma;
+}
+
+/// Return a copy of `base` with `accent` chroma applied only to the targeted semantic slots.
+ThemeTokens applyChromaAccent(ThemeTokens base, ChromaAccent accent) @safe @nogc pure nothrow
+{
+    import dui.color : applyChromaToLuma;
+    ThemeTokens out_ = base;
+    out_.chroma = accent;
+    if (!accent.enabled || accent.targets == ChromaTarget.none || accent.strength <= 0.0f)
+        return out_;
+
+    const s = accent.strength;
+    if (accent.targets & ChromaTarget.border)
+    {
+        out_.colors.controlBorder = applyChromaToLuma(out_.colors.controlBorder, accent.chroma, s * 0.72f);
+        out_.colors.cardBorder = applyChromaToLuma(out_.colors.cardBorder, accent.chroma, s * 0.45f);
+        out_.colors.meterTrackBorder = applyChromaToLuma(out_.colors.meterTrackBorder, accent.chroma, s * 0.65f);
+    }
+    if (accent.targets & ChromaTarget.text)
+    {
+        out_.colors.selectedText = applyChromaToLuma(out_.colors.selectedText, accent.chroma, s * 0.78f);
+        out_.colors.link = applyChromaToLuma(out_.colors.link, accent.chroma, s);
+    }
+    if (accent.targets & ChromaTarget.fill)
+    {
+        out_.colors.accent = applyChromaToLuma(out_.colors.accent, accent.chroma, s);
+        out_.colors.accentPressed = applyChromaToLuma(out_.colors.accentPressed, accent.chroma, s);
+        out_.colors.switchTrackOn = applyChromaToLuma(out_.colors.switchTrackOn, accent.chroma, s);
+        out_.colors.checkboxFill = applyChromaToLuma(out_.colors.checkboxFill, accent.chroma, s);
+    }
+    if (accent.targets & ChromaTarget.focusRing)
+    {
+        out_.colors.focusRing = applyChromaToLuma(out_.colors.focusRing, accent.chroma, s);
+    }
+    if (accent.targets & ChromaTarget.selection)
+    {
+        out_.colors.selectedContentBackground = applyChromaToLuma(out_.colors.selectedContentBackground, accent.chroma, s * 0.55f);
+        const hTint = applyChromaToLuma(ColorRgba.rgb(96, 165, 250), accent.chroma, s);
+        out_.colors.highlightTint = ColorRgba(hTint.r, hTint.g, hTint.b, out_.colors.highlightTint.a);
+    }
+    return out_;
+}
+
+version (Windows)
+{
+    private import core.sys.windows.windows : DWORD, HKEY, HKEY_CURRENT_USER, LONG, LPCWSTR, LPDWORD, PVOID;
+    private extern (Windows) nothrow @nogc
+        LONG RegGetValueW(HKEY, LPCWSTR, LPCWSTR, DWORD, LPDWORD, PVOID, LPDWORD);
+    pragma(lib, "advapi32");
+}
+
+/// Query whether the operating system currently prefers a dark app theme.
+/// On Windows reads `HKCU\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize\AppsUseLightTheme`.
+bool systemPrefersDark() @trusted nothrow
+{
+    version (Windows)
+    {
+        enum DWORD RRF_RT_REG_DWORD_ = 0x00000010;
+        DWORD val = 1;
+        DWORD sz = DWORD.sizeof;
+        const wSub = "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize"w;
+        const wName = "AppsUseLightTheme"w;
+        const rc = RegGetValueW(HKEY_CURRENT_USER, wSub.ptr, wName.ptr, RRF_RT_REG_DWORD_, null, &val, &sz);
+        if (rc == 0)
+            return val == 0;
+        return true;
+    }
+    else
+    {
+        return true;
+    }
 }
 
 struct Theme
@@ -233,6 +330,7 @@ ThemeTokens lerpThemeTokens(ThemeTokens from, ThemeTokens to, float t) @safe @no
     out_.colors = lerpThemeColors(from.colors, to.colors, t);
     out_.metrics = to.metrics;
     out_.caret = to.caret;
+    out_.chroma = to.chroma;
     return out_;
 }
 
@@ -247,14 +345,63 @@ struct ThemeController
     private float _durationMs = 225f;
     private MonoTime _startTime;
     private bool _hasWallClock;
+    private bool _hasCustomPair;
+    private ThemeTokens _customLight;
+    private ThemeTokens _customDark;
 
     void reset(ThemeMode m = ThemeMode.light) @safe @nogc nothrow
     {
         mode = m;
-        current = themeFor(m).tokens;
+        current = tokensFor(m);
         animating = false;
         _progress = 1f;
         _hasWallClock = false;
+    }
+
+    /// Install custom light/dark token pairs so `setMode` transitions between them instead of defaults.
+    void setThemePair(ThemeTokens lightTokens, ThemeTokens darkTokens, bool snap = false) @safe @nogc nothrow
+    {
+        _customLight = lightTokens;
+        _customDark = darkTokens;
+        _hasCustomPair = true;
+        if (snap)
+        {
+            current = tokensFor(mode);
+            animating = false;
+            _progress = 1f;
+            _hasWallClock = false;
+        }
+        else
+        {
+            setTokens(tokensFor(mode), _durationMs);
+        }
+    }
+
+    /// Clear any custom light/dark token pair and revert to built-in `Theme.light()` / `Theme.dark()`.
+    void clearThemePair() @safe @nogc nothrow
+    {
+        _hasCustomPair = false;
+    }
+
+    /// Snap immediately when `durationMs <= 0`, or animate smoothly to `target`.
+    void setTokens(ThemeTokens target, float durationMs = 0f) @safe @nogc nothrow
+    {
+        if (durationMs <= 0f)
+        {
+            current = target;
+            _to = target;
+            animating = false;
+            _progress = 1f;
+            _hasWallClock = false;
+            return;
+        }
+        _from = current;
+        _to = target;
+        _durationMs = durationMs;
+        _progress = 0f;
+        _startTime = MonoTime.currTime;
+        _hasWallClock = true;
+        animating = true;
     }
 
     void setMode(ThemeMode m, float durationMs = 225f) @safe @nogc nothrow
@@ -262,7 +409,7 @@ struct ThemeController
         if (m == mode && !animating)
             return;
         _from = current;
-        _to = themeFor(m).tokens;
+        _to = tokensFor(m);
         mode = m;
         _durationMs = durationMs > 0 ? durationMs : 225f;
         _progress = 0f;
@@ -307,6 +454,13 @@ struct ThemeController
             return;
         }
         current = lerpThemeTokens(_from, _to, easeOutCubic(_progress));
+    }
+
+    private ThemeTokens tokensFor(ThemeMode m) const @safe @nogc pure nothrow
+    {
+        if (_hasCustomPair)
+            return m == ThemeMode.dark ? _customDark : _customLight;
+        return themeFor(m).tokens;
     }
 
     private static Theme themeFor(ThemeMode m) @safe @nogc pure nothrow

@@ -150,6 +150,7 @@ Widget SwitchControl(ref State!bool on, const(char)[] label = null) @safe
             .height(20)
             .alignItems(AlignItems.Center)
             .focusable()
+            .cursor(CursorShape.Pointer)
             .onClick(() { on = !on.value; }),
         active ? SurfaceRole.switchTrackOn : SurfaceRole.switchTrackOff,
         false, 10);
@@ -166,6 +167,7 @@ Widget SwitchControl(ref State!bool on, const(char)[] label = null) @safe
 Widget boundCheckBox(ref State!bool flag, const(char)[] label) @safe
 {
     return CheckBox(label, flag.value)
+        .cursor(CursorShape.Pointer)
         .onClick(() { flag = !flag.value; });
 }
 
