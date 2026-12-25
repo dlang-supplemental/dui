@@ -1,0 +1,60 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="tileSlate" x1="0" y1="0" x2="0.2" y2="1">
+      <stop offset="0%" stop-color="#2A3242"/>
+      <stop offset="100%" stop-color="#1E2430"/>
+    </linearGradient>
+    <linearGradient id="tileRim" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F8F9FB" stop-opacity="0.26"/>
+      <stop offset="100%" stop-color="#7A8CA8" stop-opacity="0.16"/>
+    </linearGradient>
+    <linearGradient id="duiSpineOnTile" x1="0" y1="0" x2="0.35" y2="1">
+      <stop offset="0%" stop-color="#53627D"/>
+      <stop offset="100%" stop-color="#364257"/>
+    </linearGradient>
+    <linearGradient id="duiIvoryOnTile" x1="0" y1="0" x2="0.25" y2="1">
+      <stop offset="0%" stop-color="#F8F9FB"/>
+      <stop offset="100%" stop-color="#E9EDF2"/>
+    </linearGradient>
+    <linearGradient id="duiCrimsonOnTile" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#D24B42"/>
+      <stop offset="50%" stop-color="#B03931"/>
+      <stop offset="100%" stop-color="#8C2822"/>
+    </linearGradient>
+    <linearGradient id="duiSpecOnTile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#F8F9FB" stop-opacity="0.36"/>
+      <stop offset="100%" stop-color="#F8F9FB" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+
+  <!-- Restrained rounded-square slate tile (rx=14) with crisp subtle rim -->
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="url(#tileSlate)"/>
+  <rect x="2.5" y="2.5" width="59" height="59" rx="13.5" fill="none" stroke="url(#tileRim)" stroke-width="1"/>
+  <rect x="2.5" y="2.5" width="59" height="59" rx="13.5" fill="none" stroke="#8597B4" stroke-width="0.65" stroke-opacity="0.30"/>
+
+  <!-- Shared DUI Demo glyph centered optically inside the tile -->
+  <g transform="translate(32 32) scale(0.78) translate(-32.85 -33.05)">
+    <!-- Left structural UI spine -->
+    <rect x="8.5" y="9.5" width="15.5" height="45" rx="4.2" fill="url(#duiSpineOnTile)"/>
+    <rect x="9.0" y="10.0" width="14.5" height="44" rx="3.7" fill="none" stroke="url(#duiSpecOnTile)" stroke-width="0.9"/>
+
+    <!-- Top-right arched UI component panel -->
+    <path d="M 31.9 9.5 L 32.0 9.5 A 22.5 22.5 0 0 1 54.01 27.35 A 2.4 2.4 0 0 1 51.6 29.75 L 31.9 29.75 A 2.4 2.4 0 0 1 29.5 27.35 L 29.5 11.9 A 2.4 2.4 0 0 1 31.9 9.5 Z"
+          fill="url(#duiIvoryOnTile)"/>
+
+    <!-- Active selection bounding frame around bottom-right builder block -->
+    <rect x="27.7" y="32.45" width="28.6" height="23.85" rx="1.2" fill="none" stroke="#E0675E" stroke-width="1.1" stroke-opacity="0.82"/>
+
+    <!-- Bottom-right active snap-in builder block -->
+    <path d="M 31.9 34.25 L 51.6 34.25 A 2.4 2.4 0 0 1 54.01 36.65 A 22.5 22.5 0 0 1 32.0 54.5 L 31.9 54.5 A 2.4 2.4 0 0 1 29.5 52.1 L 29.5 36.65 A 2.4 2.4 0 0 1 31.9 34.25 Z"
+          fill="url(#duiCrimsonOnTile)"/>
+    <path d="M 31.9 34.7 L 51.6 34.7 A 1.95 1.95 0 0 1 53.57 36.65 A 22.05 22.05 0 0 1 32.0 54.05 L 31.9 54.05 A 1.95 1.95 0 0 1 29.95 52.1 L 29.95 36.65 A 1.95 1.95 0 0 1 31.9 34.7 Z"
+          fill="none" stroke="url(#duiSpecOnTile)" stroke-width="0.95"/>
+
+    <!-- Crisp corner selection handles centered on the bounding frame -->
+    <rect x="26.2" y="30.95" width="3.0" height="3.0" rx="0.65" fill="#1E2430" stroke="#E0675E" stroke-width="1.05"/>
+    <rect x="54.8" y="30.95" width="3.0" height="3.0" rx="0.65" fill="#1E2430" stroke="#E0675E" stroke-width="1.05"/>
+    <rect x="26.2" y="54.8" width="3.0" height="3.0" rx="0.65" fill="#1E2430" stroke="#E0675E" stroke-width="1.05"/>
+    <rect x="54.8" y="54.8" width="3.0" height="3.0" rx="0.65" fill="#1E2430" stroke="#E0675E" stroke-width="1.05"/>
+  </g>
+</svg>

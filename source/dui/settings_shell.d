@@ -229,9 +229,9 @@ Widget SettingsShell(const(SettingsCategorySpec)[] categories, ref SettingsShell
         Separator(false),
         ScrollView(
             VStack(contentBody).spacing(12).padding(16).width(Length.percent(100)).alignItems(AlignItems.Stretch)
-        ).flexGrow(1).width(Length.percent(100)).clipContent(true).middleClickScroll(true)
+        ).flexGrow(1).minWidth(0).width(Length.percent(100)).clipContent(true).middleClickScroll(true)
             .alignItems(AlignItems.Stretch)
-    ).spacing(0).flexGrow(1).height(Length.percent(100)).alignItems(AlignItems.Stretch);
+    ).spacing(0).flexGrow(1).minWidth(0).height(Length.percent(100)).alignItems(AlignItems.Stretch);
 
     auto splitBody = HStack(leftSidebar, Separator(true), rightPane)
         .spacing(0)
@@ -278,7 +278,7 @@ Widget SettingsShell(const(SettingsCategorySpec)[] categories, ref SettingsShell
         .width(Length.percent(100))
         .alignItems(AlignItems.Stretch);
     if (embedded)
-        return root.flexGrow(1).clipContent(true);
+        return root.flexGrow(1).minWidth(0).clipContent(true);
     return root.height(Length.percent(100));
 }
 

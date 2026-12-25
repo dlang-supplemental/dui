@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64" fill="currentColor">
+  <!-- Shared DUI Demo monochrome glyph (currentColor, evenodd hollow corner handles) -->
+  <g transform="translate(-1.15 -1.65)">
+    <!-- Left structural UI spine -->
+    <rect x="8.5" y="9.5" width="15.5" height="45" rx="4.2"/>
+
+    <!-- Top-right arched UI component panel -->
+    <path d="M 31.9 9.5 L 32.0 9.5 A 22.5 22.5 0 0 1 54.01 27.35 A 2.4 2.4 0 0 1 51.6 29.75 L 31.9 29.75 A 2.4 2.4 0 0 1 29.5 27.35 L 29.5 11.9 A 2.4 2.4 0 0 1 31.9 9.5 Z"/>
+
+    <!-- Bottom-right active snap-in builder block -->
+    <path d="M 31.9 34.25 L 51.6 34.25 A 2.4 2.4 0 0 1 54.01 36.65 A 22.5 22.5 0 0 1 32.0 54.5 L 31.9 54.5 A 2.4 2.4 0 0 1 29.5 52.1 L 29.5 36.65 A 2.4 2.4 0 0 1 31.9 34.25 Z"/>
+
+    <!-- Crisp hollow corner selection handles (evenodd cutouts) -->
+    <path fill-rule="evenodd" d="M 26.8 30.85 H 28.6 A 0.7 0.7 0 0 1 29.3 31.55 V 33.35 A 0.7 0.7 0 0 1 28.6 34.05 H 26.8 A 0.7 0.7 0 0 1 26.1 33.35 V 31.55 A 0.7 0.7 0 0 1 26.8 30.85 Z M 27.1 31.85 V 33.05 H 28.3 V 31.85 Z"/>
+    <path fill-rule="evenodd" d="M 55.4 30.85 H 57.2 A 0.7 0.7 0 0 1 57.9 31.55 V 33.35 A 0.7 0.7 0 0 1 57.2 34.05 H 55.4 A 0.7 0.7 0 0 1 54.7 33.35 V 31.55 A 0.7 0.7 0 0 1 55.4 30.85 Z M 55.7 31.85 V 33.05 H 56.9 V 31.85 Z"/>
+    <path fill-rule="evenodd" d="M 26.8 54.7 H 28.6 A 0.7 0.7 0 0 1 29.3 55.4 V 57.2 A 0.7 0.7 0 0 1 28.6 57.9 H 26.8 A 0.7 0.7 0 0 1 26.1 57.2 V 55.4 A 0.7 0.7 0 0 1 26.8 54.7 Z M 27.1 55.7 V 56.9 H 28.3 V 55.7 Z"/>
+    <path fill-rule="evenodd" d="M 55.4 54.7 H 57.2 A 0.7 0.7 0 0 1 57.9 55.4 V 57.2 A 0.7 0.7 0 0 1 57.2 57.9 H 55.4 A 0.7 0.7 0 0 1 54.7 57.2 V 55.4 A 0.7 0.7 0 0 1 55.4 54.7 Z M 55.7 55.7 V 56.9 H 56.9 V 55.7 Z"/>
+  </g>
+</svg>

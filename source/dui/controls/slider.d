@@ -33,7 +33,7 @@ Widget Slider(ref State!float value, float minVal = 0, float maxVal = 100, float
         value = next > maxVal ? maxVal : next;
     }, ButtonVariant.bordered);
 
-    return HStack(dec, ProgressBar(frac, 8).flexGrow(1), inc)
+    return HStack(dec, ProgressBar(frac, 8).width(Length.auto_()).minWidth(0).flexGrow(1), inc)
         .spacing(8)
         .width(Length.percent(100))
         .alignItems(AlignItems.Center);

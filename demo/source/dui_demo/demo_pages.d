@@ -1,0 +1,900 @@
+/// Pure stock DUI component showcase — zero consumer styling or theme overrides.
+module dui_demo.demo_pages;
+
+import dui;
+import dui.render_settings : RenderingSettingsCard;
+import dui.settings_shell : SettingsCategorySpec, SettingsChromeActions, SettingsShell;
+import dui.updates_diagnostics : UpdatesDiagnosticsActions, UpdatesDiagnosticsSection;
+import dui_demo.changelog_data : activeChangelogVersion, demoChangelogReleases;
+import dui_demo.state;
+import std.conv : to;
+import std.format : format;
+import std.math : cos, sin;
+
+private ButtonVariant parseVariantBtn(int i) @safe pure nothrow
+{
+    final switch (i)
+    {
+    case 0: return ButtonVariant.accent;
+    case 1: return ButtonVariant.secondary;
+    case 2: return ButtonVariant.bordered;
+    case 3: return ButtonVariant.plain;
+    case 4: return ButtonVariant.destructive;
+    case 5: return ButtonVariant.link;
+    }
+}
+
+private void toggleString(ref string[] list, string id) @safe
+{
+    import std.algorithm : countUntil;
+    const pos = list.countUntil(id);
+    if (pos >= 0)
+        list = list[0 .. pos] ~ list[pos + 1 .. $];
+    else
+        list ~= id;
+}
+
+private bool containsString(const(string)[] list, string id) @safe pure nothrow
+{
+    foreach (s; list)
+        if (s == id)
+            return true;
+    return false;
+}
+
+private const(IconGlyph)* sectionIcon(DemoSection s) @safe
+{
+    final switch (s)
+    {
+    case DemoSection.overview:          return lucideHouse();
+    case DemoSection.buttons:           return lucideSquareCheck();
+    case DemoSection.inputs:            return lucideType();
+    case DemoSection.selects:           return lucideSlidersHorizontal();
+    case DemoSection.display:           return lucideSparkles();
+    case DemoSection.collectionsCharts: return lucideChartLine();
+    case DemoSection.layout:            return lucideLayoutGrid();
+    case DemoSection.navOverlays:       return lucideLayers();
+    case DemoSection.settings:          return lucideSettings();
+    }
+}
+
+/// Build the full Pure Stock DUI Showcase (sidebar + breadcrumbs + active section body).
+Widget buildDemoShell(ref DuiApp app, DemoAppState st) @trusted
+{
+    SidebarItem[] navItems;
+    navItems.length = demoSectionLabels.length;
+    foreach (i, lbl; demoSectionLabels)
+    {
+        auto sec = cast(DemoSection) i;
+        navItems[i] = SidebarItem(sectionIcon(sec), lbl, "", null, "demo.nav." ~ demoSectionIds[i]);
+    }
+
+    Widget[] sidebarHeader = [
+        VStack(
+            Label("Pure Stock DUI", LabelStyle.headline).margin(0),
+            Label("v" ~ duiVersion ~ " · No custom CSS/mods", LabelStyle.caption).wrap(true).margin(0)
+        ).spacing(2).paddingXY(4, 6).width(Length.percent(100))
+    ];
+    Widget[] sidebarFooter = [
+        VStack(
+            Separator(false),
+            IconLabelButton(lucideSparkles(), "Open Sandbox Builder", () @safe {
+                st.mode = AppMode.builder;
+                if (st.onRequestRebuild !is null) st.onRequestRebuild();
+            }, ButtonVariant.accent).width(Length.percent(100)).anchorId("demo.open_builder")
+        ).spacing(6).width(Length.percent(100))
+    ];
+
+    auto sidebar = Sidebar(navItems, cast(size_t) st.currentSection(), (size_t idx) @safe {
+        st.goSection(cast(DemoSection) idx);
+    }, 224f, sidebarHeader, sidebarFooter);
+
+    const cur = st.currentSection();
+    if (cur == DemoSection.settings)
+        return buildSettingsView(app, st);
+
+    Widget content = buildSectionContent(app, st, cur);
+    Widget[] topKids;
+    if (cur != DemoSection.overview)
+    {
+        const(char)[][] crumbs = ["Showcase", demoSectionLabels[cast(size_t) cur]];
+        topKids ~= BreadcrumbBar(
+            crumbs,
+            (size_t idx) @safe {
+                if (idx == 0) st.goSection(DemoSection.overview);
+            },
+            () @safe {
+                st.nav.back();
+                if (st.onRequestRebuild !is null) st.onRequestRebuild();
+            },
+            st.nav.canBack(),
+            () @safe {
+                st.nav.forward();
+                if (st.onRequestRebuild !is null) st.onRequestRebuild();
+            },
+            st.nav.canForward()
+        );
+        topKids ~= Separator(false);
+    }
+
+    topKids ~= ScrollView(
+        VStack(content)
+            .spacing(14)
+            .padding(20)
+            .width(Length.percent(100))
+            .alignItems(AlignItems.Stretch)
+    ).flexGrow(1).width(Length.percent(100)).clipContent(true).middleClickScroll(true)
+     .alignItems(AlignItems.Stretch);
+
+    return HStack(
+        sidebar,
+        Separator(true),
+        VStack(topKids).spacing(0).flexGrow(1).height(Length.percent(100)).alignItems(AlignItems.Stretch)
+    ).spacing(0).flexGrow(1).width(Length.percent(100)).alignItems(AlignItems.Stretch);
+}
+
+private Widget buildSectionContent(ref DuiApp app, DemoAppState st, DemoSection sec) @trusted
+{
+    final switch (sec)
+    {
+    case DemoSection.overview:          return buildOverview(st);
+    case DemoSection.buttons:           return buildButtons(app, st);
+    case DemoSection.inputs:            return buildInputs(st);
+    case DemoSection.selects:           return buildSelects(app, st);
+    case DemoSection.display:           return buildDisplay(st);
+    case DemoSection.collectionsCharts: return buildCollectionsAndCharts(st);
+    case DemoSection.layout:            return buildLayout(st);
+    case DemoSection.navOverlays:       return buildNavAndOverlays(st);
+    case DemoSection.settings:          return buildSettingsView(app, st);
+    }
+}
+
+private Widget buildOverview(DemoAppState st) @trusted
+{
+    Widget jumpCard(string title, string desc, DemoSection target, const(IconGlyph)* ico) @safe
+    {
+        return Card(
+            HStack(VectorIcon(ico, 18), Label(title, LabelStyle.headline).margin(0))
+                .spacing(8).alignItems(AlignItems.Center),
+            Label(desc, LabelStyle.secondary).wrap(true).width(Length.percent(100)).margin(0),
+            HStack(
+                StyledButton("Explore", ButtonVariant.bordered, () @safe { st.goSection(target); })
+            ).width(Length.percent(100))
+        );
+    }
+
+    auto kpis = HStack(
+        MetricStatCard("Widget Packages", "5", "controls, display, layout, navigation, overlays").flexGrow(1),
+        MetricStatCard("Core Modules", "21", "theme, anim, state, probe, hybrid, defaults").flexGrow(1),
+        MetricStatCard("DUI Version", "v" ~ duiVersion, "Built on dew " ~ dewVersion).flexGrow(1)
+    ).spacing(12).width(Length.percent(100)).alignItems(AlignItems.Stretch);
+
+    Widget[] cards = [
+        jumpCard("Buttons & Actions", "Styled, icon, ghost, soft-close, split, dropdown, record, and links.", DemoSection.buttons, lucideSquareCheck()),
+        jumpCard("Inputs & Toggles", "Text fields, search, text areas, switches, checkboxes, radios, sliders.", DemoSection.inputs, lucideType()),
+        jumpCard("Selects & Pickers", "Segmented groups, combo boxes, tag clouds, color wheel, font size.", DemoSection.selects, lucideSlidersHorizontal()),
+        jumpCard("Display & Status", "Typography, badges, circular checks, LEDs, meters, capacity, skeletons.", DemoSection.display, lucideSparkles()),
+        jumpCard("Collections & Charts", "Lists, DataTable, TreeView, 13 chart types, waveforms, SPL card.", DemoSection.collectionsCharts, lucideChartLine()),
+        jumpCard("Layout & Containers", "Cards, GroupBox, CardGrid, SplitPane, ThreePane, Expander, Accordion.", DemoSection.layout, lucideLayoutGrid()),
+        jumpCard("Nav & Overlays", "Tabs, breadcrumbs, deep links, dialogs, menus, tooltips, companion.", DemoSection.navOverlays, lucideLayers()),
+        jumpCard("Settings & Diagnostics", "Embedded SettingsShell, 2D rendering policy, What's New, updater.", DemoSection.settings, lucideSettings()),
+    ];
+
+    return VStack(
+        PageHeader("Stock DUI Component Showcase",
+            "Every widget below renders directly from import dui; with zero consumer overrides or custom CSS/theme mods."),
+        kpis,
+        Card(
+            CardHeader("Interactive Sandbox Builder",
+                "Switch to the Craft.js-inspired visual builder to compose stock DUI trees, open .dui.kdl/.json/.d files, or edit live via Protobuf/gRPC RPC."),
+            HStack(
+                StyledButton("Launch Sandbox Builder", ButtonVariant.accent, () @safe {
+                    st.mode = AppMode.builder;
+                    if (st.onRequestRebuild !is null) st.onRequestRebuild();
+                }).anchorId("overview.launch_builder"),
+                StyledButton("Deep-link to Rendering Settings", ButtonVariant.bordered, () @safe {
+                    st.deepLinkToSetting("rendering", "settings.rendering");
+                })
+            ).spacing(8)
+        ),
+        SectionHeader("Browse by Category"),
+        CardGrid(cards, 920f, 250f, 12f),
+        Card(
+            KeyValueRow("Last action", st.showcase.lastAction),
+            KeyValueRow("Builder RPC", st.rpcEndpoint.length ? st.rpcEndpoint : "disabled"),
+            KeyValueRow("Theme mode", st.isDark ? "Dark (stock DUI darkTokens)" : "Light (stock DUI lightTokens)")
+        )
+    ).spacing(14).width(Length.percent(100)).alignItems(AlignItems.Stretch);
+}
+
+private Widget buildButtons(ref DuiApp app, DemoAppState st) @trusted
+{
+    auto sh = &st.showcase;
+    auto countBadge = Badge(format("Clicks: %s", sh.clickCount.value), BadgeVariant.accent);
+
+    Widget[] variantsRow = [
+        StyledButton("Accent", ButtonVariant.accent, () @safe { sh.clickCount = sh.clickCount.value + 1; sh.lastAction = "Accent clicked"; }),
+        StyledButton("Secondary", ButtonVariant.secondary, () @safe { sh.clickCount = sh.clickCount.value + 1; sh.lastAction = "Secondary clicked"; }),
+        StyledButton("Bordered", ButtonVariant.bordered, () @safe { sh.clickCount = sh.clickCount.value + 1; sh.lastAction = "Bordered clicked"; }),
+        StyledButton("Plain", ButtonVariant.plain, () @safe { sh.clickCount = sh.clickCount.value + 1; sh.lastAction = "Plain clicked"; }),
+        StyledButton("Destructive", ButtonVariant.destructive, () @safe { sh.clickCount = sh.clickCount.value + 1; sh.lastAction = "Destructive clicked"; }),
+        StyledButton("Selected", ButtonVariant.secondary, () @safe { sh.lastAction = "Selected clicked"; }, false, true),
+        StyledButton("Disabled", ButtonVariant.accent, null, true),
+    ];
+
+    SplitMenuAction[] splitActions = [
+        SplitMenuAction("Build Debug", lucideWrench(), () @safe { sh.lastAction = "Split: Build Debug"; }),
+        SplitMenuAction("Build Release", lucideSparkles(), () @safe { sh.lastAction = "Split: Build Release"; }),
+        SplitMenuAction("Clean Output", lucideTrash(), () @safe { sh.lastAction = "Split: Clean Output"; }),
+    ];
+
+    return VStack(
+        PageHeader("Buttons & Actions", "All interactive button variants from dui.controls.button."),
+        Card(
+            SectionHeader("StyledButton Variants", countBadge),
+            ButtonWrap(variantsRow, null, 0f, 8f),
+            HStack(
+                Label("Inline link:", LabelStyle.secondary),
+                Hyperlink("Open dlang-supplemental/dui on GitHub", () @safe {
+                    sh.lastAction = "Hyperlink clicked";
+                    if (st.onOpenExternal !is null) st.onOpenExternal("https://github.com/dlang-supplemental/dui");
+                }, LabelStyle.body, true)
+            ).spacing(6).alignItems(AlignItems.Center)
+        ),
+        Card(
+            SectionHeader("Icon, Ghost, SoftClose, Theme & Record Buttons"),
+            HStack(
+                IconButton("+", () @safe { sh.clickCount = sh.clickCount.value + 1; }, ButtonVariant.bordered, false, "Increment counter"),
+                VectorIconButton(lucideSearch(), () @safe { sh.lastAction = "Search icon"; }, ButtonVariant.bordered, false, 30, 16, SurfaceRole.listRow, "Search"),
+                VectorIconButton(lucideSave(), () @safe { sh.lastAction = "Save icon"; }, ButtonVariant.plain, false, 30, 16, SurfaceRole.listRow, "Save"),
+                IconLabelButton(lucideCopy(), "Copy", () @safe { sh.lastAction = "Copy icon+label"; }, ButtonVariant.bordered),
+                IconLabelButton(lucideRefreshCw(), "Refresh", () @safe { sh.lastAction = "Refresh icon+label"; }, ButtonVariant.secondary),
+                GhostIconButton(lucidePin(), () @safe { sh.lastAction = "Ghost pin"; }, true, 28, 15, "Pinned"),
+                SoftCloseButton(() @safe { sh.lastAction = "SoftClose clicked"; }, &app.anims),
+                ThemeToggleButton(st.isDark, () @safe {
+                    st.isDark = !st.isDark;
+                    app.theme.setMode(st.isDark ? ThemeMode.dark : ThemeMode.light);
+                    if (st.onThemeSync !is null) st.onThemeSync();
+                    if (st.onRequestRebuild !is null) st.onRequestRebuild();
+                }),
+                RecordButton(sh.recording.value, () @safe {
+                    sh.recording = !sh.recording.value;
+                    sh.lastAction = sh.recording.value ? "Recording ON" : "Recording OFF";
+                }, 40f)
+            ).spacing(10).flexWrap(FlexWrap.Wrap).alignItems(AlignItems.Center)
+        ),
+        Card(
+            SectionHeader("SplitButton, DropdownButton & ClickRow"),
+            HStack(
+                SplitButton(lucideWrench(), "Build", () @safe { sh.lastAction = "Split primary Build"; },
+                    () @safe { sh.splitMenuOpen = !sh.splitMenuOpen.value; },
+                    ButtonVariant.bordered, sh.splitMenuOpen.value),
+                DropdownButton(lucidePlus(), "Quick Add", () @safe { sh.lastAction = "DropdownButton clicked"; }, ButtonVariant.accent)
+            ).spacing(10).alignItems(AlignItems.Center),
+            sh.splitMenuOpen.value
+                ? buildSplitDropdownMenu(splitActions, () @safe { sh.splitMenuOpen = false; })
+                : Container().height(0),
+            Separator(false),
+            ClickRow(
+                HStack(VectorIcon(lucideFolder(), 16), Label("Clickable list row (ClickRow)", LabelStyle.body), Spacer(), Badge("Stock", BadgeVariant.outline))
+                    .spacing(8).width(Length.percent(100)).alignItems(AlignItems.Center),
+                true, () @safe { sh.lastAction = "ClickRow activated"; }
+            )
+        )
+    ).spacing(14).width(Length.percent(100)).alignItems(AlignItems.Stretch);
+}
+
+private Widget buildInputs(DemoAppState st) @trusted
+{
+    auto sh = &st.showcase;
+    State!string renameState = State!string(sh.renameTitle);
+    State!bool editingState = State!bool(sh.renamingTitle);
+
+    return VStack(
+        PageHeader("Inputs & Toggles", "Text fields, search, text areas, switches, checkboxes, radios, sliders, and steppers."),
+        Card(
+            SectionHeader("Text Inputs"),
+            formRow("TextField", boundTextField(sh.textInput, "Type text…").width(Length.percent(100))),
+            formRow("FieldBox", FieldBox(sh.fieldBoxText, "Single-line box input…").width(Length.percent(100))),
+            formRow("SearchField", SearchField(sh.searchText, "Filter widgets…").width(Length.percent(100))),
+            formRow("TextArea", TextArea(sh.areaText, "Multi-line content…", 96f).width(Length.percent(100))),
+            Separator(false),
+            HStack(
+                Label("InlineRenameTitle:", LabelStyle.headline),
+                InlineRenameTitle(renameState, editingState, (string val) @safe {
+                    sh.renameTitle = val;
+                    sh.renamingTitle = false;
+                    sh.lastAction = "Renamed to " ~ val;
+                    if (st.onRequestRebuild !is null) st.onRequestRebuild();
+                })
+            ).spacing(10).alignItems(AlignItems.Center)
+        ),
+        Card(
+            SectionHeader("Switches, Checkboxes & Radio Groups"),
+            HStack(
+                VStack(
+                    SwitchControl(sh.swA, "Enable smooth scrolling"),
+                    SwitchControl(sh.swB, "Compact toolbar density"),
+                    boundCheckBox(sh.chkA, "Show layout borders in audit"),
+                    boundCheckBox(sh.chkB, "Auto-save drafts"),
+                    TriStateCheckBox("Select all items (TriState)", sh.triState, (TriState next) @safe {
+                        sh.triState = next;
+                        if (st.onRequestRebuild !is null) st.onRequestRebuild();
+                    })
+                ).spacing(8).flexGrow(1).alignItems(AlignItems.Start),
+                Separator(true).height(130),
+                VStack(
+                    Label("RadioGroup", LabelStyle.headline),
+                    RadioGroup(["System Default", "Light Theme", "Dark Theme"], sh.radioIdx)
+                ).spacing(6).flexGrow(1).alignItems(AlignItems.Start)
+            ).spacing(16).width(Length.percent(100)).alignItems(AlignItems.Start)
+        ),
+        Card(
+            SectionHeader("Sliders & Numeric Stepper"),
+            formRow(format("Slider (%.0f)", sh.sliderVal.value), Slider(sh.sliderVal, 0f, 100f, 5f).width(240)),
+            formRow("NumericUpDown", NumericUpDown(sh.stepperVal, 0, 20, 1, (int v) @safe {
+                sh.stepperVal = v;
+                if (st.onRequestRebuild !is null) st.onRequestRebuild();
+            }, " px")),
+            formRow("RangeSlider", RangeSlider(sh.rangeVal, 0f, 100f, 5f, (float v) @safe {
+                sh.rangeVal = v;
+                if (st.onRequestRebuild !is null) st.onRequestRebuild();
+            }, "%", 220f))
+        )
+    ).spacing(14).width(Length.percent(100)).alignItems(AlignItems.Stretch);
+}
+
+private Widget buildSelects(ref DuiApp app, DemoAppState st) @trusted
+{
+    auto sh = &st.showcase;
+    TagCloudItem[] tags = [
+        TagCloudItem("Dlang", 14, sh.pickedTag == 0),
+        TagCloudItem("Dew", 9, sh.pickedTag == 1),
+        TagCloudItem("DUI", 22, sh.pickedTag == 2),
+        TagCloudItem("Protobuf", 7, sh.pickedTag == 3),
+        TagCloudItem("gRPC", 5, sh.pickedTag == 4),
+        TagCloudItem("ClearType", 4, sh.pickedTag == 5),
+        TagCloudItem("Charts", 13, sh.pickedTag == 6),
+    ];
+
+    SegmentItem[] modeItems = [
+        SegmentItem("List", lucideList(), true),
+        SegmentItem("Grid", lucideLayoutGrid(), true),
+        SegmentItem("Code", lucideCode(), true),
+    ];
+    ModeOption[] throggleOpts = [
+        ModeOption("Light", lucideSun()),
+        ModeOption("Auto", lucideMonitor()),
+        ModeOption("Dark", lucideMoon()),
+    ];
+    AppIconChoice[] iconChoices = [
+        AppIconChoice("current", "Primary Mark", "D-lang crimson tile", "v0.6", lucideLayers(), ""),
+        AppIconChoice("mono", "Mono Glyph", "Single-color badge", "mono", lucideSparkles(), ""),
+    ];
+
+    return VStack(
+        PageHeader("Selects & Pickers", "Dropdowns, chips, tag clouds, compound toggles, color wheel, font-size, and brand icon pickers."),
+        Card(
+            SectionHeader("Segmented Controls, Dropdowns & Mode Toggles"),
+            formRow("SegmentedControl", SegmentedControl(["Day", "Week", "Month", "Year"], sh.segIdx)),
+            formRow("ComboBox", ComboBox(["Debug", "Release", "Unittest", "Minimal"], sh.comboIdx, sh.comboOpen)),
+            formRow("SelectBox", SelectBox(["Windows x64", "Windows arm64", "Linux x64", "macOS arm64"], sh.selectIdx, sh.selectOpen, (size_t idx) @safe {
+                sh.selectIdx = idx;
+                if (st.onRequestRebuild !is null) st.onRequestRebuild();
+            })),
+            formRow("CompoundModeToggle", CompoundModeToggle("demo-compound", modeItems, sh.compoundIdx, (size_t idx) @safe {
+                sh.compoundIdx = idx;
+                if (st.onRequestRebuild !is null) st.onRequestRebuild();
+            })),
+            formRow("ModeToggleSlider", ModeToggleSlider("demo-slider-toggle", "Edit", lucideWrench(), "Preview", lucideMonitor(), sh.modeSliderOn, (bool r) @safe {
+                sh.modeSliderOn = r;
+                if (st.onRequestRebuild !is null) st.onRequestRebuild();
+            })),
+            formRow("ModeThroggle", ModeThroggle("demo-throggle", throggleOpts, sh.modeIdx, (size_t idx) @safe {
+                sh.modeIdx = idx;
+                if (st.onRequestRebuild !is null) st.onRequestRebuild();
+            }, &app.anims))
+        ),
+        Card(
+            SectionHeader("Chips & TagCloud"),
+            HStack(
+                Chip("Selectable A", sh.chipSelectedA, () @safe { sh.chipSelectedA = !sh.chipSelectedA; if (st.onRequestRebuild !is null) st.onRequestRebuild(); }),
+                Chip("Selectable B", sh.chipSelectedB, () @safe { sh.chipSelectedB = !sh.chipSelectedB; if (st.onRequestRebuild !is null) st.onRequestRebuild(); }),
+                Chip("Removable", true, null, () @safe { sh.lastAction = "Chip remove clicked"; })
+            ).spacing(8).flexWrap(FlexWrap.Wrap),
+            TagCloud(tags, (size_t idx) @safe {
+                sh.pickedTag = idx;
+                if (st.onRequestRebuild !is null) st.onRequestRebuild();
+            })
+        ),
+        Card(
+            SectionHeader("Color Picker, Font Size & Accent Color Selector"),
+            HStack(
+                ColorSwatchSquare(ColorRgba.rgb(0xB0, 0x39, 0x31), 22, true),
+                ColorSwatchSquare(ColorRgba.rgb(0x25, 0x63, 0xEB), 22, false),
+                ColorSwatchSquare(ColorRgba.rgb(0x16, 0xA3, 0x4A), 22, false),
+                ColorSwatchSquare(ColorRgba.rgb(0xEA, 0x58, 0x0C), 22, false),
+                ColorSwatchSquare(ColorRgba.rgb(0x7C, 0x3A, 0xED), 22, false),
+                ColorPickerTrigger(sh.pickedColor, st.isDark, () @safe { sh.lastAction = "ColorPickerTrigger clicked"; }, "Picked Color"),
+                FontSizeControl(sh.previewFontSize, (int sz) @safe {
+                    sh.previewFontSize = sz;
+                    if (st.onRequestRebuild !is null) st.onRequestRebuild();
+                }, () @safe { sh.lastAction = "Font size dropdown toggled"; })
+            ).spacing(10).flexWrap(FlexWrap.Wrap).alignItems(AlignItems.Center),
+            Separator(false),
+            AccentColorSelector(sh.accentEnabled, sh.pickedColor, sh.colorWheelState, (bool en, ColorRgba col) @safe {
+                sh.accentEnabled = en;
+                sh.pickedColor = col;
+                if (st.onRequestRebuild !is null) st.onRequestRebuild();
+            })
+        ),
+        Card(
+            SectionHeader("IconBrandPicker"),
+            IconBrandPicker(iconChoices, sh.activeIconChoice, (string id) @safe {
+                sh.activeIconChoice = id;
+                if (st.onRequestRebuild !is null) st.onRequestRebuild();
+            })
+        )
+    ).spacing(14).width(Length.percent(100)).alignItems(AlignItems.Stretch);
+}
+
+private Widget buildDisplay(DemoAppState st) @trusted
+{
+    MeterBarOptions segRound;
+    segRound.style = MeterStyle.segmentedRounded;
+    segRound.segmentSeverityHue = true;
+    segRound.height = 14f;
+
+    MeterBarOptions segSq;
+    segSq.style = MeterStyle.segmentedSquared;
+    segSq.tone = MeterTone.success;
+    segSq.height = 14f;
+
+    MeterBarOptions contSq;
+    contSq.style = MeterStyle.continuousSquared;
+    contSq.tone = MeterTone.warning;
+    contSq.height = 12f;
+
+    CapacitySegment[] capSegs = [
+        CapacitySegment("UI Nodes", 0.34),
+        CapacitySegment("Charts", 0.22),
+        CapacitySegment("Fonts", 0.14),
+        CapacitySegment("Free", 0.30),
+    ];
+
+    MessageCardAction[] msgActs = [
+        MessageCardAction("Retry", () @safe { st.showcase.lastAction = "MessageCard Retry"; }),
+    ];
+
+    return VStack(
+        PageHeader("Display & Status", "Typography ramp, Lucide vector icons, badges, status visuals, alerts, meters, and placeholders."),
+        Card(
+            SectionHeader("Typography Scale (LabelStyle)"),
+            Label("Large Title — DUI Stock Scale", LabelStyle.largeTitle),
+            Label("Title 1 — Section Landmark", LabelStyle.title1),
+            Label("Title 2 — Panel Heading", LabelStyle.title2),
+            Label("Title 3 — Card Subheading", LabelStyle.title3),
+            Label("Headline — Strong inline emphasis", LabelStyle.headline),
+            Label("Body — Standard readable interface copy across light and dark modes.", LabelStyle.body),
+            Label("Secondary — Supporting metadata and descriptions.", LabelStyle.secondary),
+            Label("Tertiary — Subtle footer hints and timestamps.", LabelStyle.tertiary),
+            Label("Caption — Compact annotations and key labels.", LabelStyle.caption)
+        ),
+        Card(
+            SectionHeader("Badges, CircularCheck & Status Semantics"),
+            HStack(
+                Badge("Accent", BadgeVariant.accent),
+                Badge("Secondary", BadgeVariant.secondary),
+                Badge("Outline", BadgeVariant.outline),
+                Badge("Destructive", BadgeVariant.destructive),
+                CircularCheck("Cap height", true, CircularCheckAlign.capHeight),
+                CircularCheck("x-height", true, CircularCheckAlign.xHeight)
+            ).spacing(10).flexWrap(FlexWrap.Wrap).alignItems(AlignItems.Center),
+            HStack(
+                StatusTag("Neutral", UiStatus.neutral),
+                StatusTag("Active", UiStatus.active),
+                StatusTag("Running", UiStatus.running),
+                StatusTag("Ready", UiStatus.ready),
+                StatusTag("OK", UiStatus.success),
+                StatusTag("Info", UiStatus.info),
+                StatusTag("Warning", UiStatus.warning),
+                StatusTag("Error", UiStatus.error),
+                StatusTag("Stopped", UiStatus.stopped),
+                StatusTag("Pending", UiStatus.pending)
+            ).spacing(6).flexWrap(FlexWrap.Wrap),
+            LedStatusStrip(
+                LedStatusItem(UiStatus.running, "IPC Pipe"),
+                LedStatusItem(UiStatus.ready, "Renderer"),
+                LedStatusItem(UiStatus.warning, "Cache Warm"),
+                LedStatusItem(UiStatus.error, "Offline Node")
+            )
+        ),
+        Card(
+            SectionHeader("Alerts & MessageCard"),
+            Alert("Information", "Stock DUI alerts tint backgrounds cleanly and draw a crisp left accent bar.", AlertVariant.info),
+            Alert("Success", "All taxonomy DAG checks and widget unit tests passed.", AlertVariant.success),
+            Alert("Warning", "Unsaved new builder designs prompt after 6 edits unless --no-save-prompt is set.", AlertVariant.warning),
+            Alert("Destructive", "Deleting a container node removes all nested descendants.", AlertVariant.destructive),
+            MessageCard(UiStatus.warning, "Heads up", "Check layout audit issues before releasing.", msgActs),
+            StepFlowArrow(StepArrowAlign.centered, 26f)
+        ),
+        Card(
+            SectionHeader("Meters, Progress & Capacity"),
+            Label("Segmented Rounded (severity hue)", LabelStyle.caption),
+            MeterBar(0.76f, segRound),
+            Label("Segmented Squared (success)", LabelStyle.caption),
+            MeterBar(0.58f, segSq),
+            Label("Continuous Squared (warning)", LabelStyle.caption),
+            MeterBar(0.42f, contSq),
+            Label("ProgressBar + IndeterminateBar", LabelStyle.caption),
+            ProgressBar(0.64f, 8),
+            IndeterminateBar(4),
+            Label("CapacityBar", LabelStyle.caption),
+            CapacityBar(capSegs, 14f)
+        ),
+        Card(
+            SectionHeader("Placeholders & Lucide Vector Icons"),
+            HStack(PlaceholderBar(180, 14), PlaceholderBar(120, 14), PlaceholderPill(80, 22)).spacing(10).alignItems(AlignItems.Center),
+            PlaceholderCard("Background check", "Scanning workspace…", 2),
+            HStack(
+                VectorIcon(lucideHouse(), 18), VectorIcon(lucideSun(), 18), VectorIcon(lucideMoon(), 18),
+                VectorIcon(lucideSettings(), 18), VectorIcon(lucideSearch(), 18), VectorIcon(lucideFolder(), 18),
+                VectorIcon(lucideSave(), 18), VectorIcon(lucideCopy(), 18), VectorIcon(lucideTrash(), 18),
+                VectorIcon(lucideTerminal(), 18), VectorIcon(lucideCode(), 18), VectorIcon(lucideSparkles(), 18),
+                VectorIcon(lucideLayers(), 18), VectorIcon(lucidePalette(), 18), VectorIcon(lucideBug(), 18),
+                VectorIcon(lucideShield(), 18), VectorIcon(lucideGlobe(), 18), VectorIcon(lucideCpu(), 18),
+                VectorIcon(lucideActivity(), 18), VectorIcon(lucideGauge(), 18)
+            ).spacing(10).flexWrap(FlexWrap.Wrap).alignItems(AlignItems.Center)
+        )
+    ).spacing(14).width(Length.percent(100)).alignItems(AlignItems.Stretch);
+}
+
+private Widget buildCollectionsAndCharts(DemoAppState st) @trusted
+{
+    auto sh = &st.showcase;
+    const(char)[][] listItems = ["Button", "TextField", "Slider", "DataTable", "TreeView"];
+    const(char)[][] cols = ["Widget", "Package", "Role"];
+    const(char)[][][] rows = [
+        ["StyledButton", "dui.controls", "Interactive"],
+        ["MetricStatCard", "dui.display", "Projection"],
+        ["ThreePane", "dui.layout", "Spatial"],
+        ["PageNavigator", "dui.navigation", "Routing"],
+        ["Dialog", "dui.overlays", "Detached Z"],
+    ];
+
+    TreeNode[] treeRoots = [
+        TreeNode("controls", "dui.controls", lucideSquareCheck(), "7", [
+            TreeNode("btn", "button.d", lucideCode(), ""),
+            TreeNode("sel", "select.d", lucideCode(), ""),
+        ]),
+        TreeNode("display", "dui.display", lucideChartLine(), "9", [
+            TreeNode("chr", "chart.d", lucideCode(), ""),
+            TreeNode("wav", "waveform.d", lucideCode(), ""),
+        ]),
+        TreeNode("layout", "dui.layout", lucideLayoutGrid(), "6", []),
+    ];
+
+    XYPoint[] lineA, lineB;
+    double[] histSamples;
+    SplBarSample[] waveSamples;
+    foreach (i; 0 .. 48)
+    {
+        const t = i * 0.15;
+        lineA ~= XYPoint(t, 6.0 + 1.8 * sin(t) + (i == 22 ? 4.2 : 0));
+        lineB ~= XYPoint(t, 7.5 + 1.4 * cos(t * 0.8));
+        histSamples ~= 6.5 + 2.1 * sin(i * 1.4) * cos(i * 0.25);
+        waveSamples ~= SplBarSample(0.25f + 0.65f * cast(float) (0.5 + 0.5 * sin(i * 0.55)),
+                                    0.15f + 0.35f * cast(float) (0.5 + 0.5 * cos(i * 0.4)));
+    }
+
+    ChartConfig lineCfg;
+    lineCfg.title = "Frame Time (ms)";
+    lineCfg.heightPx = 170;
+    lineCfg.fillWidth = false;
+
+    ChartConfig barCfg;
+    barCfg.title = "Widgets by Package";
+    barCfg.xAxis.categories = ["ctrl", "disp", "lay", "nav", "ovl"];
+    barCfg.heightPx = 170;
+    barCfg.fillWidth = false;
+
+    ChartConfig areaCfg;
+    areaCfg.title = "Stacked Area";
+    areaCfg.heightPx = 160;
+    areaCfg.fillWidth = false;
+
+    ChartConfig histCfg;
+    histCfg.title = "Histogram";
+    histCfg.heightPx = 160;
+    histCfg.fillWidth = false;
+
+    DonutConfig dnCfg;
+    dnCfg.title = "Coverage Share";
+    dnCfg.centerValue = "100%";
+    dnCfg.centerCaption = "stock";
+    dnCfg.heightPx = 175;
+    dnCfg.fillWidth = false;
+
+    HeatmapConfig hmCfg;
+    hmCfg.title = "Latency Heatmap";
+    hmCfg.rowLabels = ["us-e", "us-w", "eu-c"];
+    hmCfg.colLabels = ["00h", "06h", "12h", "18h"];
+    hmCfg.heightPx = 175;
+    hmCfg.fillWidth = false;
+
+    ChartConfig bpCfg;
+    bpCfg.title = "BoxPlot";
+    bpCfg.heightPx = 170;
+    bpCfg.fillWidth = false;
+
+    return VStack(
+        PageHeader("Collections & Charts", "Lists, ListBox styles, DataTable, TreeView, charts, heatmap, box plot, and audio waveform."),
+        Card(
+            SectionHeader("ListView"),
+            ListView(listItems, sh.listIdx, 28)
+        ),
+        Card(
+            SectionHeader("ListBox (BlendedRuntime)"),
+            ListBox(listItems, sh.listIdx, ListBoxStyle.themeBlendedRuntime, 28)
+        ),
+        Card(
+            SectionHeader("TreeView"),
+            TreeView(treeRoots, sh.selectedTreeId,
+                (string id) @safe => containsString(sh.expandedTreeIds, id),
+                (string id) @safe { toggleString(sh.expandedTreeIds, id); if (st.onRequestRebuild !is null) st.onRequestRebuild(); },
+                (string id) @safe { sh.selectedTreeId = id; if (st.onRequestRebuild !is null) st.onRequestRebuild(); })
+        ),
+        Card(
+            SectionHeader("DataTable"),
+            DataTable(cols, rows, sh.tableRow)
+        ),
+        HStack(
+            LineChart([lineSeries("Baseline", lineA), lineSeries("Candidate", lineB)], lineCfg).flexGrow(1).minWidth(0),
+            BarChart([barSeries("Count", [XYPoint(0, 7), XYPoint(1, 9), XYPoint(2, 6), XYPoint(3, 5), XYPoint(4, 4)])], barCfg).flexGrow(1).minWidth(0)
+        ).spacing(12).width(Length.percent(100)),
+        HStack(
+            StackedAreaChart([areaSeries("Heap", lineA[0 .. 24]), areaSeries("Cache", lineB[0 .. 24])], areaCfg).flexGrow(1).minWidth(0),
+            HistogramChart(histSamples, 12, histCfg).flexGrow(1).minWidth(0)
+        ).spacing(12).width(Length.percent(100)),
+        HStack(
+            DonutChart([PieSlice("Controls", 28), PieSlice("Display", 34), PieSlice("Layout", 20), PieSlice("Nav", 18)], dnCfg).flexGrow(1).minWidth(0),
+            Heatmap([4.2, 6.1, 9.4, 5.1, 5.5, 8.2, 12.1, 6.8, 3.8, 4.9, 7.3, 4.0], 4, hmCfg).flexGrow(1).minWidth(0)
+        ).spacing(12).width(Length.percent(100)),
+        BoxPlot([BoxGroup("Idle", [2.1, 2.4, 2.6, 2.9, 3.5]), BoxGroup("Drag", [5.2, 6.1, 6.8, 7.9, 11.4])], bpCfg),
+        Card(
+            SectionHeader("Sparkline"),
+            Sparkline(histSamples[0 .. 32], 42, true),
+            SectionHeader("WaveformView"),
+            WaveformView(waveSamples)
+        )
+    ).spacing(14).width(Length.percent(100)).alignItems(AlignItems.Stretch);
+}
+
+private Widget buildLayout(DemoAppState st) @trusted
+{
+    auto sh = &st.showcase;
+    AccordionSection[] acc = [
+        AccordionSection("First Section", Label("Animated reveal body inside stock Accordion.", LabelStyle.secondary).wrap(true)),
+        AccordionSection("Second Section", Label("Click headers to switch open section smoothly.", LabelStyle.secondary).wrap(true)),
+    ];
+
+    return VStack(
+        PageHeader("Layout & Containers", "Cards, GroupBox, SplitPane, Expander, Accordion, Toolbar, and StatusBar."),
+        Card(
+            CardHeader("Card + CardHeader", "Standard stock Card container with padding(14) and spacing(10)."),
+            GroupBox("GroupBox",
+                SettingRow("SettingRow Title", "Pairs label + description alongside a control.", SwitchControl(sh.swA, ""))
+            )
+        ),
+        Card(
+            SectionHeader("Draggable SplitPane"),
+            Container(
+                SplitPane("demo-split",
+                    hintSurface(VStack(Label("Left Pane", LabelStyle.headline), Label("Drag divider →", LabelStyle.caption)).padding(10), SurfaceRole.muted),
+                    hintSurface(VStack(Label("Right Pane", LabelStyle.headline), Label("Expands fluidly with flexGrow(1).", LabelStyle.secondary)).padding(10), SurfaceRole.card),
+                    sh.splitSize, false, 120f, 360f)
+            ).height(110).width(Length.percent(100))
+        ),
+        Card(
+            SectionHeader("Expander & Accordion"),
+            Expander("Expandable details", sh.expOpenA, Label("Smooth reveal animation built into `dui.layout.disclosure`.", LabelStyle.secondary).wrap(true), "Open by default"),
+            Expander("Collapsed initially", sh.expOpenB, Label("Hidden until toggled open.", LabelStyle.secondary).wrap(true), "Click to reveal"),
+            Accordion(acc, sh.accIdx)
+        ),
+        Card(
+            SectionHeader("Toolbar & StatusBar Preview"),
+            Toolbar(
+                Label("Toolbar (44px standard)", LabelStyle.headline),
+                Spacer(),
+                Badge("Stock", BadgeVariant.outline)
+            ),
+            StatusBar(Label("Ready · 0 issues", LabelStyle.tertiary), Label("v" ~ duiVersion, LabelStyle.tertiary))
+        )
+    ).spacing(14).width(Length.percent(100)).alignItems(AlignItems.Stretch);
+}
+
+private Widget buildNavAndOverlays(DemoAppState st) @trusted
+{
+    auto sh = &st.showcase;
+    MenuItemSpec[] popupItems = [
+        MenuItemSpec("Open in Explorer", () @safe { sh.lastAction = "Popup: Open"; }),
+        MenuItemSpec("Duplicate", () @safe { sh.lastAction = "Popup: Duplicate"; }),
+        MenuItemSpec("", null, false, false, true),
+        MenuItemSpec("Delete", () @safe { sh.lastAction = "Popup: Delete"; }, true),
+    ];
+
+    return VStack(
+        PageHeader("Navigation & Overlays", "Tabs, breadcrumbs, modal Dialog, PopupMenu, Tooltip, and coupled companion chrome."),
+        Card(
+            SectionHeader("TabView"),
+            TabView(["Overview", "Details", "History"], sh.tabIdx,
+                Label("Tab 1 content rendered via TabView + PageStack.", LabelStyle.secondary),
+                Label("Tab 2 content — zero custom overrides.", LabelStyle.secondary),
+                Label("Tab 3 content — stock DUI surfaces.", LabelStyle.secondary)
+            )
+        ),
+        Card(
+            SectionHeader("Breadcrumb"),
+            Breadcrumb(["Home", "dlang-supplemental", "dui", "demo"], (size_t idx) @safe {
+                sh.lastAction = "Breadcrumb idx " ~ to!string(idx);
+            })
+        ),
+        Card(
+            SectionHeader("Dialog, PopupMenu & Hover Tooltip"),
+            HStack(
+                Tooltip(StyledButton("Open Dialog", ButtonVariant.accent, () @safe { sh.dialogOpen = true; }), "Opens modal DUI Dialog overlay"),
+                StyledButton("Toggle PopupMenu", ButtonVariant.bordered, () @safe { sh.popupOpen = !sh.popupOpen.value; }),
+                StyledButton("Test BusyOverlay (800ms)", ButtonVariant.secondary, () @safe {
+                    if (st.onTestBusyOverlay !is null) st.onTestBusyOverlay();
+                })
+            ).spacing(10).flexWrap(FlexWrap.Wrap),
+            sh.popupOpen.value ? PopupMenu(sh.popupOpen, popupItems) : Container().height(0)
+        ),
+        Card(
+            SectionHeader("Coupled Companion & Pipe Bridge"),
+            VStack(
+                Container(
+                    CoupledCompanionChrome("Companion Panel",
+                        VStack(Label("Attached utility window chrome.", LabelStyle.secondary).wrap(true).width(Length.percent(100))).padding(10).width(Length.percent(100)),
+                        "IPC")
+                ).height(96).width(Length.percent(100)),
+                HStack(
+                    PipeBridgeVisual(20f, 36f, true),
+                    DetachToggleButton(sh.companionDetached ? PanelAttachment.detached : PanelAttachment.docked, () @safe {
+                        sh.companionDetached = !sh.companionDetached;
+                        if (st.onRequestRebuild !is null) st.onRequestRebuild();
+                    })
+                ).spacing(10).alignItems(AlignItems.Center)
+            ).spacing(10).width(Length.percent(100)).alignItems(AlignItems.Stretch)
+        ),
+        Dialog(sh.dialogOpen, "Stock DUI Dialog",
+            Label("Rendered via `dui.overlays.Dialog` over `SurfaceRole.dialogBackdrop`.", LabelStyle.body).wrap(true),
+            StyledButton("Close", ButtonVariant.bordered, () @safe { sh.dialogOpen = false; })
+        )
+    ).spacing(14).width(Length.percent(100)).alignItems(AlignItems.Stretch);
+}
+
+/// Build the revisitable "What's new" surface (`in-app-changelog` baseline).
+Widget buildWhatsNewCards(DemoAppState st) @trusted
+{
+    Widget[] sections;
+    foreach (ref rel; demoChangelogReleases)
+    {
+        auto hero = hintSurface(
+            VStack(
+                HStack(VectorIcon(lucideSparkles(), 16), Label("DUI Demo " ~ rel.version_, LabelStyle.caption)).spacing(6).alignItems(AlignItems.Center),
+                Label("What's new in " ~ rel.version_, LabelStyle.title2).margin(0),
+                Label(rel.summary, LabelStyle.secondary).wrap(true).width(Length.percent(100))
+            ).spacing(6).padding(16).width(Length.percent(100)),
+            SurfaceRole.listRowSelected, true, 10f
+        );
+        sections ~= hero;
+
+        foreach (ref item; rel.items)
+        {
+            const(IconGlyph)* ico = lucideSparkles();
+            switch (item.icon)
+            {
+            case "layers":   ico = lucideLayers(); break;
+            case "code":     ico = lucideCode(); break;
+            case "terminal": ico = lucideTerminal(); break;
+            case "palette":  ico = lucidePalette(); break;
+            case "settings": ico = lucideSettings(); break;
+            default: break;
+            }
+            Widget[] cardKids = [
+                HStack(
+                    hintSurface(HStack(VectorIcon(ico, 16)).padding(8), SurfaceRole.muted, false, 8f),
+                    VStack(
+                        Label(item.title, LabelStyle.headline).margin(0),
+                        Label(item.body, LabelStyle.secondary).wrap(true).width(Length.percent(100))
+                    ).spacing(3).flexGrow(1).alignItems(AlignItems.Stretch)
+                ).spacing(12).width(Length.percent(100)).alignItems(AlignItems.Start)
+            ];
+            if (item.settingTarget.length)
+            {
+                const target = item.settingTarget;
+                const cat = target == "settings.rendering" ? "rendering" : "updates";
+                cardKids ~= HStack(
+                    Spacer(),
+                    StyledButton(item.actionLabel.length ? item.actionLabel : "Open this setting",
+                        ButtonVariant.bordered, () @safe {
+                            st.whatsNewOpen = false;
+                            st.deepLinkToSetting(cat, target);
+                        })
+                ).width(Length.percent(100));
+            }
+            sections ~= Card(cardKids);
+        }
+
+        const url = rel.fullNotesUrl;
+        sections ~= HStack(
+            VectorIcon(lucideExternalLink(), 14),
+            Hyperlink("Read the full release notes on " ~ rel.fullNotesHost, () @safe {
+                if (st.onOpenExternal !is null) st.onOpenExternal(url);
+            }, LabelStyle.body, true)
+        ).spacing(6).alignItems(AlignItems.Center);
+    }
+    return VStack(sections).spacing(10).width(Length.percent(100)).alignItems(AlignItems.Stretch);
+}
+
+/// Embedded `SettingsShell` with Rendering Policy, What's New, and Updates & Diagnostics.
+Widget buildSettingsView(ref DuiApp app, DemoAppState st) @trusted
+{
+    static immutable SettingsCategorySpec[] cats = [
+        SettingsCategorySpec("rendering", "Rendering", "Font smoothing & 2D vector anti-aliasing.", null, "Filter rendering…"),
+        SettingsCategorySpec("whats-new", "What's new", "Highlights and release notes for DUI Demo.", null, "Filter highlights…"),
+        SettingsCategorySpec("updates", "Updates & Diagnostics", "Version, updates, debug info, and rotating logs.", null, "Filter diagnostics…"),
+    ];
+    SettingsCategorySpec[] withIcons = cats.dup;
+    withIcons[0].icon = lucidePalette();
+    withIcons[1].icon = lucideSparkles();
+    withIcons[2].icon = lucideRefreshCw();
+
+    Widget body;
+    switch (st.settingsShell.activeCategoryId)
+    {
+    case "whats-new":
+        body = VStack(
+            SwitchControl(st.showWhatsNewAfterUpdate, "Show What's new automatically after an update"),
+            buildWhatsNewCards(st)
+        ).spacing(12).width(Length.percent(100)).alignItems(AlignItems.Stretch);
+        break;
+    case "updates":
+        UpdatesDiagnosticsActions acts;
+        acts.onCheckForUpdates = st.onCheckUpdates;
+        acts.onInstallUpdate = st.onInstallUpdate;
+        acts.onOpenReleaseNotes = () @safe {
+            if (st.onOpenExternal !is null)
+                st.onOpenExternal(st.updatesModel.releaseNotesUrl);
+        };
+        acts.onCopyDebugInfo = st.onCopyDebugInfo;
+        acts.onExportDebugDump = st.onExportDebugDump;
+        acts.onOpenLogFile = st.onOpenLogFile;
+        acts.onOpenLogsFolder = st.onOpenLogsFolder;
+        body = UpdatesDiagnosticsSection(st.updatesModel, acts, st.autoCheckUpdates, st.verboseLogging, &st.deepLink);
+        break;
+    default:
+        body = RenderingSettingsCard(st.renderPolicy, (RenderPolicy next) @safe {
+            st.renderPolicy = next;
+            if (st.onRequestRebuild !is null) st.onRequestRebuild();
+        }, &st.deepLink, "settings.rendering", 720f);
+        break;
+    }
+
+    SettingsChromeActions chrome;
+    chrome.title = "Settings";
+    chrome.appBadge = "DUI Demo " ~ duiVersion;
+    chrome.onBack = () @safe { st.goSection(DemoSection.overview); };
+    chrome.isDark = st.isDark;
+    chrome.onToggleLightDark = () @safe {
+        st.isDark = !st.isDark;
+        app.theme.setMode(st.isDark ? ThemeMode.dark : ThemeMode.light);
+        if (st.onThemeSync !is null) st.onThemeSync();
+        if (st.onRequestRebuild !is null) st.onRequestRebuild();
+    };
+
+    return SettingsShell(withIcons, st.settingsShell, body, chrome,
+        (string) @safe { if (st.onRequestRebuild !is null) st.onRequestRebuild(); },
+        null, 224f, true, true);
+}

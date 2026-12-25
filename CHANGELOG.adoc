@@ -4,6 +4,19 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2026-12-24
 
+=== Official DUI Demo app, Craft-style Sandbox Builder, live Protobuf/gRPC RPC, and layout fixes (0.6.0)
+
+* Added standalone `demo/` desktop application (`dui-demo`) built inside the `dui` repository with zero consumer styling or theme overrides so every stock DUI widget can be browsed faithfully.
+* Launch mode chooser polls users between **Pure Component Showcase** (all 5 widget packages across 9 sections, including 13 chart types, waveforms, meters, TreeView, DataTable, ColorWheel, SettingsShell, What's New, and AppEssentials diagnostics/updater) and the **Craft-style Sandbox Builder** (Toolbox, Layers tree, Live Stage, Parent Canvas reparenting, Edit/Preview, Fluid/Desktop/Tablet/Phone viewports, Undo/Redo, `.dui.kdl`/`.json`/`.d` open & save/export).
+* Unsaved new designs prompt to save after 6 edits; pass `--no-save-prompt` to silence the prompt during agentic workflows.
+* Exposed `dui.builder.v1.BuilderService` (`demo/proto/dui_builder.proto`) alongside `dui.probe.UiProbeService` over `protorpc` (`pipe://`, `unix://`, `grpc://`, `tcp://`, `mem://`) with live UI-thread marshaling and `dui-demo rpc <verb> --json` CLI control (zero disk round-trips).
+* Added full brand icon family (`demo/assets/icons/dui-demo-{glyph,mark,glyph-mono}.svg`, multi-frame `.ico`, Win32 `.rc`/`.res`), Ibex NSIS packaging (`demo/installer.kdl`), cross-platform release workflow (`DuiDemo-<ver>-windows-x64-setup.exe`, portable archives, `SHA256SUMS`, `latest.json`), and WinGet manifest workflow (`DlangSupplemental.DuiDemo`).
+* Fixed stock layout overflow issues discovered by the Demo `--self-test` `auditLayout` sweep:
+  * `dui.controls.slider.Slider`: cleared `ProgressBar`'s `100%` width before `.flexGrow(1)` so `+` stays inside containers.
+  * `dui.controls.button.Hyperlink`: matched `.bold(alwaysAccent)` to the paint pass weight.
+  * `dui.layout.disclosure.Accordion`: replaced `.width(Length.percent(100))` on the header button beside the caret with `.flexGrow(1).minWidth(0)`.
+  * `dui.settings_shell.SettingsShell`: added `.minWidth(0)` on `rightPane` and embedded root so nested layouts never overflow.
+
 === Safe Sidebar/NavList/bindClick API, TagCloud closure fix, and Windows DWM frame chrome (0.4.1)
 
 * Fixed `TagCloud` (`dui.controls.select`) capturing the shared `foreach` loop index in its click closure, which caused clicking any tag chip to fire with the last index. Added a regression unit test covering all chips.

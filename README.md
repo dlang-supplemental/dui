@@ -54,6 +54,42 @@ Use `app.tap(x, y)` in tests (Down+Up). Buttons click on pointer Up.
 Engine package is **`dew`** only (legacy DUB `rmgui` was removed).
 DPI / whole-UI scale lives in **dew** (`import dew` re-exports `dew.scale`). Dui hosts inherit `App.contentScale` via `DuiApp.dew` — no separate dui scale API.
 
+## DUI Demo & Craft-style Builder
+
+This repository ships **`dui-demo`**, the official desktop showcase and Craft.js-inspired visual UI builder rendered strictly with stock `import dui;` defaults (zero consumer styling or theme overrides).
+
+### Install
+
+| Platform | Command |
+| --- | --- |
+| Windows (WinGet) | `winget install DlangSupplemental.DuiDemo` |
+| macOS / Linux (Homebrew) | `brew tap dlang-supplemental/tap && brew install dui-demo` |
+| Releases | [GitHub Releases](https://github.com/dlang-supplemental/dui/releases) |
+
+### Usage
+
+```sh
+dui-demo                               # Launch mode chooser (Pure Demo vs Sandbox Builder)
+dui-demo --mode=demo                   # Jump straight to stock component showcase
+dui-demo --mode=builder                # Launch Craft-style visual builder
+dui-demo --open=path/to/app.d          # Open an existing .dui.kdl, .json, or .d file in Builder
+dui-demo --mode=builder --no-save-prompt  # Silence the >6-edit save prompt for agentic runs
+dui-demo --self-test                   # Headless UI, auditLayout, and RPC smoke test
+```
+
+### Live Protobuf / gRPC Builder RPC
+
+While `dui-demo` is running, it hosts `dui.builder.v1.BuilderService` (`demo/proto/dui_builder.proto`) and `dui.probe.UiProbeService` over `protorpc` (`pipe://dui-demo-builder` on Windows, `unix:///tmp/dui-demo-builder.sock` on POSIX, or `--rpc=grpc://127.0.0.1:50095`):
+
+```sh
+dui-demo rpc state --json
+dui-demo rpc palette --json
+dui-demo rpc add StyledButton --parent=ROOT --prop=text="Save" --json
+dui-demo rpc update node-1 --prop=text="Updated" --json
+dui-demo rpc move node-1 node-3 --index=0 --json
+dui-demo rpc export kdl
+```
+
 ## Roadmap
 
 Engine gaps and shared priorities: [dew ROADMAP.adoc](https://github.com/dlang-supplemental/dew/blob/main/ROADMAP.adoc).

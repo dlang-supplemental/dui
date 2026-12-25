@@ -17,33 +17,88 @@ jobs:
         include:
           - os: ubuntu-latest
             triplet: linux-x64
+            cfg: application
           - os: ubuntu-24.04-arm
             triplet: linux-arm64
+            cfg: application
           - os: windows-latest
             triplet: windows-x64
+            cfg: windowed
           - os: windows-11-arm
             triplet: windows-arm64
+            cfg: windowed
           - os: macos-15
             triplet: macos-arm64
+            cfg: application
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - uses: dlang-community/setup-dlang@v2
         with:
           compiler: ldc-latest
-      - name: Build hello
-        run: dub build --compiler=ldc2 --build=release
-        working-directory: examples/hello
-      - name: Stage
+      - name: Stamp version
+        id: ver
         shell: bash
         run: |
-          mkdir -p "dist/${{ matrix.triplet }}"
-          cp examples/hello/dui-hello* "dist/${{ matrix.triplet }}/" 2>/dev/null || true
-          ls -la "dist/${{ matrix.triplet }}"
+          VER="$(tr -d '[:space:]' < VERSION)"
+          if [[ "${GITHUB_REF_TYPE}" == "tag" ]]; then
+            VER="${GITHUB_REF_NAME#v}"
+          fi
+          echo "ver=${VER}" >> "$GITHUB_OUTPUT"
+          echo "REL_VER=${VER}" >> "$GITHUB_ENV"
+      - name: Build dui-hello & dui-demo
+        shell: bash
+        run: |
+          dub build --root=examples/hello --compiler=ldc2 --build=release
+          dub build --root=demo --compiler=ldc2 --config=${{ matrix.cfg }} --build=release
+      - name: Package Windows x64 Ibex NSIS installer
+        if: matrix.triplet == 'windows-x64'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          choco install nsis --no-progress -y
+          $ibexWs  = Join-Path $env:RUNNER_TEMP 'ibex-ws'
+          $ibexSrc = Join-Path $ibexWs 'dev-centr\ibex-install-builder'
+          $kdlSrc  = Join-Path $ibexWs 'dlang-supplemental\kdl-d'
+          git clone --depth 1 https://github.com/dev-centr/ibex-install-builder.git $ibexSrc
+          git clone --depth 1 https://github.com/dlang-supplemental/kdl-d.git $kdlSrc
+          dub build --root="$ibexSrc" --compiler=ldc2 --build=release
+          dub build --root="$ibexSrc" -c osh-shim --compiler=ldc2 --build=release
+          $env:OSH_SHIM_STUB = Join-Path $ibexSrc 'osh-shim.exe'
+          $ibexExe = Join-Path $ibexSrc 'ibex.exe'
+          $stage = Join-Path $env:RUNNER_TEMP 'dui-demo-stage'
+          New-Item -ItemType Directory -Force -Path $stage, "dist/installers" | Out-Null
+          Copy-Item demo\dui-demo.exe, demo\assets\icons\dui-demo.ico, LICENSE, README.md, VERSION -Destination $stage -Force
+          $kdl = (Get-Content demo\installer.kdl -Raw) `
+            -replace 'version "[^"]+"', "version `"$env:REL_VER`"" `
+            -replace 'outFile "[^"]+"', "outFile `"DuiDemo-$env:REL_VER-windows-x64-setup.exe`""
+          [System.IO.File]::WriteAllText((Join-Path $stage 'installer.kdl'), $kdl, [System.Text.UTF8Encoding]::new($false))
+          & $ibexExe emit-update-config $stage "--out=$(Join-Path $stage 'update-config.kdl')" "--version=$env:REL_VER"
+          & $ibexExe build $stage --plugin=nsis
+          Copy-Item (Join-Path $stage "dist\DuiDemo-$env:REL_VER-windows-x64-setup.exe") "dist/installers/" -Force
+      - name: Stage archives
+        shell: bash
+        run: |
+          mkdir -p "dist/hello-${{ matrix.triplet }}" "dist/demo-${{ matrix.triplet }}"
+          cp examples/hello/dui-hello* "dist/hello-${{ matrix.triplet }}/" 2>/dev/null || true
+          cp demo/dui-demo* "dist/demo-${{ matrix.triplet }}/" 2>/dev/null || true
+          cp demo/assets/icons/dui-demo.ico "dist/demo-${{ matrix.triplet }}/" 2>/dev/null || true
+          cp LICENSE README.md VERSION "dist/demo-${{ matrix.triplet }}/" 2>/dev/null || true
       - uses: actions/upload-artifact@v7
         with:
           name: app-${{ matrix.triplet }}
-          path: dist/${{ matrix.triplet }}/**
+          path: dist/hello-${{ matrix.triplet }}/**
+          retention-days: 1
+      - uses: actions/upload-artifact@v7
+        with:
+          name: demo-${{ matrix.triplet }}
+          path: dist/demo-${{ matrix.triplet }}/**
+          retention-days: 1
+      - uses: actions/upload-artifact@v7
+        if: matrix.triplet == 'windows-x64'
+        with:
+          name: installer-${{ matrix.triplet }}
+          path: dist/installers/*
           retention-days: 1
 
   pack:
@@ -51,20 +106,72 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           path: slices
-      - name: Zip
+      - name: Pack archives, installers, SHA256SUMS & update feed
         shell: bash
         run: |
+          set -euo pipefail
           mkdir -p release
+          VER="${GITHUB_REF_NAME#v}"
+          shopt -s nullglob
+          for setup in slices/installer-*/*-setup.exe; do
+            cp -v "$setup" release/
+          done
           for d in slices/app-*; do
             trip=${d#slices/app-}
             (cd "$d" && zip -r "../../release/dui-hello-${trip}.zip" .)
           done
+          for d in slices/demo-*; do
+            trip=${d#slices/demo-}
+            if [[ "$trip" == windows-* ]]; then
+              (cd "$d" && zip -r "../../release/dui-demo-${VER}-${trip}.zip" .)
+            else
+              tar -czf "release/dui-demo-${VER}-${trip}.tar.gz" -C "$d" .
+            fi
+          done
+          (cd release && sha256sum * > SHA256SUMS)
+          git clone --depth 1 https://github.com/dev-centr/app-essentials.git "$RUNNER_TEMP/app-essentials"
+          node "$RUNNER_TEMP/app-essentials/scripts/emit-update-feed.mjs" \
+            --app dui-demo --version "$VER" --repo dlang-supplemental/dui --tag "v$VER" \
+            --artifacts-dir release --out-dir release || true
+          ls -la release
       - uses: softprops/action-gh-release@v3
         with:
+          name: DUI & DUI Demo ${{ github.ref_name }}
           files: release/*
           generate_release_notes: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  publish-winget:
+    name: Publish Winget Package
+    needs: pack
+    if: startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check WINGET_TOKEN
+        id: gate
+        env:
+          WINGET_TOKEN: ${{ secrets.WINGET_TOKEN }}
+        run: |
+          if [ -z "${WINGET_TOKEN:-}" ]; then
+            echo "::warning::WINGET_TOKEN secret missing — skipping winget update."
+            echo "ok=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "ok=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Submit to microsoft/winget-pkgs
+        if: steps.gate.outputs.ok == 'true'
+        continue-on-error: true
+        uses: vedantmgoyal9/winget-releaser@v2
+        with:
+          identifier: DlangSupplemental.DuiDemo
+          installers-regex: 'DuiDemo-.*-windows-x64-setup\.exe$'
+          release-tag: ${{ github.ref_name }}
+          token: ${{ secrets.WINGET_TOKEN }}
+          fork-user: AMDphreak

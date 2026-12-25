@@ -1,0 +1,361 @@
+/// Top-level application state, navigation, and persistent settings for DUI Demo.
+module dui_demo.state;
+
+import dui;
+import dui.settings_shell : SettingsShellState;
+import dui.updates_diagnostics : UpdatesDiagnosticsModel;
+import dui_demo.builder_model : BuilderState;
+import dui_demo.changelog_data : activeChangelogVersion;
+import std.file : exists, mkdirRecurse, readText, write;
+import std.json : JSONType, JSONValue, parseJSON;
+import std.path : buildPath, dirName;
+import std.process : environment;
+import std.string : strip;
+
+/// Top-level application mode chosen at launch (or via `--mode=...`).
+enum AppMode : ubyte
+{
+    launcher,
+    demo,
+    builder,
+}
+
+/// Sections in the Pure Stock DUI Component Showcase.
+enum DemoSection : ubyte
+{
+    overview,
+    buttons,
+    inputs,
+    selects,
+    display,
+    collectionsCharts,
+    layout,
+    navOverlays,
+    settings,
+}
+
+static immutable string[9] demoSectionLabels = [
+    "Overview",
+    "Buttons & Actions",
+    "Inputs & Toggles",
+    "Selects & Pickers",
+    "Display & Status",
+    "Collections & Charts",
+    "Layout & Containers",
+    "Nav & Overlays",
+    "Settings",
+];
+
+static immutable string[9] demoSectionIds = [
+    "overview",
+    "buttons",
+    "inputs",
+    "selects",
+    "display",
+    "collections-charts",
+    "layout",
+    "nav-overlays",
+    "settings",
+];
+
+/// Interactive widget state used by the Pure Stock DUI Component Showcase.
+struct ShowcaseState
+{
+    State!size_t clickCount = State!size_t(0);
+    State!bool recording = State!bool(false);
+    State!bool splitMenuOpen = State!bool(false);
+    State!bool swA = State!bool(true);
+    State!bool swB = State!bool(false);
+    State!bool chkA = State!bool(true);
+    State!bool chkB = State!bool(false);
+    TriState triState = TriState.indeterminate;
+    State!string textInput = State!string("Hello DUI");
+    State!string fieldBoxText = State!string("");
+    State!string searchText = State!string("");
+    State!string areaText = State!string("Multi-line editable text area\nrendering pure stock DUI styling.");
+    string renameTitle = "Editable Document Title";
+    bool renamingTitle;
+    State!float sliderVal = State!float(45f);
+    int stepperVal = 4;
+    float rangeVal = 60f;
+    State!size_t radioIdx = State!size_t(0);
+
+    State!size_t segIdx = State!size_t(0);
+    State!size_t comboIdx = State!size_t(1);
+    State!bool comboOpen = State!bool(false);
+    State!bool selectOpen = State!bool(false);
+    size_t selectIdx = 0;
+    size_t compoundIdx = 0;
+    size_t modeIdx = 1;
+    bool modeSliderOn = false;
+    bool chipSelectedA = true;
+    bool chipSelectedB = false;
+    size_t pickedTag = 0;
+    bool accentEnabled = false;
+    ColorRgba pickedColor = ColorRgba.rgb(0xB0, 0x39, 0x31);
+    ColorPickerState colorWheelState = new ColorPickerState();
+    FontSizePickerState fontSizeState = new FontSizePickerState();
+    int previewFontSize = 14;
+    string activeIconChoice = "current";
+
+    State!size_t listIdx = State!size_t(1);
+    State!size_t tableRow = State!size_t(0);
+    string selectedTreeId = "controls";
+    string[] expandedTreeIds = ["controls", "display"];
+    State!bool expOpenA = State!bool(true);
+    State!bool expOpenB = State!bool(false);
+    State!size_t accIdx = State!size_t(0);
+    State!float splitSize = State!float(210f);
+    float threeLeft = 170f;
+    float threeRight = 180f;
+    State!float scrollY = State!float(0f);
+
+    State!size_t tabIdx = State!size_t(0);
+    State!bool dialogOpen = State!bool(false);
+    State!bool popupOpen = State!bool(false);
+    bool companionDetached = false;
+    string lastAction = "Ready.";
+
+    void bindAll(ref DuiApp app) @safe
+    {
+        app.bind(clickCount);
+        app.bind(recording);
+        app.bind(splitMenuOpen);
+        app.bind(swA);
+        app.bind(swB);
+        app.bind(chkA);
+        app.bind(chkB);
+        app.bind(textInput);
+        app.bind(fieldBoxText);
+        app.bind(searchText);
+        app.bind(areaText);
+        app.bind(sliderVal);
+        app.bind(radioIdx);
+        app.bind(segIdx);
+        app.bind(comboIdx);
+        app.bind(comboOpen);
+        app.bind(selectOpen);
+        app.bind(listIdx);
+        app.bind(tableRow);
+        app.bind(expOpenA);
+        app.bind(expOpenB);
+        app.bind(accIdx);
+        app.bind(splitSize);
+        app.bind(scrollY);
+        app.bind(tabIdx);
+        app.bind(dialogOpen);
+        app.bind(popupOpen);
+    }
+}
+
+/// Persisted user preferences (`%LOCALAPPDATA%\dlang-supplemental\dui-demo\config.json`).
+struct DemoConfig
+{
+    string lastSeenChangelogVersion;
+    bool showWhatsNewAfterUpdate = true;
+    bool autoCheckUpdates = true;
+    bool verboseLogging = false;
+    string lastThemeMode = ""; /// "" = follow OS / default light
+}
+
+string demoConfigDir() @safe
+{
+    version (Windows)
+    {
+        auto base = environment.get("LOCALAPPDATA", "");
+        if (!base.length)
+            base = environment.get("USERPROFILE", ".");
+        return buildPath(base, "dlang-supplemental", "dui-demo");
+    }
+    else
+    {
+        auto xdg = environment.get("XDG_CONFIG_HOME", "");
+        if (xdg.length)
+            return buildPath(xdg, "dlang-supplemental", "dui-demo");
+        auto home = environment.get("HOME", ".");
+        return buildPath(home, ".config", "dlang-supplemental", "dui-demo");
+    }
+}
+
+string demoConfigPath() @safe
+{
+    return buildPath(demoConfigDir(), "config.json");
+}
+
+DemoConfig loadDemoConfig() @trusted
+{
+    DemoConfig cfg;
+    const p = demoConfigPath();
+    if (!exists(p))
+    {
+        // Fresh install: silently initialize lastSeenChangelogVersion so launch chooser is unobstructed.
+        cfg.lastSeenChangelogVersion = activeChangelogVersion();
+        saveDemoConfig(cfg);
+        return cfg;
+    }
+    try
+    {
+        auto j = parseJSON(readText(p));
+        if (j.type == JSONType.object)
+        {
+            if (auto v = "lastSeenChangelogVersion" in j.object)
+                if (v.type == JSONType.string)
+                    cfg.lastSeenChangelogVersion = v.str;
+            if (auto v = "showWhatsNewAfterUpdate" in j.object)
+                if (v.type == JSONType.true_ || v.type == JSONType.false_)
+                    cfg.showWhatsNewAfterUpdate = v.boolean;
+            if (auto v = "autoCheckUpdates" in j.object)
+                if (v.type == JSONType.true_ || v.type == JSONType.false_)
+                    cfg.autoCheckUpdates = v.boolean;
+            if (auto v = "verboseLogging" in j.object)
+                if (v.type == JSONType.true_ || v.type == JSONType.false_)
+                    cfg.verboseLogging = v.boolean;
+            if (auto v = "lastThemeMode" in j.object)
+                if (v.type == JSONType.string)
+                    cfg.lastThemeMode = v.str;
+        }
+    }
+    catch (Exception)
+    {
+    }
+    return cfg;
+}
+
+void saveDemoConfig(const ref DemoConfig cfg) @trusted
+{
+    try
+    {
+        const p = demoConfigPath();
+        const dir = dirName(p);
+        if (!exists(dir))
+            mkdirRecurse(dir);
+        JSONValue[string] jm;
+        jm["lastSeenChangelogVersion"] = JSONValue(cfg.lastSeenChangelogVersion);
+        jm["showWhatsNewAfterUpdate"] = JSONValue(cfg.showWhatsNewAfterUpdate);
+        jm["autoCheckUpdates"] = JSONValue(cfg.autoCheckUpdates);
+        jm["verboseLogging"] = JSONValue(cfg.verboseLogging);
+        jm["lastThemeMode"] = JSONValue(cfg.lastThemeMode);
+        write(p, JSONValue(jm).toPrettyString() ~ "\n");
+    }
+    catch (Exception)
+    {
+    }
+}
+
+/// Complete mutable state for a running DUI Demo instance.
+final class DemoAppState
+{
+    AppMode mode = AppMode.launcher;
+    PageNavigator!DemoSection nav;
+    DeepLinkController deepLink;
+    SettingsShellState settingsShell;
+    RenderPolicy renderPolicy;
+    ShowcaseState showcase;
+    BuilderState builder;
+    DemoConfig config;
+    State!bool autoCheckUpdates = State!bool(true);
+    State!bool verboseLogging = State!bool(false);
+    State!bool showWhatsNewAfterUpdate = State!bool(true);
+    State!bool whatsNewOpen = State!bool(false);
+    UpdatesDiagnosticsModel updatesModel;
+    string rpcEndpoint;
+    bool isDark;
+    bool saveAsInProgress;
+
+    /// Host callbacks populated by `win32_host.d` or headless tests.
+    void delegate() @trusted onRequestOpenFile;
+    void delegate() @trusted onRequestSaveFile;
+    void delegate() @trusted onRequestSaveFileAs;
+    void delegate() @trusted onRequestExportD;
+    void delegate(string text) @trusted onCopyText;
+    void delegate(string urlOrPath) @trusted onOpenExternal;
+    void delegate() @trusted onCheckUpdates;
+    void delegate() @trusted onInstallUpdate;
+    void delegate() @trusted onCopyDebugInfo;
+    void delegate() @trusted onExportDebugDump;
+    void delegate() @trusted onOpenLogFile;
+    void delegate() @trusted onOpenLogsFolder;
+    void delegate() @trusted onTestBusyOverlay;
+    void delegate() @trusted onVerboseChanged;
+    void delegate() @trusted onThemeSync;
+    void delegate() @trusted onRequestRebuild;
+
+    this(bool skipConfigDisk = false) @safe
+    {
+        nav.initRoot(DemoSection.overview, "Showcase");
+        settingsShell.activeCategoryId = "rendering";
+        builder.initWithTemplate("settings_form", true);
+        if (!skipConfigDisk)
+        {
+            config = loadDemoConfig();
+            autoCheckUpdates = config.autoCheckUpdates;
+            verboseLogging = config.verboseLogging;
+            showWhatsNewAfterUpdate = config.showWhatsNewAfterUpdate;
+            const curVer = activeChangelogVersion();
+            if (config.lastSeenChangelogVersion.length
+                && config.lastSeenChangelogVersion != curVer
+                && config.showWhatsNewAfterUpdate)
+            {
+                whatsNewOpen = true;
+                config.lastSeenChangelogVersion = curVer;
+                saveDemoConfig(config);
+            }
+        }
+        else
+        {
+            config.lastSeenChangelogVersion = activeChangelogVersion();
+        }
+        updatesModel.appName = "DUI Demo";
+        updatesModel.currentVersion = duiVersion;
+        updatesModel.buildId = duiVersion;
+        updatesModel.toolkit = "dui " ~ duiVersion ~ " / dew " ~ dewVersion;
+        updatesModel.daemonStatus = "standalone";
+        updatesModel.releaseNotesUrl = "https://github.com/dlang-supplemental/dui/releases/tag/v" ~ duiVersion;
+    }
+
+    void bindAll(ref DuiApp app) @safe
+    {
+        showcase.bindAll(app);
+        app.bind(autoCheckUpdates);
+        app.bind(verboseLogging);
+        app.bind(showWhatsNewAfterUpdate);
+        app.bind(whatsNewOpen);
+        app.bind(settingsShell.globalSearch);
+        app.bind(settingsShell.pageSearch);
+        app.bind(showcase.scrollY);
+        onRequestRebuild = () @trusted { app.requestRebuild(); };
+    }
+
+    DemoSection currentSection() const @safe @nogc pure nothrow
+    {
+        return nav.currentRoute();
+    }
+
+    void goSection(DemoSection sec) @safe
+    {
+        mode = AppMode.demo;
+        nav.navigate(sec, sec == DemoSection.overview ? ["Showcase"] : ["Showcase", demoSectionLabels[cast(size_t) sec]]);
+        if (onRequestRebuild !is null)
+            onRequestRebuild();
+    }
+
+    void deepLinkToSetting(string catId, string anchorId) @safe
+    {
+        mode = AppMode.demo;
+        deepLink.jumpTo(anchorId, () @safe {
+            nav.navigate(DemoSection.settings, ["Showcase", "Settings"]);
+            settingsShell.selectCategory(catId);
+        });
+        if (onRequestRebuild !is null)
+            onRequestRebuild();
+    }
+
+    void persistConfig() @safe
+    {
+        config.autoCheckUpdates = autoCheckUpdates.value;
+        config.verboseLogging = verboseLogging.value;
+        config.showWhatsNewAfterUpdate = showWhatsNewAfterUpdate.value;
+        config.lastThemeMode = isDark ? "dark" : "light";
+        saveDemoConfig(config);
+    }
+}

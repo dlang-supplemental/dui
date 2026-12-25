@@ -156,7 +156,7 @@ Widget Accordion(AccordionSection[] sections, ref State!size_t openIndex) @trust
         const isOpen = openIndex.value == idx;
         auto caret = Icon(isOpen ? lucideChevronDown() : lucideChevronRight(), 14).width(14).height(14);
         auto hdr = StyledButton(sec.title, ButtonVariant.plain,
-            makeAccordionToggleHandler(ptr, idx), false, isOpen).width(Length.percent(100));
+            makeAccordionToggleHandler(ptr, idx), false, isOpen).flexGrow(1).minWidth(0);
         rows ~= HStack(caret, hdr).spacing(6).alignItems(AlignItems.Center).width(Length.percent(100));
         const akey = "accordion:" ~ sec.title.idup;
         const progress = revealProgress(akey, isOpen);

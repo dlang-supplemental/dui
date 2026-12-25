@@ -1,0 +1,61 @@
+name "dui-demo"
+description "Official stock DUI component showcase and Craft-style interactive UI builder"
+authors "amdphreak"
+copyright "Copyright © 2026, dlang-supplemental contributors"
+license "BSL-1.0"
+version "0.6.0"
+
+targetType "executable"
+targetName "dui-demo"
+sourcePaths "source"
+importPaths "source"
+stringImportPaths ".." "." "assets/icons"
+copyFiles "assets/icons/dui-demo.ico"
+
+dependency "dui" path=".."
+dependency "dew" version="~>0.1.25"
+dependency "protorpc" version="~>0.1.1"
+dependency "tgc" version="~>0.2.0"
+dependency "app-essentials" repository="git+https://github.com/dev-centr/app-essentials.git" version="ea359818b357652d000018c0b19161c1534e892d"
+
+configuration "windowed" {
+	targetType "executable"
+	targetName "dui-demo"
+	mainSourceFile "source/app.d"
+	versions "DuiDemoWindowed" "Tgc_default"
+	sourceFiles "assets/icons/dui-demo.res" platform="windows"
+	lflags "/SUBSYSTEM:WINDOWS" "/ENTRY:wmainCRTStartup" platform="windows-ldc"
+	libs "user32" "gdi32" "advapi32" "shell32" "ole32" "comdlg32" "dwmapi" "winhttp" platform="windows"
+}
+
+configuration "application" {
+	targetType "executable"
+	targetName "dui-demo"
+	mainSourceFile "source/app.d"
+	versions "DewHeadless" "Tgc_default"
+	excludedSourceFiles "source/dui_demo/win32_host.d"
+}
+
+configuration "unittest" {
+	targetType "library"
+	versions "DewHeadless" "Tgc_default" "DewTestProbe" "UiTestProbe"
+	excludedSourceFiles "source/app.d" "source/dui_demo/win32_host.d"
+}
+
+configuration "test-probe" {
+	targetType "executable"
+	targetName "dui-demo-probe"
+	mainSourceFile "source/app.d"
+	versions "DewHeadless" "Tgc_default" "DewTestProbe" "UiTestProbe"
+	excludedSourceFiles "source/dui_demo/win32_host.d"
+}
+
+configuration "minimal" {
+	targetType "executable"
+	targetName "dui-demo-minimal"
+	mainSourceFile "source/app.d"
+	versions "DewHeadless" "DewNoRemote" "ProtorpcNoNetwork" "Tgc_default"
+	subConfiguration "dui" "minimal"
+	subConfiguration "protorpc" "minimal"
+	excludedSourceFiles "source/dui_demo/win32_host.d"
+}

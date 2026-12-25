@@ -1,0 +1,38 @@
+installer {
+    name "DUI Demo"
+    version "0.6.0"
+    id "org.dlangsupplemental.DuiDemo"
+    publisher "dlang-supplemental"
+    description "Official stock DUI component showcase and Craft-style interactive UI builder"
+    plugin "nsis"
+    app-kind "gui"
+    exe "dui-demo.exe"
+    path-mode "shim"
+    shim-scope "user"
+    updates {
+        channel "stable"
+        repo "dlang-supplemental/dui"
+        feed "https://github.com/dlang-supplemental/dui/releases/latest/download/latest.json"
+        winget-id "DlangSupplemental.DuiDemo"
+    }
+    extras {
+        installDir "$LOCALAPPDATA\\Programs\\DuiDemo"
+        outFile "DuiDemo-0.6.0-windows-x64-setup.exe"
+        startMenuName "DUI Demo"
+        startMenuComment "Official stock DUI component showcase and interactive builder"
+        productCode "{9E2A4D18-7B3C-4F62-8A15-3C6E9D2B4F01}"
+        requestExecutionLevel "user"
+        upgradeCode "{4F7C1B92-2D84-4A56-B309-8E1D6A4C2E77}"
+    }
+    files {
+        file "dui-demo.exe"
+        file "dui-demo.ico"
+        file "update-config.kdl"
+        file "LICENSE"
+        file "README.md"
+        file "VERSION"
+    }
+    shims {
+        shim "dui-demo" target="dui-demo.exe"
+    }
+}

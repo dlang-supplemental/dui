@@ -188,7 +188,7 @@ Widget Hyperlink(const(char)[] label, ClickHandler onClick,
         size = 10;
     auto w = Button(label)
         .fontSize(size)
-        .bold(false)
+        .bold(alwaysAccent)
         .paddingXY(2, 2)
         .height(22);
     w = applyButtonBase(w, false, 2f);

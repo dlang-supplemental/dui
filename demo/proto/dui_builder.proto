@@ -1,0 +1,151 @@
+syntax = "proto3";
+
+package dui.builder.v1;
+
+message Empty {}
+
+message PropEntry {
+  string key = 1;
+  string value = 2;
+}
+
+message PropSpecMsg {
+  string key = 1;
+  string label = 2;
+  string kind = 3; // "str" | "num" | "boolean" | "enumChoice" | "color"
+  string default_value = 4;
+  repeated string enum_values = 5;
+  double min_val = 6;
+  double max_val = 7;
+  double step = 8;
+}
+
+message ComponentSpecMsg {
+  string type = 1;
+  string display_name = 2;
+  string category = 3;
+  bool is_canvas = 4;
+  repeated PropSpecMsg props = 5;
+}
+
+message BuilderNodeMsg {
+  string id = 1;
+  string type = 2;
+  string display_name = 3;
+  bool is_canvas = 4;
+  string parent_id = 5;
+  repeated string child_ids = 6;
+  repeated PropEntry props = 7;
+  bool hidden = 8;
+}
+
+message BuilderStateResponse {
+  string app_mode = 1;          // "launcher" | "demo" | "builder"
+  string editor_mode = 2;       // "edit" | "preview"
+  string stage_tab = 3;         // "canvas" | "code"
+  string viewport = 4;          // "fluid" | "desktop" | "tablet" | "phone"
+  string root_id = 5;
+  string selected_node_id = 6;
+  repeated BuilderNodeMsg nodes = 7;
+  uint64 revision = 8;
+  bool is_new_unsaved = 9;
+  uint32 unsaved_change_count = 10;
+  bool save_prompt_open = 11;
+  bool silence_save_prompt = 12;
+  string file_path = 13;
+  bool can_undo = 14;
+  bool can_redo = 15;
+  string theme_mode = 16;       // "light" | "dark"
+}
+
+message PaletteResponse {
+  repeated ComponentSpecMsg items = 1;
+}
+
+message AddNodeRequest {
+  string parent_id = 1;
+  string type = 2;
+  int32 index = 3;              // -1 = append
+  string display_name = 4;
+  repeated PropEntry props = 5;
+}
+
+message UpdatePropsRequest {
+  string node_id = 1;
+  repeated PropEntry props = 2;
+  string display_name = 3;
+  bool has_hidden = 4;
+  bool hidden = 5;
+  bool has_is_canvas = 6;
+  bool is_canvas = 7;
+}
+
+message MoveNodeRequest {
+  string node_id = 1;
+  string target_parent_id = 2;
+  int32 index = 3;              // -1 = append
+}
+
+message DeleteNodeRequest {
+  string node_id = 1;
+}
+
+message SelectNodeRequest {
+  string node_id = 1;
+}
+
+message SetEditorModeRequest {
+  string app_mode = 1;          // optional: "launcher" | "demo" | "builder"
+  string editor_mode = 2;       // optional: "edit" | "preview"
+  string stage_tab = 3;         // optional: "canvas" | "code"
+  string viewport = 4;          // optional: "fluid" | "desktop" | "tablet" | "phone"
+  string theme_mode = 5;        // optional: "light" | "dark"
+}
+
+message LoadDocumentRequest {
+  string format = 1;            // "kdl" | "json" | "d"
+  string content = 2;
+  string file_path = 3;
+  bool is_new_unsaved = 4;
+}
+
+message ExportDocumentRequest {
+  string format = 1;            // "kdl" | "json" | "d"
+}
+
+message ExportDocumentResponse {
+  bool ok = 1;
+  string format = 2;
+  string content = 3;
+  string message = 4;
+}
+
+message SaveFileRequest {
+  string file_path = 1;
+  string format = 2;            // optional: inferred from path if empty
+}
+
+message BuilderMutationResponse {
+  bool ok = 1;
+  string message = 2;
+  string node_id = 3;
+  uint64 revision = 4;
+  uint32 unsaved_change_count = 5;
+  bool save_prompt_open = 6;
+}
+
+service BuilderService {
+  rpc GetState(Empty) returns (BuilderStateResponse);
+  rpc ListPalette(Empty) returns (PaletteResponse);
+  rpc AddNode(AddNodeRequest) returns (BuilderMutationResponse);
+  rpc UpdateProps(UpdatePropsRequest) returns (BuilderMutationResponse);
+  rpc MoveNode(MoveNodeRequest) returns (BuilderMutationResponse);
+  rpc DeleteNode(DeleteNodeRequest) returns (BuilderMutationResponse);
+  rpc SelectNode(SelectNodeRequest) returns (BuilderMutationResponse);
+  rpc SetEditorMode(SetEditorModeRequest) returns (BuilderMutationResponse);
+  rpc Undo(Empty) returns (BuilderMutationResponse);
+  rpc Redo(Empty) returns (BuilderMutationResponse);
+  rpc LoadDocument(LoadDocumentRequest) returns (BuilderMutationResponse);
+  rpc ExportDocument(ExportDocumentRequest) returns (ExportDocumentResponse);
+  rpc SaveFile(SaveFileRequest) returns (BuilderMutationResponse);
+}

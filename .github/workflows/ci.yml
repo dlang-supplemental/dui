@@ -50,3 +50,28 @@ jobs:
         working-directory: dui/examples/hello
       - run: dub build --compiler=ldc2 --build=release
         working-directory: dui/examples/gallery
+      - name: Test dui-demo
+        run: dub test --compiler=ldc2
+        working-directory: dui/demo
+      - name: Build dui-demo (test-probe & minimal)
+        shell: bash
+        working-directory: dui/demo
+        run: |
+          dub build --compiler=ldc2 --config=test-probe
+          dub build --compiler=ldc2 --config=minimal
+      - name: Build & self-test dui-demo (POSIX)
+        if: runner.os != 'Windows'
+        shell: bash
+        working-directory: dui/demo
+        run: |
+          dub build --compiler=ldc2 --config=application --build=release
+          ./dui-demo --self-test
+      - name: Build & self-test dui-demo (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        working-directory: dui/demo
+        run: |
+          dub build --compiler=ldc2 --config=windowed --build=release
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $p = Start-Process -FilePath .\dui-demo.exe -ArgumentList '--self-test' -Wait -PassThru -NoNewWindow
+          exit $p.ExitCode
