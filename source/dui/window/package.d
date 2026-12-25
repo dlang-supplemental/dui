@@ -2,6 +2,7 @@
 module dui.window;
 
 public import dui.window.coupled_companion;
+public import dui.window.demo_registry;
 public import dui.window.detachable;
 public import dui.window.font_defaults;
 public import dui.window.frame_chrome;

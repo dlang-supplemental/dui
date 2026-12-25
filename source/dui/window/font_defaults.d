@@ -4,6 +4,7 @@ module dui.window.font_defaults;
 import dew.backend.font : registerUiFontFamily, setDefaultUiFontFamily;
 import dew.backend.win32_text : registerWin32SmoothFontFile;
 import dui.theme : defaultDuiFontFallbacks, defaultDuiFontFamily;
+import dui.window.demo_registry : duiDemoSharedFontsDir;
 import std.file : exists, getcwd, read, thisExePath;
 import std.path : buildPath, dirName;
 
@@ -72,6 +73,9 @@ bool loadDuiDefaultFonts(const(string)[] extraDirs = null) @trusted nothrow
             buildPath(cwd, "assets", "fonts"),
             buildPath(cwd, "..", "assets", "fonts"),
         ];
+        const sharedFonts = duiDemoSharedFontsDir();
+        if (sharedFonts.length)
+            searchDirs ~= sharedFonts;
 
         bool loadedAny = false;
         foreach (base; searchDirs)

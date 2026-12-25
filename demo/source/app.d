@@ -1,20 +1,20 @@
-/// Entry point for DUI Demo — official stock DUI component showcase & Craft-style Builder.
+/// Entry point for pure DUI Demo — official stock DUI component showcase
+/// with local-only Docker-safe version switching, deep-link CLI flags, and DUI Designer cross-launch.
 module app;
 
 import app_essentials;
 import dew;
-import dew.inspect : auditLayout, LayoutIssue;
+import dew.inspect : auditLayout;
 import dui;
-import dui.probe : DuiProbeBridge;
 import dui.updates_diagnostics : UpdatesDiagnosticsModel;
-import dui_demo.builder_io : inferDocFormat, loadDocumentFromFile, saveDocumentToFile;
-import dui_demo.builder_model : BuilderDocument, makeTemplateDocument;
-import dui_demo.builder_rpc;
+import dui.window.demo_registry : currentDuiPlatformTriplet, discoverLocalDemoVersions,
+    launchDemoVersion, launchDuiDesigner, RegisteredDemoVersion, registerLocalDemoVersion;
 import dui_demo.demo_splash : makeDuiDemoSplashConfig;
 import dui_demo.state;
 import dui_demo.ui_root : buildDemoRoot;
 import std.conv : to;
-import std.file : exists, mkdirRecurse, write;
+import std.file : exists, mkdirRecurse, thisExePath, write;
+import std.json : JSONValue;
 import std.path : buildPath;
 import std.stdio : stderr, writeln;
 import std.string : startsWith, strip, toLower;
@@ -24,7 +24,8 @@ version (Windows)
 {
     version (DuiDemoWindowed)
     {
-        import dui_demo.win32_host : attachParentConsoleForCli, renderOffscreenPng, Win32DemoHost;
+        import dui_demo.win32_host : attachParentConsoleForCli, installDemoStartMenuShortcut,
+            removeDemoStartMenuShortcut, renderOffscreenPng, Win32DemoHost;
         enum bool useWin32Host = true;
     }
     else
@@ -66,27 +67,22 @@ private AppEssentials initEssentials(DemoAppState st) @trusted
     info.buildId = duiVersion;
     info.toolkit = "dui " ~ duiVersion ~ " / dew " ~ dewVersion;
     info.repoSlug = "dlang-supplemental/dui";
-    info.wingetId = "DlangSupplemental.DuiDemo";
+    info.wingetId = "DlangSupplemental.DuiDesigner";
     info.feedUrl = "https://github.com/dlang-supplemental/dui/releases/latest/download/latest.json";
 
     auto mgr = new AppEssentials(info, st.verboseLogging.value);
     mgr.extraDebugFieldsProvider = () {
         string[string] extra;
-        extra["Mode"] = to!string(st.mode);
-        extra["RPC Endpoint"] = st.rpcEndpoint.length ? st.rpcEndpoint : "disabled";
-        extra["Builder Nodes"] = to!string(st.builder.doc.nodes.length);
-        extra["Save Prompt Silenced"] = st.builder.silenceSavePrompt ? "true" : "false";
+        extra["Section"] = demoSectionIds[cast(size_t) st.currentSection()];
+        extra["Local Versions"] = to!string(st.localVersions.length);
+        extra["Platform"] = currentDuiPlatformTriplet();
         return extra;
     };
     auto snap = mgr.snapshot();
     projectSnapshot(&st.updatesModel, snap);
 
-    st.onCopyText = (string text) @trusted {
-        copyTextToClipboard(text);
-    };
-    st.onOpenExternal = (string urlOrPath) @trusted {
-        openPathExternal(urlOrPath);
-    };
+    st.onCopyText = (string text) @trusted { copyTextToClipboard(text); };
+    st.onOpenExternal = (string urlOrPath) @trusted { openPathExternal(urlOrPath); };
     st.onCopyDebugInfo = () @trusted {
         const ok = mgr.copyDebugInfo();
         st.updatesModel.feedbackMessage = ok ? "Copied redacted debug report to clipboard." : "Clipboard copy failed.";
@@ -104,12 +100,8 @@ private AppEssentials initEssentials(DemoAppState st) @trusted
         }
         if (st.onRequestRebuild !is null) st.onRequestRebuild();
     };
-    st.onOpenLogFile = () @trusted {
-        mgr.openLogFile();
-    };
-    st.onOpenLogsFolder = () @trusted {
-        mgr.openLogsFolder();
-    };
+    st.onOpenLogFile = () @trusted { mgr.openLogFile(); };
+    st.onOpenLogsFolder = () @trusted { mgr.openLogsFolder(); };
     st.onCheckUpdates = () @trusted {
         import core.thread : Thread;
         st.updatesModel.busy = true;
@@ -142,31 +134,37 @@ private AppEssentials initEssentials(DemoAppState st) @trusted
 
 private void printHelp() @trusted
 {
-    writeln("DUI Demo ", duiVersion, " — Official stock DUI component showcase & Craft-style Builder");
+    writeln("DUI Demo ", duiVersion, " — Official pure-stock DUI component showcase");
     writeln();
     writeln("Usage:");
     writeln("  dui-demo [options]");
-    writeln("  dui-demo rpc <verb> [--endpoint=<uri>] [--json] ...");
     writeln();
     writeln("Options:");
-    writeln("  --mode=ask|demo|builder   Launch mode (default: ask — polls user at launch)");
-    writeln("  --open=<path>             Open .dui.kdl, .kdl, .json, or .d file directly in Builder");
-    writeln("  --no-save-prompt          Silence the >6-edit save prompt on new unsaved designs");
-    writeln("  --no-splash               Skip the artistic launch splash overlay at startup");
-    writeln("  --splash-ms=<ms>          Minimum visible duration for launch splash (default: 950)");
-    writeln("  --rpc=<uri>               Builder RPC endpoint (default: ", defaultBuilderEndpoint, ")");
-    writeln("  --no-rpc                  Disable background Builder RPC listener");
-    writeln("  --self-test               Run headless UI + layout audit + RPC smoke test");
-    writeln("  --dump-shots=<dir>        Render Light/Dark PNG screenshots and exit");
-    writeln("  --version                 Print version and exit");
-    writeln("  --help                    Show this help text and exit");
+    writeln("  --section=<id>       Open directly to a showcase section (overview, buttons, inputs,");
+    writeln("                       selects, display, collections-charts, layout, nav-overlays, settings)");
+    writeln("  --anchor=<id>        Highlight a deep-link anchor inside the target section");
+    writeln("  --theme=light|dark   Override initial theme mode");
+    writeln("  --no-splash          Skip the artistic launch splash overlay at startup");
+    writeln("  --splash-ms=<ms>     Minimum visible duration for launch splash (default: 850)");
+    writeln("  --list-versions      List locally installed/cached dui-demo versions (add --json for JSON)");
+    writeln("  --register-version   Register this binary in the local version registry and exit");
+    writeln("  --snapshot           With --register-version: cache binary & share Google Sans fonts");
+    writeln("  --install-shortcut   Create Windows Start Menu shortcut (DUI Demo.lnk) and exit");
+    writeln("  --remove-shortcut    Remove Windows Start Menu shortcut (DUI Demo.lnk) and exit");
+    writeln("  --self-test          Run headless UI + layout audit smoke test");
+    writeln("  --dump-shots=<dir>   Render Light/Dark PNG screenshots and exit");
+    writeln("  --version            Print version and exit");
+    writeln("  --help               Show this help text and exit");
 }
 
 private int runSelfTest() @trusted
 {
     writeln("DUI Demo ", duiVersion, " self-test (headless, 1280x820)");
     auto st = new DemoAppState(true);
-    st.builder.silenceSavePrompt = false;
+    st.localVersions = [
+        RegisteredDemoVersion(duiVersion, duiVersion, currentDuiPlatformTriplet(), "dui-demo", true, "current"),
+        RegisteredDemoVersion("0.6.2", "0.6.2", currentDuiPlatformTriplet(), "dui-demo-0.6.2", false, "snapshot"),
+    ];
 
     DuiApp app;
     st.bindAll(app);
@@ -194,86 +192,30 @@ private int runSelfTest() @trusted
         }
     }
 
-    // 1. Launcher chooser
-    st.mode = AppMode.launcher;
-    checkScreen("Launcher (light)");
+    // All 9 Pure Stock Demo sections (light & dark overview)
+    st.goSection(DemoSection.overview);
+    checkScreen("Demo › Overview (light)");
     app.theme.reset(ThemeMode.dark);
     st.isDark = true;
-    checkScreen("Launcher (dark)");
+    checkScreen("Demo › Overview (dark)");
     app.theme.reset(ThemeMode.light);
     st.isDark = false;
 
-    // 2. All 9 Pure Stock Demo sections
-    st.mode = AppMode.demo;
-    foreach (i; 0 .. demoSectionLabels.length)
+    foreach (i; 1 .. demoSectionLabels.length)
     {
         st.goSection(cast(DemoSection) i);
         checkScreen("Demo › " ~ demoSectionLabels[i]);
     }
 
-    // 3. Settings deep-link
+    // Settings deep-link
     st.deepLinkToSetting("updates", "settings.updates");
     checkScreen("Demo › Settings (deep-link updates)");
 
-    // 4. Sandbox Builder Edit, Preview, Code
-    st.mode = AppMode.builder;
-    st.builder.initWithTemplate("settings_form", true);
-    checkScreen("Builder › Edit (settings_form)");
-    st.builder.previewMode = true;
-    checkScreen("Builder › Preview");
-    st.builder.previewMode = false;
-    st.builder.stageTab = "code";
-    checkScreen("Builder › Code (.dui.kdl)");
-    st.builder.stageTab = "canvas";
-
-    // 5. Live RPC mutations + >6-edit save prompt trigger
-    auto svc = new BuilderRpcService(st, &app);
-    DuiProbeBridge probe;
-    probe.app = &app;
-    auto rpcHost = new DuiDemoRpcHost(svc, probe.makeService());
-    rpcHost.start("mem://dui-demo-selftest");
-    scope (exit) rpcHost.stop();
-    st.rpcEndpoint = "mem://dui-demo-selftest";
-
-    auto client = new BuilderRpcClient("mem://dui-demo-selftest");
-    foreach (i; 0 .. 7)
-    {
-        AddNodeRequest req;
-        req.parentId = "ROOT";
-        req.type = i == 0 ? "Badge" : "Label";
-        req.props = [PropEntry("text", "RPC Node " ~ to!string(i))];
-        BuilderMutationResponse mr;
-        auto r = client.addNode(req, mr);
-        if (!r.isOk || !mr.ok)
-        {
-            writeln("FAIL  RPC AddNode ", i, ": ", r.message, " ", mr.message);
-            failures++;
-        }
-    }
-    if (!st.builder.savePromptOpen)
-    {
-        writeln("FAIL  Save prompt did not open after 7 edits on new unsaved design");
-        failures++;
-    }
-    else
-    {
-        checkScreen("Builder › Save Prompt (>6 edits)");
-    }
-
-    // 6. Silenced save prompt check
-    st.builder.silenceSavePrompt = true;
-    st.builder.initWithTemplate("dashboard", true);
-    foreach (i; 0 .. 8)
-        st.builder.addNode("ROOT", "Badge");
-    if (st.builder.savePromptOpen)
-    {
-        writeln("FAIL  --no-save-prompt failed to suppress save prompt");
-        failures++;
-    }
-    checkScreen("Builder › Dashboard (silenced prompt)");
-
-    st.builder.initWithTemplate("splash", true);
-    checkScreen("Builder › Splash");
+    // Local Version Switcher popup open
+    st.goSection(DemoSection.overview);
+    st.versionMenuOpen = true;
+    checkScreen("Demo › Version Switcher Menu");
+    st.versionMenuOpen = false;
 
     writeln("SELF-TEST DONE: ", failures, " failure(s), ", layoutIssues, " layout issue(s)");
     return (failures == 0 && layoutIssues == 0) ? 0 : 1;
@@ -285,6 +227,9 @@ private int runDumpShots(string outDir) @trusted
         mkdirRecurse(outDir);
 
     auto st = new DemoAppState(true);
+    st.localVersions = [
+        RegisteredDemoVersion(duiVersion, duiVersion, currentDuiPlatformTriplet(), "dui-demo", true, "current"),
+    ];
     DuiApp app;
     st.bindAll(app);
     app.init((ref UiBuilder ui) @safe => buildDemoRoot(app, st), new SoftwareBackend(1280, 820));
@@ -318,45 +263,27 @@ private int runDumpShots(string outDir) @trusted
         }
     }
 
-    st.mode = AppMode.launcher;
-    shoot("01-launcher", false);
-    shoot("01-launcher", true);
-
-    st.mode = AppMode.demo;
     st.goSection(DemoSection.overview);
-    shoot("02-demo-overview", false);
-    shoot("02-demo-overview", true);
+    shoot("01-demo-overview", false);
+    shoot("01-demo-overview", true);
 
     st.goSection(DemoSection.buttons);
-    shoot("03-demo-buttons", false);
+    shoot("02-demo-buttons", false);
 
     st.goSection(DemoSection.display);
-    shoot("04-demo-display", false);
+    shoot("03-demo-display", false);
 
     st.goSection(DemoSection.collectionsCharts);
-    shoot("05-demo-charts", false);
-    shoot("05-demo-charts", true);
+    shoot("04-demo-charts", false);
+    shoot("04-demo-charts", true);
 
-    st.mode = AppMode.builder;
-    st.builder.initWithTemplate("settings_form", true);
-    shoot("06-builder-edit", false);
-    shoot("06-builder-edit", true);
-
-    st.mode = AppMode.demo;
     st.showcase.splashAnimated = false;
     st.showcase.splashCustomMode = true;
-    st.showcase.splashShapeIdx = 0; // puzzleTile
-    st.showcase.splashFinishIdx = 2; // moltenCrimson
+    st.showcase.splashShapeIdx = 0;
+    st.showcase.splashFinishIdx = 2;
     st.goSection(DemoSection.navOverlays);
-    shoot("07-demo-splash-overlays", false);
-    shoot("07-demo-splash-overlays", true);
-
-    st.mode = AppMode.builder;
-    st.builder.initWithTemplate("splash", true);
-    if (auto p = "node-3" in st.builder.doc.nodes)
-        p.props["animated"] = "false";
-    shoot("08-builder-splash", false);
-    shoot("08-builder-splash", true);
+    shoot("05-demo-splash-overlays", false);
+    shoot("05-demo-splash-overlays", true);
 
     return 0;
 }
@@ -369,17 +296,18 @@ int main(string[] args)
             attachParentConsoleForCli();
     }
 
-    if (args.length > 1 && args[1] == "rpc")
-        return runRpcCli(args[2 .. $]);
-
-    string modeArg = "ask";
-    string openPath;
-    string rpcUri = defaultBuilderEndpoint;
-    bool disableRpc;
-    bool noSavePrompt;
+    string sectionArg;
+    string anchorArg;
+    string themeArg;
     bool noSplash;
-    uint splashMinMs = 950;
+    uint splashMinMs = 850;
     bool selfTest;
+    bool listVersions;
+    bool jsonOut;
+    bool registerVer;
+    bool snapshot;
+    bool installShortcut;
+    bool removeShortcut;
     string dumpShotsDir;
 
     foreach (a; args[1 .. $])
@@ -396,8 +324,6 @@ int main(string[] args)
         }
         else if (a == "--self-test")
             selfTest = true;
-        else if (a == "--no-save-prompt")
-            noSavePrompt = true;
         else if (a == "--no-splash")
             noSplash = true;
         else if (a.startsWith("--splash-ms="))
@@ -405,14 +331,24 @@ int main(string[] args)
             try splashMinMs = to!uint(a[12 .. $].strip);
             catch (Exception) {}
         }
-        else if (a == "--no-rpc")
-            disableRpc = true;
-        else if (a.startsWith("--mode="))
-            modeArg = a[7 .. $].toLower.strip;
-        else if (a.startsWith("--open="))
-            openPath = a[7 .. $].strip;
-        else if (a.startsWith("--rpc="))
-            rpcUri = a[6 .. $].strip;
+        else if (a.startsWith("--section="))
+            sectionArg = a[10 .. $].strip;
+        else if (a.startsWith("--anchor="))
+            anchorArg = a[9 .. $].strip;
+        else if (a.startsWith("--theme="))
+            themeArg = a[8 .. $].toLower.strip;
+        else if (a == "--list-versions")
+            listVersions = true;
+        else if (a == "--json")
+            jsonOut = true;
+        else if (a == "--register-version")
+            registerVer = true;
+        else if (a == "--snapshot")
+            snapshot = true;
+        else if (a == "--install-shortcut")
+            installShortcut = true;
+        else if (a == "--remove-shortcut")
+            removeShortcut = true;
         else if (a.startsWith("--dump-shots="))
             dumpShotsDir = a[13 .. $].strip;
         else
@@ -423,49 +359,73 @@ int main(string[] args)
         }
     }
 
+    if (installShortcut)
+    {
+        static if (useWin32Host)
+            return installDemoStartMenuShortcut() ? 0 : 1;
+        else
+            return 0;
+    }
+    if (removeShortcut)
+    {
+        static if (useWin32Host)
+            return removeDemoStartMenuShortcut() ? 0 : 1;
+        else
+            return 0;
+    }
+    if (registerVer)
+    {
+        const ok = registerLocalDemoVersion(duiVersion, thisExePath(), true, "installed", snapshot, true);
+        if (jsonOut)
+            writeln(JSONValue(["ok": JSONValue(ok), "version": JSONValue(duiVersion), "snapshot": JSONValue(snapshot)]).toString());
+        else
+            writeln(ok ? ("Registered dui-demo " ~ duiVersion) : "Registration skipped/failed");
+        return ok ? 0 : 1;
+    }
+    if (listVersions)
+    {
+        auto list = discoverLocalDemoVersions(duiVersion);
+        if (jsonOut)
+        {
+            JSONValue[] arr;
+            foreach (ref v; list)
+            {
+                JSONValue[string] obj;
+                obj["version"] = JSONValue(v.version_);
+                obj["duiVersion"] = JSONValue(v.duiVersion_);
+                obj["platform"] = JSONValue(v.platform);
+                obj["exePath"] = JSONValue(v.exePath);
+                obj["supportsDeepLinks"] = JSONValue(v.supportsDeepLinks);
+                obj["source"] = JSONValue(v.source);
+                arr ~= JSONValue(obj);
+            }
+            writeln(JSONValue(arr).toPrettyString());
+        }
+        else
+        {
+            foreach (ref v; list)
+                writeln(v.version_, "\t", v.source, "\tdeepLinks=", v.supportsDeepLinks, "\t", v.exePath);
+        }
+        return 0;
+    }
     if (selfTest)
         return runSelfTest();
-
     if (dumpShotsDir.length)
         return runDumpShots(dumpShotsDir);
 
     auto st = new DemoAppState(false);
-    st.builder.silenceSavePrompt = noSavePrompt;
-
-    if (openPath.length)
-    {
-        BuilderDocument loaded;
-        string fmt, err;
-        if (loadDocumentFromFile(openPath, loaded, fmt, err))
-        {
-            st.builder.doc = loaded;
-            st.builder.history.clear();
-            st.builder.selectedId = loaded.rootId;
-            st.builder.filePath = openPath;
-            st.builder.isNewUnsaved = false;
-            st.builder.unsavedChangeCount = 0;
-            st.builder.statusMessage = "Opened " ~ openPath;
-            st.mode = AppMode.builder;
-        }
-        else
-        {
-            stderr.writeln("Failed to open ", openPath, ": ", err);
-            st.mode = AppMode.builder;
-            st.builder.statusMessage = err;
-        }
-    }
-    else if (modeArg == "demo")
-        st.mode = AppMode.demo;
-    else if (modeArg == "builder")
-        st.mode = AppMode.builder;
-    else
-        st.mode = AppMode.launcher;
+    // Best-effort offline registration (no-ops in CI / read-only containers / DUI_NO_REGISTER=1).
+    registerLocalDemoVersion(duiVersion, thisExePath(), true, "installed", false, false);
+    st.localVersions = discoverLocalDemoVersions(duiVersion);
 
     DuiApp app;
     st.bindAll(app);
 
-    // Determine initial theme before launching the artistic startup splash so finishes match.
-    if (st.config.lastThemeMode == "dark")
+    if (themeArg == "dark")
+        st.isDark = true;
+    else if (themeArg == "light")
+        st.isDark = false;
+    else if (st.config.lastThemeMode == "dark")
         st.isDark = true;
     else if (st.config.lastThemeMode == "light")
         st.isDark = false;
@@ -483,44 +443,49 @@ int main(string[] args)
 
     auto ess = initEssentials(st);
 
-    updateLaunchSplash(0.35f, "Building stock UI tree…");
+    if (sectionArg.length)
+    {
+        const sec = parseDemoSection(sectionArg);
+        if (sec == DemoSection.settings && anchorArg.length)
+            st.deepLinkToSetting(anchorArg.startsWith("settings.updates") ? "updates" : "rendering", anchorArg);
+        else
+            st.goSection(sec);
+    }
+
+    updateLaunchSplash(0.55f, "Building stock UI showcase…");
     app.init((ref UiBuilder ui) @safe => buildDemoRoot(app, st));
     app.theme.reset(st.isDark ? ThemeMode.dark : ThemeMode.light);
 
-    auto rpcSvc = new BuilderRpcService(st, &app);
-    DuiProbeBridge probe;
-    probe.app = &app;
-    DuiDemoRpcHost rpcHost;
-
-    if (!disableRpc)
-    {
-        updateLaunchSplash(0.65f, "Starting Builder RPC…");
-        try
-        {
-            rpcHost = new DuiDemoRpcHost(rpcSvc, probe.makeService());
-            st.rpcEndpoint = rpcHost.start(rpcUri);
-            ess.logger.info("Builder RPC listening on " ~ st.rpcEndpoint);
-        }
-        catch (Exception ex)
-        {
-            ess.logger.warn("Builder RPC failed to start on " ~ rpcUri ~ ": " ~ ex.msg);
-            st.rpcEndpoint = "";
-        }
-    }
     scope (exit)
-    {
-        if (rpcHost !is null)
-            rpcHost.stop();
         st.persistConfig();
-    }
 
     static if (useWin32Host)
     {
         auto host = new Win32DemoHost(&app);
-        rpcSvc.uiMarshal = &host.marshalSync;
         st.onThemeSync = () @trusted { host.syncThemeChrome(); st.persistConfig(); };
         st.onRequestRebuild = () @trusted { app.requestRebuild(); host.invalidate(); };
         st.onTestBusyOverlay = () @trusted { host.flashBusyOverlay(800); };
+        st.onCloseWindow = () @trusted { host.closeWindow(); };
+        st.onSwitchDemoVersion = (RegisteredDemoVersion target) @trusted {
+            const secId = demoSectionIds[cast(size_t) st.currentSection()];
+            const themeStr = st.isDark ? "dark" : "light";
+            if (launchDemoVersion(target, secId, "", themeStr, true))
+                host.closeWindow();
+            else
+            {
+                st.statusNote = "Could not launch dui-demo " ~ target.version_;
+                app.requestRebuild();
+                host.invalidate();
+            }
+        };
+        st.onOpenDesigner = () @trusted {
+            if (!launchDuiDesigner())
+            {
+                st.statusNote = "DUI Designer not installed — get it from dlang-supplemental/dui-designer";
+                app.requestRebuild();
+                host.invalidate();
+            }
+        };
         st.onLaunchSplashDemo = (LaunchSplashConfig cfg) @trusted {
             import core.thread : Thread;
             import core.time : msecs;
@@ -540,72 +505,8 @@ int main(string[] args)
             t.isDaemon = true;
             t.start();
         };
-        st.onRequestOpenFile = () @trusted {
-            const path = host.openFileDialog();
-            if (!path.length) return;
-            BuilderDocument doc;
-            string fmt, err;
-            if (loadDocumentFromFile(path, doc, fmt, err))
-            {
-                st.builder.doc = doc;
-                st.builder.history.clear();
-                st.builder.selectedId = doc.rootId;
-                st.builder.filePath = path;
-                st.builder.isNewUnsaved = false;
-                st.builder.unsavedChangeCount = 0;
-                st.builder.savePromptOpen = false;
-                st.builder.statusMessage = "Opened " ~ path;
-                st.mode = AppMode.builder;
-            }
-            else
-                st.builder.statusMessage = err;
-            app.requestRebuild();
-            host.invalidate();
-        };
-        st.onRequestSaveFile = () @trusted {
-            string path = st.builder.filePath;
-            if (!path.length)
-                path = host.saveFileDialog("design.dui.kdl");
-            if (!path.length) return;
-            string err;
-            if (saveDocumentToFile(st.builder.doc, path, inferDocFormat(path), err))
-                st.builder.markSaved(path);
-            else
-                st.builder.statusMessage = err;
-            app.requestRebuild();
-            host.invalidate();
-        };
-        st.onRequestSaveFileAs = () @trusted {
-            const path = host.saveFileDialog("design.dui.kdl");
-            if (!path.length) return;
-            string err;
-            if (saveDocumentToFile(st.builder.doc, path, inferDocFormat(path), err))
-                st.builder.markSaved(path);
-            else
-                st.builder.statusMessage = err;
-            app.requestRebuild();
-            host.invalidate();
-        };
-        st.onRequestExportD = () @trusted {
-            const path = host.saveFileDialog("screen.d", "Export Pure D Source");
-            if (!path.length) return;
-            string err;
-            if (saveDocumentToFile(st.builder.doc, path, "d", err))
-                st.builder.statusMessage = "Exported Pure D to " ~ path;
-            else
-                st.builder.statusMessage = err;
-            app.requestRebuild();
-            host.invalidate();
-        };
-        host.onSaveShortcut = st.onRequestSaveFile;
-        host.onUndoShortcut = () @trusted { st.builder.undo(); app.requestRebuild(); };
-        host.onRedoShortcut = () @trusted { st.builder.redo(); app.requestRebuild(); };
-        host.onNavBack = () @trusted {
-            if (st.mode == AppMode.demo) { st.nav.back(); app.requestRebuild(); }
-        };
-        host.onNavForward = () @trusted {
-            if (st.mode == AppMode.demo) { st.nav.forward(); app.requestRebuild(); }
-        };
+        host.onNavBack = () @trusted { st.nav.back(); app.requestRebuild(); };
+        host.onNavForward = () @trusted { st.nav.forward(); app.requestRebuild(); };
 
         updateLaunchSplash(0.92f, "Presenting window…");
         if (!host.create("DUI Demo " ~ duiVersion, 1280, 820))
@@ -620,7 +521,7 @@ int main(string[] args)
     }
     else
     {
-        writeln("DUI Demo ", duiVersion, " (headless build). Use --self-test, --dump-shots=<dir>, or `rpc`.");
+        writeln("DUI Demo ", duiVersion, " (headless build). Use --self-test, --dump-shots=<dir>, or --list-versions.");
         return 0;
     }
 }

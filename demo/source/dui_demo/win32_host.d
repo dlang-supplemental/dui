@@ -93,6 +93,51 @@ void attachParentConsoleForCli() @trusted nothrow
     AttachConsole(ATTACH_PARENT_PROCESS_);
 }
 
+/// Create Start Menu shortcut (`$SMPROGRAMS\DUI Demo.lnk`) silently without flashing a console.
+bool installDemoStartMenuShortcut() @trusted nothrow
+{
+    try
+    {
+        import std.process : Config, execute;
+        const exe = thisExePath();
+        const workDir = dirName(exe);
+        const script =
+            "$ws = New-Object -ComObject WScript.Shell; "
+            ~ "$lnk = $ws.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Programs')) 'DUI Demo.lnk')); "
+            ~ "$lnk.TargetPath = '" ~ exe.replace("'", "''") ~ "'; "
+            ~ "$lnk.WorkingDirectory = '" ~ workDir.replace("'", "''") ~ "'; "
+            ~ "$lnk.IconLocation = '" ~ exe.replace("'", "''") ~ ",0'; "
+            ~ "$lnk.Description = 'Official pure-stock DUI component showcase'; "
+            ~ "$lnk.Save()";
+        auto res = execute(["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script],
+            null, Config.suppressConsole);
+        return res.status == 0;
+    }
+    catch (Exception)
+    {
+        return false;
+    }
+}
+
+/// Remove Start Menu shortcut (`$SMPROGRAMS\DUI Demo.lnk`) silently.
+bool removeDemoStartMenuShortcut() @trusted nothrow
+{
+    try
+    {
+        import std.process : Config, execute;
+        const script = "$p = Join-Path ([Environment]::GetFolderPath('Programs')) 'DUI Demo.lnk'; if (Test-Path $p) { Remove-Item -Force $p }";
+        auto res = execute(["powershell.exe", "-NoProfile", "-NonInteractive", "-WindowStyle", "Hidden", "-Command", script],
+            null, Config.suppressConsole);
+        return res.status == 0;
+    }
+    catch (Exception)
+    {
+        return false;
+    }
+}
+
+import std.string : replace;
+
 private struct NamedFontEntry
 {
     int px;
@@ -624,6 +669,12 @@ final class Win32DemoHost
     {
         if (hwnd !is null)
             InvalidateRect(hwnd, null, FALSE);
+    }
+
+    void closeWindow() @trusted nothrow
+    {
+        if (hwnd !is null)
+            PostMessageW(hwnd, WM_CLOSE, 0, 0);
     }
 
     int runMessageLoop() @trusted

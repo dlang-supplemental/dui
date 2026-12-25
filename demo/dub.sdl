@@ -1,9 +1,9 @@
 name "dui-demo"
-description "Official stock DUI component showcase and Craft-style interactive UI builder"
+description "Official pure-stock DUI component showcase with local version switching"
 authors "amdphreak"
 copyright "Copyright © 2026, dlang-supplemental contributors"
 license "BSL-1.0"
-version "0.6.2"
+version "0.7.0"
 
 targetType "executable"
 targetName "dui-demo"
@@ -14,7 +14,6 @@ copyFiles "assets/icons/dui-demo.ico"
 
 dependency "dui" path=".."
 dependency "dew" version="~>0.1.25"
-dependency "protorpc" version="~>0.1.1"
 dependency "tgc" version="~>0.2.0"
 dependency "app-essentials" repository="git+https://github.com/dev-centr/app-essentials.git" version="ea359818b357652d000018c0b19161c1534e892d"
 
@@ -56,6 +55,5 @@ configuration "minimal" {
 	mainSourceFile "source/app.d"
 	versions "DewHeadless" "DewNoRemote" "ProtorpcNoNetwork" "Tgc_default"
 	subConfiguration "dui" "minimal"
-	subConfiguration "protorpc" "minimal"
 	excludedSourceFiles "source/dui_demo/win32_host.d"
 }

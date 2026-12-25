@@ -23,6 +23,24 @@ struct ChangelogRelease
 
 static immutable ChangelogRelease[] demoChangelogReleases = [
     ChangelogRelease(
+        "0.7.0",
+        "DUI Demo is now a focused pure-stock Component Showcase inside dlang-supplemental/dui, with offline local version switching, deep-link CLI flags, and one-click launch to the standalone DUI Designer.",
+        "GitHub",
+        "https://github.com/dlang-supplemental/dui/releases/tag/v0.7.0",
+        [
+            ChangelogHighlight(
+                "layers",
+                "Local-only version switcher & deep links",
+                "Switch cleanly between locally installed, snapshotted, DUB-cached, or $DUI_DEMO_PATHS builds offline and Docker-safely, preserving your active section and theme.",
+            ),
+            ChangelogHighlight(
+                "sparkles",
+                "Separated from DUI Designer",
+                "The Craft-style visual UI builder now lives in its own repository (dlang-supplemental/dui-designer) and ships both apps together in one combined installer.",
+            ),
+        ]
+    ),
+    ChangelogRelease(
         "0.6.2",
         "Introduces a reusable Riot-launcher-style transparent launch splash overlay with a tesselatable puzzle-piece silhouette, animated metallic finishes, and interactive demos in both Showcase and Sandbox Builder.",
         "GitHub",

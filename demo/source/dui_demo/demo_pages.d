@@ -80,10 +80,9 @@ Widget buildDemoShell(ref DuiApp app, DemoAppState st) @trusted
     Widget[] sidebarFooter = [
         VStack(
             Separator(false),
-            IconLabelButton(lucideSparkles(), "Open Sandbox Builder", () @safe {
-                st.mode = AppMode.builder;
-                if (st.onRequestRebuild !is null) st.onRequestRebuild();
-            }, ButtonVariant.accent).width(Length.percent(100)).anchorId("demo.open_builder")
+            IconLabelButton(lucideWrench(), "Open DUI Designer", () @safe {
+                if (st.onOpenDesigner !is null) st.onOpenDesigner();
+            }, ButtonVariant.accent).width(Length.percent(100)).anchorId("demo.open_designer")
         ).spacing(6).width(Length.percent(100))
     ];
 
@@ -187,13 +186,12 @@ private Widget buildOverview(DemoAppState st) @trusted
             "Every widget below renders directly from import dui; with zero consumer overrides or custom CSS/theme mods."),
         kpis,
         Card(
-            CardHeader("Interactive Sandbox Builder",
-                "Switch to the Craft.js-inspired visual builder to compose stock DUI trees, open .dui.kdl/.json/.d files, or edit live via Protobuf/gRPC RPC."),
+            CardHeader("Visual UI Designer",
+                "Open the standalone Craft-style DUI Designer to compose layouts, export .dui.kdl/.json/.d, or edit live via Protobuf/gRPC RPC."),
             HStack(
-                StyledButton("Launch Sandbox Builder", ButtonVariant.accent, () @safe {
-                    st.mode = AppMode.builder;
-                    if (st.onRequestRebuild !is null) st.onRequestRebuild();
-                }).anchorId("overview.launch_builder"),
+                IconLabelButton(lucideWrench(), "Open DUI Designer", () @safe {
+                    if (st.onOpenDesigner !is null) st.onOpenDesigner();
+                }, ButtonVariant.accent).anchorId("overview.open_designer"),
                 StyledButton("Deep-link to Rendering Settings", ButtonVariant.bordered, () @safe {
                     st.deepLinkToSetting("rendering", "settings.rendering");
                 })
@@ -203,7 +201,7 @@ private Widget buildOverview(DemoAppState st) @trusted
         CardGrid(cards, 920f, 250f, 12f),
         Card(
             KeyValueRow("Last action", st.showcase.lastAction),
-            KeyValueRow("Builder RPC", st.rpcEndpoint.length ? st.rpcEndpoint : "disabled"),
+            KeyValueRow("Local versions", to!string(st.localVersions.length ? st.localVersions.length : 1) ~ " discovered"),
             KeyValueRow("Theme mode", st.isDark ? "Dark (stock DUI darkTokens)" : "Light (stock DUI lightTokens)")
         )
     ).spacing(14).width(Length.percent(100)).alignItems(AlignItems.Stretch);
@@ -723,7 +721,7 @@ private LaunchSplashConfig buildShowcaseSplashConfig(DemoAppState st) @safe noth
     {
         cfg.appName = "DUI Demo";
         cfg.versionText = "v" ~ duiVersion;
-        cfg.editionTag = "Stock Showcase & Builder";
+        cfg.editionTag = "Pure Stock Showcase";
         cfg.statusText = sh.splashDeterminate ? "Loading components…" : "Initializing workspace…";
         cfg.customArtwork = toDelegate(&drawDuiDemoSplashArtwork);
         cfg.accent = ColorRgba.rgb(0xD2, 0x4B, 0x42);

@@ -99,7 +99,7 @@ LaunchSplashConfig makeDuiDemoSplashConfig(bool dark = true) @safe nothrow
     LaunchSplashConfig cfg;
     cfg.appName = "DUI Demo";
     cfg.versionText = "v" ~ duiVersion;
-    cfg.editionTag = "Stock Showcase & Builder";
+    cfg.editionTag = "Pure Stock Component Showcase";
     cfg.statusText = "Initializing workspace…";
     cfg.shape = SplashShape.puzzleTile;
     cfg.finish = dark ? SplashFinish.moltenCrimson : SplashFinish.liquidTitanium;

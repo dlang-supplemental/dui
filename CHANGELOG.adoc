@@ -2,6 +2,14 @@
 
 See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlang-supplemental Docs Hub Changelog].
 
+== 2026-12-25
+
+=== Split DUI Designer into its own repo, local-only version registry & pure DUI Demo (0.7.0)
+
+* **Extracted visual Builder into `dlang-supplemental/dui-designer`:** Removed Craft-style Builder sources, `dui_builder.proto`, and NSIS/WinGet app packaging from the `dui` library repo. `dui/demo/` is now pure **`dui-demo`**, the lightweight stock Component Showcase bundled with `dui`.
+* **Local-only, Docker-safe version registry (`dui.window.demo_registry`):** Added offline drop-in `.kdl` manifests (`$DUI_DEMO_REGISTRY_DIR`, `%LOCALAPPDATA%\dlang-supplemental\dui-demo\versions`, `$XDG_DATA_HOME/dlang-supplemental/dui-demo/versions`), `$DUI_DEMO_PATHS`, portable `versions/*`, and passive DUB cache discovery with cross-OS platform filtering, stale-entry skipping, `DUI_NO_REGISTER=1`/`CI=true` no-op safety, shared `GoogleSans` fonts for snapshots, and `detectProjectPinnedDuiVersion()`.
+* **Pure `dui-demo` version switcher, deep links & Designer cross-launch:** Added top-bar **Local Version Switcher** dropdown, **"Open DUI Designer"** cross-launch buttons, and CLI flags (`--section`, `--anchor`, `--theme`, `--list-versions --json`, `--register-version --snapshot`, `--install-shortcut`, `--remove-shortcut`).
+
 == 2026-12-24
 
 === Artistic Launch Splash Overlay & tesselatable puzzle-piece silhouette (0.6.2)

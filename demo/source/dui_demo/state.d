@@ -1,24 +1,15 @@
-/// Top-level application state, navigation, and persistent settings for DUI Demo.
+/// Application state, navigation, local version registry state, and persistent settings for DUI Demo.
 module dui_demo.state;
 
 import dui;
 import dui.settings_shell : SettingsShellState;
 import dui.updates_diagnostics : UpdatesDiagnosticsModel;
-import dui_demo.builder_model : BuilderState;
 import dui_demo.changelog_data : activeChangelogVersion;
 import std.file : exists, mkdirRecurse, readText, write;
 import std.json : JSONType, JSONValue, parseJSON;
 import std.path : buildPath, dirName;
 import std.process : environment;
-import std.string : strip;
-
-/// Top-level application mode chosen at launch (or via `--mode=...`).
-enum AppMode : ubyte
-{
-    launcher,
-    demo,
-    builder,
-}
+import std.string : strip, toLower;
 
 /// Sections in the Pure Stock DUI Component Showcase.
 enum DemoSection : ubyte
@@ -57,6 +48,76 @@ static immutable string[9] demoSectionIds = [
     "nav-overlays",
     "settings",
 ];
+
+/// Parse a CLI/deep-link section identifier into `DemoSection` (supports friendly widget aliases).
+DemoSection parseDemoSection(string rawId) @safe pure nothrow
+{
+    auto trimmed = rawId.strip;
+    char[] buf = new char[trimmed.length];
+    foreach (i, char c; trimmed)
+        buf[i] = (c >= 'A' && c <= 'Z') ? cast(char)(c + 32) : c;
+    const id = buf.idup;
+    switch (id)
+    {
+    case "buttons":
+    case "button":
+    case "actions":
+    case "controls":
+        return DemoSection.buttons;
+    case "inputs":
+    case "input":
+    case "toggles":
+    case "slider":
+    case "switch":
+    case "textfield":
+        return DemoSection.inputs;
+    case "selects":
+    case "select":
+    case "pickers":
+    case "picker":
+    case "dropdown":
+        return DemoSection.selects;
+    case "display":
+    case "status":
+    case "badge":
+    case "badges":
+    case "meter":
+    case "progress":
+    case "label":
+        return DemoSection.display;
+    case "collections-charts":
+    case "collections":
+    case "charts":
+    case "chart":
+    case "sparkline":
+    case "table":
+    case "tree":
+        return DemoSection.collectionsCharts;
+    case "layout":
+    case "containers":
+    case "card":
+    case "stack":
+    case "split":
+    case "expander":
+        return DemoSection.layout;
+    case "nav-overlays":
+    case "nav":
+    case "navigation":
+    case "overlays":
+    case "overlay":
+    case "splash":
+    case "tabs":
+    case "breadcrumb":
+    case "dialog":
+        return DemoSection.navOverlays;
+    case "settings":
+    case "rendering":
+    case "updates":
+        return DemoSection.settings;
+    default:
+        return DemoSection.overview;
+    }
+}
 
 /// Interactive widget state used by the Pure Stock DUI Component Showcase.
 struct ShowcaseState
@@ -194,7 +255,6 @@ DemoConfig loadDemoConfig() @trusted
     const p = demoConfigPath();
     if (!exists(p))
     {
-        // Fresh install: silently initialize lastSeenChangelogVersion so launch chooser is unobstructed.
         cfg.lastSeenChangelogVersion = activeChangelogVersion();
         saveDemoConfig(cfg);
         return cfg;
@@ -251,28 +311,23 @@ void saveDemoConfig(const ref DemoConfig cfg) @trusted
 /// Complete mutable state for a running DUI Demo instance.
 final class DemoAppState
 {
-    AppMode mode = AppMode.launcher;
     PageNavigator!DemoSection nav;
     DeepLinkController deepLink;
     SettingsShellState settingsShell;
     RenderPolicy renderPolicy;
     ShowcaseState showcase;
-    BuilderState builder;
     DemoConfig config;
     State!bool autoCheckUpdates = State!bool(true);
     State!bool verboseLogging = State!bool(false);
     State!bool showWhatsNewAfterUpdate = State!bool(true);
     State!bool whatsNewOpen = State!bool(false);
+    State!bool versionMenuOpen = State!bool(false);
     UpdatesDiagnosticsModel updatesModel;
-    string rpcEndpoint;
+    RegisteredDemoVersion[] localVersions;
+    string statusNote;
     bool isDark;
-    bool saveAsInProgress;
 
     /// Host callbacks populated by `win32_host.d` or headless tests.
-    void delegate() @trusted onRequestOpenFile;
-    void delegate() @trusted onRequestSaveFile;
-    void delegate() @trusted onRequestSaveFileAs;
-    void delegate() @trusted onRequestExportD;
     void delegate(string text) @trusted onCopyText;
     void delegate(string urlOrPath) @trusted onOpenExternal;
     void delegate() @trusted onCheckUpdates;
@@ -283,6 +338,9 @@ final class DemoAppState
     void delegate() @trusted onOpenLogsFolder;
     void delegate() @trusted onTestBusyOverlay;
     void delegate(LaunchSplashConfig cfg) @trusted onLaunchSplashDemo;
+    void delegate(RegisteredDemoVersion target) @trusted onSwitchDemoVersion;
+    void delegate() @trusted onOpenDesigner;
+    void delegate() @trusted onCloseWindow;
     void delegate() @trusted onVerboseChanged;
     void delegate() @trusted onThemeSync;
     void delegate() @trusted onRequestRebuild;
@@ -291,7 +349,6 @@ final class DemoAppState
     {
         nav.initRoot(DemoSection.overview, "Showcase");
         settingsShell.activeCategoryId = "rendering";
-        builder.initWithTemplate("settings_form", true);
         if (!skipConfigDisk)
         {
             config = loadDemoConfig();
@@ -327,6 +384,7 @@ final class DemoAppState
         app.bind(verboseLogging);
         app.bind(showWhatsNewAfterUpdate);
         app.bind(whatsNewOpen);
+        app.bind(versionMenuOpen);
         app.bind(settingsShell.globalSearch);
         app.bind(settingsShell.pageSearch);
         app.bind(showcase.scrollY);
@@ -340,7 +398,6 @@ final class DemoAppState
 
     void goSection(DemoSection sec) @safe
     {
-        mode = AppMode.demo;
         nav.navigate(sec, sec == DemoSection.overview ? ["Showcase"] : ["Showcase", demoSectionLabels[cast(size_t) sec]]);
         if (onRequestRebuild !is null)
             onRequestRebuild();
@@ -348,7 +405,6 @@ final class DemoAppState
 
     void deepLinkToSetting(string catId, string anchorId) @safe
     {
-        mode = AppMode.demo;
         deepLink.jumpTo(anchorId, () @safe {
             nav.navigate(DemoSection.settings, ["Showcase", "Settings"]);
             settingsShell.selectCategory(catId);
