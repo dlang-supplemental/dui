@@ -3,7 +3,7 @@ description "Official stock DUI component showcase and Craft-style interactive U
 authors "amdphreak"
 copyright "Copyright © 2026, dlang-supplemental contributors"
 license "BSL-1.0"
-version "0.6.1"
+version "0.6.2"
 
 targetType "executable"
 targetName "dui-demo"

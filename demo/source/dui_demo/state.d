@@ -114,6 +114,12 @@ struct ShowcaseState
     State!bool dialogOpen = State!bool(false);
     State!bool popupOpen = State!bool(false);
     bool companionDetached = false;
+    bool splashCustomMode = true;
+    size_t splashShapeIdx = 0;
+    size_t splashFinishIdx = 2; /// moltenCrimson
+    bool splashCheckerboard = true;
+    bool splashAnimated = true;
+    bool splashDeterminate = false;
     string lastAction = "Ready.";
 
     void bindAll(ref DuiApp app) @safe
@@ -276,6 +282,7 @@ final class DemoAppState
     void delegate() @trusted onOpenLogFile;
     void delegate() @trusted onOpenLogsFolder;
     void delegate() @trusted onTestBusyOverlay;
+    void delegate(LaunchSplashConfig cfg) @trusted onLaunchSplashDemo;
     void delegate() @trusted onVerboseChanged;
     void delegate() @trusted onThemeSync;
     void delegate() @trusted onRequestRebuild;

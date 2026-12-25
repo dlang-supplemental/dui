@@ -268,6 +268,21 @@ static immutable ComponentSpec[] builderPalette = [
         PropSpec("filled", "Filled Area", PropKind.boolean, "true"),
         PropSpec("height", "Height (px)", PropKind.num, "36", null, 18, 120, 4),
     ]),
+    ComponentSpec("LaunchSplash", "Launch Splash", "Display", false, [
+        PropSpec("appName", "App Name", PropKind.str, "DUI App"),
+        PropSpec("versionText", "Version Badge", PropKind.str, "v1.0.0"),
+        PropSpec("editionTag", "Edition / Subtitle", PropKind.str, "Preview Build"),
+        PropSpec("statusText", "Status Line", PropKind.str, "Starting…"),
+        PropSpec("shape", "Silhouette Shape", PropKind.enumChoice, "puzzleTile",
+            ["puzzleTile", "chamferOctagon", "squircle", "diamondCrest"]),
+        PropSpec("finish", "Metallic Finish", PropKind.enumChoice, "moltenCrimson",
+            ["brushedObsidian", "liquidTitanium", "moltenCrimson", "prismChrome"]),
+        PropSpec("progress", "Progress (-1=auto)", PropKind.num, "-1", null, -1, 100, 5),
+        PropSpec("animated", "Animated Sheen", PropKind.boolean, "true"),
+        PropSpec("checkerboard", "Transparency Grid", PropKind.boolean, "true"),
+        PropSpec("useDemoArtwork", "DUI Demo Emblem", PropKind.boolean, "true"),
+        PropSpec("size", "Preview Size (px)", PropKind.num, "290", null, 200, 360, 10),
+    ]),
 
     // --- Navigation ---
     ComponentSpec("TabBar", "Tab Bar", "Navigation", false, [
@@ -686,6 +701,30 @@ BuilderDocument makeTemplateDocument(string templateId) @safe
     {
         push("ROOT", "Label", "Welcome Title", ["text": "Untitled DUI App", "style": "title1"]);
         push("ROOT", "Label", "Hint", ["text": "Select or drag components from the Toolbox into this canvas.", "style": "secondary"]);
+    }
+    else if (templateId == "splash")
+    {
+        push("ROOT", "SectionHeader", "Splash Header", ["title": "Artistic Launch Splash Overlay"]);
+        push("ROOT", "Label", "Splash Hint", [
+            "text": "Customize the tesselatable puzzle-piece silhouette, metallic finish, version pill, and artwork in the Inspector.",
+            "style": "secondary",
+        ]);
+        push("ROOT", "LaunchSplash", "Launch Splash", [
+            "appName": "DUI Demo",
+            "versionText": "v0.6.2",
+            "editionTag": "Stock Showcase & Builder",
+            "statusText": "Loading workspace…",
+            "shape": "puzzleTile",
+            "finish": "moltenCrimson",
+            "progress": "-1",
+            "animated": "true",
+            "checkerboard": "true",
+            "useDemoArtwork": "true",
+            "size": "300",
+        ]);
+        auto row = push("ROOT", "HStack", "Splash Meta", ["spacing": "8", "padding": "0", "align": "Center"]);
+        push(row, "Badge", "Shape Badge", ["text": "Tesselatable Puzzle SDF", "variant": "outline"]);
+        push(row, "StatusTag", "Alpha Status", ["text": "Layered Alpha", "status": "active"]);
     }
     else if (templateId == "dashboard")
     {

@@ -415,6 +415,9 @@ final class GdiDibBackend : RenderBackend
                     cmd.color.r, cmd.color.g, cmd.color.b, cmd.color.a);
                 break;
             case DrawOp.ImageBlit:
+                blitImageSurface(surf, cmd.x, cmd.y, cmd.w, cmd.h, cmd.srcW, cmd.srcH,
+                    cmd.pixels, cmd.alpha, cmd.imageFit, cmd.imageAlignX, cmd.imageAlignY,
+                    cmd.imageTileScale, cmd.cornerRadius);
                 break;
             }
         }
@@ -493,6 +496,7 @@ final class Win32DemoHost
         pacer.attach(cast(void*) hwnd);
         ShowWindow(hwnd, SW_SHOWNORMAL);
         UpdateWindow(hwnd);
+        pacer.setActive(app.hasActiveAnimations());
         return true;
     }
 
@@ -871,6 +875,7 @@ final class Win32DemoHost
                 catch (Exception) {}
             }
             invalidate();
+            pacer.setActive(app.hasActiveAnimations());
             return 0;
         case WM_DESTROY:
             pacer.stop();

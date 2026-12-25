@@ -10,6 +10,7 @@ import dui.updates_diagnostics : UpdatesDiagnosticsModel;
 import dui_demo.builder_io : inferDocFormat, loadDocumentFromFile, saveDocumentToFile;
 import dui_demo.builder_model : BuilderDocument, makeTemplateDocument;
 import dui_demo.builder_rpc;
+import dui_demo.demo_splash : makeDuiDemoSplashConfig;
 import dui_demo.state;
 import dui_demo.ui_root : buildDemoRoot;
 import std.conv : to;
@@ -151,6 +152,8 @@ private void printHelp() @trusted
     writeln("  --mode=ask|demo|builder   Launch mode (default: ask — polls user at launch)");
     writeln("  --open=<path>             Open .dui.kdl, .kdl, .json, or .d file directly in Builder");
     writeln("  --no-save-prompt          Silence the >6-edit save prompt on new unsaved designs");
+    writeln("  --no-splash               Skip the artistic launch splash overlay at startup");
+    writeln("  --splash-ms=<ms>          Minimum visible duration for launch splash (default: 950)");
     writeln("  --rpc=<uri>               Builder RPC endpoint (default: ", defaultBuilderEndpoint, ")");
     writeln("  --no-rpc                  Disable background Builder RPC listener");
     writeln("  --self-test               Run headless UI + layout audit + RPC smoke test");
@@ -269,6 +272,9 @@ private int runSelfTest() @trusted
     }
     checkScreen("Builder › Dashboard (silenced prompt)");
 
+    st.builder.initWithTemplate("splash", true);
+    checkScreen("Builder › Splash");
+
     writeln("SELF-TEST DONE: ", failures, " failure(s), ", layoutIssues, " layout issue(s)");
     return (failures == 0 && layoutIssues == 0) ? 0 : 1;
 }
@@ -336,6 +342,22 @@ private int runDumpShots(string outDir) @trusted
     shoot("06-builder-edit", false);
     shoot("06-builder-edit", true);
 
+    st.mode = AppMode.demo;
+    st.showcase.splashAnimated = false;
+    st.showcase.splashCustomMode = true;
+    st.showcase.splashShapeIdx = 0; // puzzleTile
+    st.showcase.splashFinishIdx = 2; // moltenCrimson
+    st.goSection(DemoSection.navOverlays);
+    shoot("07-demo-splash-overlays", false);
+    shoot("07-demo-splash-overlays", true);
+
+    st.mode = AppMode.builder;
+    st.builder.initWithTemplate("splash", true);
+    if (auto p = "node-3" in st.builder.doc.nodes)
+        p.props["animated"] = "false";
+    shoot("08-builder-splash", false);
+    shoot("08-builder-splash", true);
+
     return 0;
 }
 
@@ -355,6 +377,8 @@ int main(string[] args)
     string rpcUri = defaultBuilderEndpoint;
     bool disableRpc;
     bool noSavePrompt;
+    bool noSplash;
+    uint splashMinMs = 950;
     bool selfTest;
     string dumpShotsDir;
 
@@ -374,6 +398,13 @@ int main(string[] args)
             selfTest = true;
         else if (a == "--no-save-prompt")
             noSavePrompt = true;
+        else if (a == "--no-splash")
+            noSplash = true;
+        else if (a.startsWith("--splash-ms="))
+        {
+            try splashMinMs = to!uint(a[12 .. $].strip);
+            catch (Exception) {}
+        }
         else if (a == "--no-rpc")
             disableRpc = true;
         else if (a.startsWith("--mode="))
@@ -432,9 +463,8 @@ int main(string[] args)
 
     DuiApp app;
     st.bindAll(app);
-    auto ess = initEssentials(st);
 
-    // Default theme: honour saved preference, else OS preference on Windows.
+    // Determine initial theme before launching the artistic startup splash so finishes match.
     if (st.config.lastThemeMode == "dark")
         st.isDark = true;
     else if (st.config.lastThemeMode == "light")
@@ -442,6 +472,18 @@ int main(string[] args)
     else
         st.isDark = systemPrefersDark();
 
+    static if (useWin32Host)
+    {
+        if (!noSplash)
+        {
+            loadDuiDefaultFonts();
+            beginLaunchSplash(makeDuiDemoSplashConfig(st.isDark));
+        }
+    }
+
+    auto ess = initEssentials(st);
+
+    updateLaunchSplash(0.35f, "Building stock UI tree…");
     app.init((ref UiBuilder ui) @safe => buildDemoRoot(app, st));
     app.theme.reset(st.isDark ? ThemeMode.dark : ThemeMode.light);
 
@@ -452,6 +494,7 @@ int main(string[] args)
 
     if (!disableRpc)
     {
+        updateLaunchSplash(0.65f, "Starting Builder RPC…");
         try
         {
             rpcHost = new DuiDemoRpcHost(rpcSvc, probe.makeService());
@@ -478,6 +521,25 @@ int main(string[] args)
         st.onThemeSync = () @trusted { host.syncThemeChrome(); st.persistConfig(); };
         st.onRequestRebuild = () @trusted { app.requestRebuild(); host.invalidate(); };
         st.onTestBusyOverlay = () @trusted { host.flashBusyOverlay(800); };
+        st.onLaunchSplashDemo = (LaunchSplashConfig cfg) @trusted {
+            import core.thread : Thread;
+            import core.time : msecs;
+            auto runCfg = cfg;
+            runCfg.maxLifetimeMs = 4500;
+            beginLaunchSplash(runCfg);
+            auto t = new Thread(() @trusted {
+                Thread.sleep(750.msecs);
+                updateLaunchSplash(cfg.progress >= 0 ? 0.35f : -1.0f, "Loading resources…");
+                Thread.sleep(850.msecs);
+                updateLaunchSplash(cfg.progress >= 0 ? 0.78f : -1.0f, "Finalizing view…");
+                Thread.sleep(850.msecs);
+                updateLaunchSplash(1.0f, "Ready");
+                Thread.sleep(250.msecs);
+                endLaunchSplash(0);
+            });
+            t.isDaemon = true;
+            t.start();
+        };
         st.onRequestOpenFile = () @trusted {
             const path = host.openFileDialog();
             if (!path.length) return;
@@ -545,11 +607,15 @@ int main(string[] args)
             if (st.mode == AppMode.demo) { st.nav.forward(); app.requestRebuild(); }
         };
 
+        updateLaunchSplash(0.92f, "Presenting window…");
         if (!host.create("DUI Demo " ~ duiVersion, 1280, 820))
         {
+            endLaunchSplash(0);
             stderr.writeln("Failed to create Win32 window.");
             return 1;
         }
+        if (!noSplash)
+            endLaunchSplash(splashMinMs);
         return host.runMessageLoop();
     }
     else

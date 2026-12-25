@@ -4,9 +4,11 @@ module dui_demo.builder_view;
 import dui;
 import dui_demo.builder_io : exportDocumentToString;
 import dui_demo.builder_model;
+import dui_demo.demo_splash : drawDuiDemoSplashArtwork;
 import dui_demo.state;
 import std.conv : to;
 import std.format : format;
+import std.functional : toDelegate;
 import std.string : split, strip, toLower;
 
 private ButtonVariant parseButtonVariant(string s) @safe pure nothrow
@@ -128,6 +130,32 @@ private double[] splitDoubles(string csv) @safe
     return res.length ? res : [10.0, 20.0, 15.0, 30.0];
 }
 
+private LaunchSplashConfig splashConfigFromNode(const(BuilderNode)* p) @safe
+{
+    LaunchSplashConfig cfg;
+    cfg.appName = p.prop("appName", "DUI App");
+    cfg.versionText = p.prop("versionText", "v1.0.0");
+    cfg.editionTag = p.prop("editionTag", "");
+    cfg.statusText = p.prop("statusText", "Starting…");
+    cfg.shape = parseSplashShape(p.prop("shape", "puzzleTile"));
+    cfg.finish = parseSplashFinish(p.prop("finish", "moltenCrimson"));
+    const pr = p.propNum("progress", -1);
+    cfg.progress = pr < 0 ? -1.0f : cast(float)(pr / 100.0);
+    cfg.animated = p.propBool("animated", true);
+    if (p.propBool("useDemoArtwork", true))
+    {
+        cfg.customArtwork = toDelegate(&drawDuiDemoSplashArtwork);
+        cfg.accent = ColorRgba.rgb(0xD2, 0x4B, 0x42);
+    }
+    else
+    {
+        cfg.accent = ColorRgba.rgb(0x3B, 0x82, 0xF6);
+    }
+    cfg.width = 360;
+    cfg.height = 360;
+    return cfg;
+}
+
 private float viewportTargetWidth(string vp) @safe pure nothrow
 {
     switch (vp)
@@ -196,6 +224,10 @@ Widget buildBuilderView(ref DuiApp app, DemoAppState st) @trusted
             }),
             StyledButton("Dashboard", ButtonVariant.plain, () @safe {
                 b.initWithTemplate("dashboard", true);
+                triggerRebuild();
+            }),
+            StyledButton("Splash", ButtonVariant.plain, () @safe {
+                b.initWithTemplate("splash", true);
                 triggerRebuild();
             }),
             Separator(true).height(20),
@@ -545,6 +577,13 @@ private Widget renderBuilderNode(DemoAppState st, string id, void delegate() @sa
         inner = Sparkline(splitDoubles(p.prop("values", "10,20,15,30")),
             cast(float) p.propNum("height", 36), p.propBool("filled", true));
         break;
+    case "LaunchSplash":
+        {
+            auto cfg = splashConfigFromNode(p);
+            const sz = cast(float) p.propNum("size", 290);
+            inner = LaunchSplashPreview(cfg, sz, sz, p.propBool("checkerboard", true), cfg.animated ? -1.0f : 0.36f);
+        }
+        break;
     case "TabBar":
         State!size_t tb = State!size_t(cast(size_t) p.propNum("active", 0));
         inner = TabBar(splitList(p.prop("tabs", "General,Appearance,Advanced")), tb);
@@ -583,13 +622,14 @@ private Widget renderBuilderNode(DemoAppState st, string id, void delegate() @sa
     auto wrapped = VStack(frameKids)
         .spacing(2)
         .padding(isSel ? 4 : 2)
-        .width(Length.percent(100))
         .alignItems(p.isCanvas ? AlignItems.Stretch : AlignItems.Start)
         .cursor(CursorShape.Pointer)
         .onClick(() @safe {
             b.selectedId = nodeId;
             triggerRebuild();
         });
+    if (isSel || p.isCanvas)
+        wrapped.width(Length.percent(100));
 
     if (isSel)
         return hintSurface(wrapped, SurfaceRole.highlightTarget, true, 6f);
@@ -683,6 +723,16 @@ private Widget buildInspectorPane(DemoAppState st, void delegate() @safe trigger
                 break;
             }
         }
+    }
+
+    if (nodePtr.type == "LaunchSplash")
+    {
+        auto splashNode = nodePtr;
+        fields ~= Separator(false);
+        fields ~= IconLabelButton(lucideSparkles(), "Launch Real Window", () @safe {
+            if (st.onLaunchSplashDemo !is null)
+                st.onLaunchSplashDemo(splashConfigFromNode(splashNode));
+        }, ButtonVariant.accent).width(Length.percent(100)).anchorId("builder.launch_splash");
     }
 
     if (nodeId != b.doc.rootId)

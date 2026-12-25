@@ -10,3 +10,4 @@ public import dui.display.chart;
 public import dui.display.chart_extra;
 public import dui.display.waveform;
 public import dui.display.collection;
+public import dui.display.splash_preview;

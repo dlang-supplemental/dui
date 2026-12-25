@@ -91,11 +91,13 @@ struct PaintInteractionState
 struct ThemePaintHints
 {
     NodePaintHint[] hints;
+    bool hasLiveAnimations;
 
     void clear() @trusted nothrow
     {
         hints.length = 0;
         hints.assumeSafeAppend();
+        hasLiveAnimations = false;
     }
 
     void ensure(NodeId id) @safe nothrow
@@ -131,6 +133,15 @@ void beginPaintHints(ref ThemePaintHints hints) @trusted @nogc nothrow
 void endPaintHints() @safe @nogc nothrow
 {
     activeHints = null;
+}
+
+/// Mark the current frame as containing an actively animating custom-painted widget
+/// so host frame pacers keep ticking while the widget is mounted.
+Widget hintLiveAnimation(Widget w) @trusted nothrow
+{
+    if (activeHints !is null)
+        activeHints.hasLiveAnimations = true;
+    return w;
 }
 
 /// Attach a `ButtonVariant` (and optional disabled/selected flags) to `w`.

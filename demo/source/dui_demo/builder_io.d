@@ -412,6 +412,21 @@ string exportToDCode(const ref BuilderDocument doc) @safe
                 ~ ", " ~ (p.propBool("filled", true) ? "true" : "false") ~ ")");
             break;
 
+        case "LaunchSplash":
+            {
+                const sz = to!string(cast(int) p.propNum("size", 290));
+                const cb = p.propBool("checkerboard", true) ? "true" : "false";
+                o.put(ind ~ "LaunchSplashPreview(LaunchSplashConfig("
+                    ~ escapeDString(p.prop("appName", "DUI App")) ~ ", "
+                    ~ escapeDString(p.prop("versionText", "v1.0.0")) ~ ", "
+                    ~ escapeDString(p.prop("statusText", "Starting…")) ~ ", "
+                    ~ escapeDString(p.prop("editionTag", "")) ~ ", "
+                    ~ "SplashShape." ~ pascalVariant(p.prop("shape"), "puzzleTile") ~ ", "
+                    ~ "SplashFinish." ~ pascalVariant(p.prop("finish"), "moltenCrimson")
+                    ~ "), " ~ sz ~ "f, " ~ sz ~ "f, " ~ cb ~ ")");
+            }
+            break;
+
         case "TabBar":
             o.put(ind ~ "TabBar(" ~ formatDStringArray(p.prop("tabs", "Tab 1,Tab 2")) ~ ", tabState)");
             break;

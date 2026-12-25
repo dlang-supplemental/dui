@@ -1,6 +1,6 @@
 installer {
     name "DUI Demo"
-    version "0.6.1"
+    version "0.6.2"
     id "org.dlangsupplemental.DuiDemo"
     publisher "dlang-supplemental"
     description "Official stock DUI component showcase and Craft-style interactive UI builder"
@@ -17,7 +17,7 @@ installer {
     }
     extras {
         installDir "$LOCALAPPDATA\\Programs\\DuiDemo"
-        outFile "DuiDemo-0.6.1-windows-x64-setup.exe"
+        outFile "DuiDemo-0.6.2-windows-x64-setup.exe"
         startMenuName "DUI Demo"
         startMenuComment "Official stock DUI component showcase and interactive builder"
         productCode "{9E2A4D18-7B3C-4F62-8A15-3C6E9D2B4F01}"

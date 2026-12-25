@@ -4,6 +4,12 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2026-12-24
 
+=== Artistic Launch Splash Overlay & tesselatable puzzle-piece silhouette (0.6.2)
+
+* **Reusable Riot-launcher-style launch splash (`dui.window.launch_splash`):** Added `LaunchSplashConfig`, `SplashShape` (`puzzleTile`, `chamferOctagon`, `squircle`, `diamondCrest`, `custom`), `SplashFinish` (`brushedObsidian`, `liquidTitanium`, `moltenCrimson`, `prismChrome`), mathematically tesselatable `puzzleTileSdf`/`jigsawTabSdf`, animated metallic gradient/sheen renderer (`renderSplashFrameRgba`) with machined bevels and ambient drop shadow, custom artwork/SDF hooks, version pill, animated progress bar, alpha-safe Google Sans typography, and dedicated-thread Win32 layered window helpers (`beginLaunchSplash`, `updateLaunchSplash`, `endLaunchSplash`, `isLaunchSplashActive`).
+* **Inline preview widget (`dui.display.splash_preview`):** Added `LaunchSplashPreview` over an optional transparency checkerboard plus `hintLiveAnimation` (`dui.theme_paint` / `dui.app`) so host frame pacers animate live splash previews smoothly while mounted.
+* **DUI Demo customization, Showcase & Sandbox Builder demos:** Added `demo_splash.d` with DUI Demo's modular-D brand emblem and startup splash (`--no-splash`, `--splash-ms=<ms>`), wired `DrawOp.ImageBlit` in `win32_host.d`, added an interactive Launch Splash card in **Showcase › Nav & Overlays**, and added a `LaunchSplash` component + `Splash` starter template + Pure D export + live window launcher in the **Sandbox Builder**.
+
 === Fix inverted native window frame on theme toggle & default to open-source Google Sans (0.6.1)
 
 * **Fixed inverted light/dark window frame chrome (`dui.theme`, `dui.window.frame_chrome`):** Added `ThemeController.targetTokens()` and `resolvedFrameColors()` so `syncNativeWindowFrame(hwnd, app.theme)` applies the destination mode's caption/border/text colors instead of the stale pre-transition `current.colors` at animation `t = 0`. Previously, toggling to dark mode painted a light caption bar on dark mode (and vice versa). Added a regression `unittest` covering both light→dark and dark→light transitions.

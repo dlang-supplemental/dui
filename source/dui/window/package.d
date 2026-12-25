@@ -8,3 +8,4 @@ public import dui.window.frame_chrome;
 public import dui.window.icon_apply;
 public import dui.window.busy_overlay;
 public import dui.window.frame_pacer;
+public import dui.window.launch_splash;

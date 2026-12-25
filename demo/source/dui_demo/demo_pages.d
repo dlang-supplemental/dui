@@ -6,9 +6,11 @@ import dui.render_settings : RenderingSettingsCard;
 import dui.settings_shell : SettingsCategorySpec, SettingsChromeActions, SettingsShell;
 import dui.updates_diagnostics : UpdatesDiagnosticsActions, UpdatesDiagnosticsSection;
 import dui_demo.changelog_data : activeChangelogVersion, demoChangelogReleases;
+import dui_demo.demo_splash : drawDuiDemoSplashArtwork;
 import dui_demo.state;
 import std.conv : to;
 import std.format : format;
+import std.functional : toDelegate;
 import std.math : cos, sin;
 
 private ButtonVariant parseVariantBtn(int i) @safe pure nothrow
@@ -176,7 +178,7 @@ private Widget buildOverview(DemoAppState st) @trusted
         jumpCard("Display & Status", "Typography, badges, circular checks, LEDs, meters, capacity, skeletons.", DemoSection.display, lucideSparkles()),
         jumpCard("Collections & Charts", "Lists, DataTable, TreeView, 13 chart types, waveforms, SPL card.", DemoSection.collectionsCharts, lucideChartLine()),
         jumpCard("Layout & Containers", "Cards, GroupBox, CardGrid, SplitPane, ThreePane, Expander, Accordion.", DemoSection.layout, lucideLayoutGrid()),
-        jumpCard("Nav & Overlays", "Tabs, breadcrumbs, deep links, dialogs, menus, tooltips, companion.", DemoSection.navOverlays, lucideLayers()),
+        jumpCard("Nav & Overlays", "Tabs, breadcrumbs, launch splash, dialogs, menus, tooltips, companion.", DemoSection.navOverlays, lucideLayers()),
         jumpCard("Settings & Diagnostics", "Embedded SettingsShell, 2D rendering policy, What's New, updater.", DemoSection.settings, lucideSettings()),
     ];
 
@@ -713,9 +715,116 @@ private Widget buildLayout(DemoAppState st) @trusted
     ).spacing(14).width(Length.percent(100)).alignItems(AlignItems.Stretch);
 }
 
+private LaunchSplashConfig buildShowcaseSplashConfig(DemoAppState st) @safe nothrow
+{
+    auto sh = &st.showcase;
+    LaunchSplashConfig cfg;
+    if (sh.splashCustomMode)
+    {
+        cfg.appName = "DUI Demo";
+        cfg.versionText = "v" ~ duiVersion;
+        cfg.editionTag = "Stock Showcase & Builder";
+        cfg.statusText = sh.splashDeterminate ? "Loading components…" : "Initializing workspace…";
+        cfg.customArtwork = toDelegate(&drawDuiDemoSplashArtwork);
+        cfg.accent = ColorRgba.rgb(0xD2, 0x4B, 0x42);
+    }
+    else
+    {
+        cfg.appName = "DUI App";
+        cfg.versionText = "v" ~ duiVersion;
+        cfg.editionTag = "Generic Stock Splash";
+        cfg.statusText = "Starting…";
+        cfg.accent = ColorRgba.rgb(0x3B, 0x82, 0xF6);
+    }
+    cfg.shape = cast(SplashShape) (sh.splashShapeIdx % 4);
+    cfg.finish = cast(SplashFinish) (sh.splashFinishIdx % 4);
+    cfg.progress = sh.splashDeterminate ? 0.68f : -1.0f;
+    cfg.animated = sh.splashAnimated;
+    cfg.width = 360;
+    cfg.height = 360;
+    return cfg;
+}
+
 private Widget buildNavAndOverlays(DemoAppState st) @trusted
 {
     auto sh = &st.showcase;
+    const splashCfg = buildShowcaseSplashConfig(st);
+    const float shotTime = sh.splashAnimated ? -1.0f : 0.36f;
+
+    Widget[] shapeChips;
+    foreach (i; 0 .. splashShapeLabels.length)
+    {
+        const idx = i;
+        shapeChips ~= StyledButton(splashShapeLabels[i],
+            sh.splashShapeIdx == i ? ButtonVariant.accent : ButtonVariant.bordered,
+            () @safe {
+                sh.splashShapeIdx = idx;
+                if (st.onRequestRebuild !is null) st.onRequestRebuild();
+            });
+    }
+    Widget[] finishChips;
+    foreach (i; 0 .. splashFinishLabels.length)
+    {
+        const idx = i;
+        finishChips ~= StyledButton(splashFinishLabels[i],
+            sh.splashFinishIdx == i ? ButtonVariant.accent : ButtonVariant.bordered,
+            () @safe {
+                sh.splashFinishIdx = idx;
+                if (st.onRequestRebuild !is null) st.onRequestRebuild();
+            });
+    }
+
+    auto splashCard = Card(
+        CardHeader("Artistic Launch Splash Overlay",
+            "Transparent Riot-style launch window with tesselatable puzzle geometry, metallic sheen, and custom artwork."),
+        HStack(
+            LaunchSplashPreview(splashCfg, 286f, 286f, sh.splashCheckerboard, shotTime),
+            VStack(
+                Label("Preset", LabelStyle.headline),
+                HStack(
+                    StyledButton("DUI Demo Custom",
+                        sh.splashCustomMode ? ButtonVariant.accent : ButtonVariant.bordered,
+                        () @safe {
+                            sh.splashCustomMode = true;
+                            if (st.onRequestRebuild !is null) st.onRequestRebuild();
+                        }),
+                    StyledButton("Generic Stock DUI",
+                        !sh.splashCustomMode ? ButtonVariant.accent : ButtonVariant.bordered,
+                        () @safe {
+                            sh.splashCustomMode = false;
+                            if (st.onRequestRebuild !is null) st.onRequestRebuild();
+                        })
+                ).spacing(6).flexWrap(FlexWrap.Wrap),
+                Label("Silhouette Shape", LabelStyle.headline).marginTop(4),
+                HStack(shapeChips).spacing(6).flexWrap(FlexWrap.Wrap),
+                Label("Metallic Finish", LabelStyle.headline).marginTop(4),
+                HStack(finishChips).spacing(6).flexWrap(FlexWrap.Wrap),
+                HStack(
+                    CheckBox("Checkerboard", sh.splashCheckerboard).cursor(CursorShape.Pointer).onClick(() @safe {
+                        sh.splashCheckerboard = !sh.splashCheckerboard;
+                        if (st.onRequestRebuild !is null) st.onRequestRebuild();
+                    }),
+                    CheckBox("Animated Sheen", sh.splashAnimated).cursor(CursorShape.Pointer).onClick(() @safe {
+                        sh.splashAnimated = !sh.splashAnimated;
+                        if (st.onRequestRebuild !is null) st.onRequestRebuild();
+                    }),
+                    CheckBox("Determinate Bar", sh.splashDeterminate).cursor(CursorShape.Pointer).onClick(() @safe {
+                        sh.splashDeterminate = !sh.splashDeterminate;
+                        if (st.onRequestRebuild !is null) st.onRequestRebuild();
+                    })
+                ).spacing(12).flexWrap(FlexWrap.Wrap),
+                HStack(
+                    IconLabelButton(lucideSparkles(), "Launch Real Transparent Window", () @safe {
+                        if (st.onLaunchSplashDemo !is null)
+                            st.onLaunchSplashDemo(buildShowcaseSplashConfig(st));
+                        else
+                            sh.lastAction = "Launch splash window requires windowed host.";
+                    }, ButtonVariant.accent).anchorId("demo.launch_splash")
+                ).spacing(8).marginTop(6)
+            ).spacing(6).flexGrow(1).minWidth(260f).alignItems(AlignItems.Start)
+        ).spacing(18).flexWrap(FlexWrap.Wrap).width(Length.percent(100)).alignItems(AlignItems.Start)
+    );
+
     MenuItemSpec[] popupItems = [
         MenuItemSpec("Open in Explorer", () @safe { sh.lastAction = "Popup: Open"; }),
         MenuItemSpec("Duplicate", () @safe { sh.lastAction = "Popup: Duplicate"; }),
@@ -724,7 +833,8 @@ private Widget buildNavAndOverlays(DemoAppState st) @trusted
     ];
 
     return VStack(
-        PageHeader("Navigation & Overlays", "Tabs, breadcrumbs, modal Dialog, PopupMenu, Tooltip, and coupled companion chrome."),
+        PageHeader("Navigation & Overlays", "Launch splash overlays, tabs, breadcrumbs, modal Dialog, PopupMenu, Tooltip, and coupled companion chrome."),
+        splashCard,
         Card(
             SectionHeader("TabView"),
             TabView(["Overview", "Details", "History"], sh.tabIdx,

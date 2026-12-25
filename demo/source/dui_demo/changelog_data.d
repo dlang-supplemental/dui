@@ -23,6 +23,24 @@ struct ChangelogRelease
 
 static immutable ChangelogRelease[] demoChangelogReleases = [
     ChangelogRelease(
+        "0.6.2",
+        "Introduces a reusable Riot-launcher-style transparent launch splash overlay with a tesselatable puzzle-piece silhouette, animated metallic finishes, and interactive demos in both Showcase and Sandbox Builder.",
+        "GitHub",
+        "https://github.com/dlang-supplemental/dui/releases/tag/v0.6.2",
+        [
+            ChangelogHighlight(
+                "sparkles",
+                "Artistic Launch Splash Overlay",
+                "Generic, minimal-boilerplate layered transparent splash window in dui.window.launch_splash featuring a tesselatable puzzle-piece silhouette, four animated metallic finishes, machined bevels, drop shadow, version pill, and alpha-safe Google Sans text.",
+            ),
+            ChangelogHighlight(
+                "layers",
+                "Live demos in Showcase and Builder",
+                "Explore Generic Stock vs DUI Demo Custom splashes in Nav & Overlays, compose them with the new LaunchSplash component and Splash template in the Sandbox Builder, and launch the real floating window from either surface.",
+            ),
+        ]
+    ),
+    ChangelogRelease(
         "0.6.1",
         "Fixes inverted native window frame colors when toggling themes and switches DUI's stock default typeface to open-source Google Sans (SIL OFL 1.1) with crisp GDI+ smoothing.",
         "GitHub",

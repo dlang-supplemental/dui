@@ -102,6 +102,7 @@ struct DuiApp
             || scrollbars.hasActiveAnimations() || scrollbars.isAutoScrolling()
             || scrollbars.hasPendingScrollTo()
             || tooltips.hasActiveTimer()
+            || paintHints.hasLiveAnimations
             || hasActiveCaretAnimation() || revealAnimating();
     }
 
@@ -143,6 +144,8 @@ struct DuiApp
             changed = true;
         }
         if (hasActiveCaretAnimation())
+            changed = true;
+        if (paintHints.hasLiveAnimations)
             changed = true;
         return changed;
     }
