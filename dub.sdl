@@ -3,10 +3,11 @@ description "App-kit on top of dew — state helpers and higher-level UI sugar f
 authors "amdphreak"
 copyright "Copyright © 2026, dlang-supplemental contributors"
 license "BSL-1.0"
-version "0.6.0"
+version "0.6.1"
 
 targetType "library"
 targetName "dui"
+copyFiles "assets/fonts/GoogleSans.ttf" "assets/fonts/GoogleSans-Italic.ttf" "assets/fonts/OFL.txt"
 
 dependency "dew" version="~>0.1.25"
 dependency "protorpc" version="~>0.1.1"

@@ -40,6 +40,9 @@ demo/out/
 demo/dui-demo
 demo/dui-demo-probe
 demo/dui-demo-minimal
+demo/GoogleSans.ttf
+demo/GoogleSans-Italic.ttf
+demo/OFL.txt
 !assets/
 !assets/**
 !changelog-details/

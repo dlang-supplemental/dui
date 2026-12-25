@@ -23,6 +23,26 @@ struct ChangelogRelease
 
 static immutable ChangelogRelease[] demoChangelogReleases = [
     ChangelogRelease(
+        "0.6.1",
+        "Fixes inverted native window frame colors when toggling themes and switches DUI's stock default typeface to open-source Google Sans (SIL OFL 1.1) with crisp GDI+ smoothing.",
+        "GitHub",
+        "https://github.com/dlang-supplemental/dui/releases/tag/v0.6.1",
+        [
+            ChangelogHighlight(
+                "palette",
+                "Fixed inverted light/dark window frame",
+                "syncNativeWindowFrame now applies the target theme's DWM caption, border, and title text colors immediately on mode toggle instead of the stale pre-transition colors.",
+            ),
+            ChangelogHighlight(
+                "sparkles",
+                "Google Sans is now the default DUI font",
+                "Open-source Google Sans (SIL OFL 1.1) ships bundled with DUI and DUI Demo, with ClearType Natural rendering and GDI+ smooth text for large variable-font headings.",
+                "settings.rendering",
+                "Open this setting"
+            ),
+        ]
+    ),
+    ChangelogRelease(
         "0.6.0",
         "First standalone release of DUI Demo — a pure stock showcase of every DUI widget paired with a Craft.js-inspired visual UI builder and live Protobuf/gRPC editor RPC.",
         "GitHub",

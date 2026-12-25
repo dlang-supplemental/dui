@@ -72,9 +72,21 @@ struct ThemeColors
     ColorRgba waveformGrid;
 }
 
+/// Canonical default UI typeface for DUI applications (open-source Google Sans, SIL OFL 1.1).
+enum string defaultDuiFontFamily = "Google Sans";
+
+/// Ordered fallback chain when `defaultDuiFontFamily` is not installed/bundled on a host.
+static immutable string[3] defaultDuiFontFallbacks = [
+    "Google Sans",
+    "Segoe UI Variable Text",
+    "Segoe UI",
+];
+
 /// Clean desktop type scale + spacing (logical px).
 struct ThemeMetrics
 {
+    string fontFamily = defaultDuiFontFamily;
+
     float insetTight = 4;
     float insetCompact = 6;
     float insetStandard = 8;
@@ -355,9 +367,17 @@ struct ThemeController
     {
         mode = m;
         current = tokensFor(m);
+        _from = current;
+        _to = current;
         animating = false;
         _progress = 1f;
         _hasWallClock = false;
+    }
+
+    /// Final destination tokens (returns `_to` while animating, `current` once settled).
+    ThemeTokens targetTokens() const @safe @nogc pure nothrow
+    {
+        return animating ? _to : current;
     }
 
     /// Install custom light/dark token pairs so `setMode` transitions between them instead of defaults.

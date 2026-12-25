@@ -8,10 +8,12 @@ version (Windows):
 
 import core.sys.windows.windows;
 import dew;
+import dew.backend.win32_text : drawWin32SmoothTextW, Win32GdiVariableFontSmoothCutoffPx;
 import dew.raster;
 import dew.screenshot : encodeRgbaToPng;
 import dui;
 import dui.window.busy_overlay : beginBusyOverlay, endBusyOverlay;
+import dui.window.font_defaults : loadDuiDefaultFonts, resolveDuiDefaultFontFamily;
 import dui.window.frame_chrome : syncNativeWindowFrame;
 import dui.window.frame_pacer : Win32FramePacer, WM_APP_FRAME_TICK;
 import std.algorithm : max, min;
@@ -91,9 +93,20 @@ void attachParentConsoleForCli() @trusted nothrow
     AttachConsole(ATTACH_PARENT_PROCESS_);
 }
 
+private struct NamedFontEntry
+{
+    int px;
+    bool bold;
+    size_t famLen;
+    char[64] fam;
+    HFONT font;
+}
+
 private __gshared HDC gMeasureDc;
 private __gshared float gMeasureScale = 1.0f;
 private __gshared HFONT[2][257] gFontCache;
+private __gshared NamedFontEntry[64] gNamedFontCache;
+private __gshared size_t gNamedFontCount;
 private __gshared Win32DemoHost[HWND] gHosts;
 
 private size_t utf8ToUtf16(const(char)[] s, wchar[] outBuf) @trusted @nogc nothrow
@@ -134,18 +147,46 @@ private HFONT fontFor(int px, bool bold, const(char)[] fam = null) @trusted @nog
 {
     px = max(1, min(256, px));
     const bi = bold ? 1 : 0;
-    if (!fam.length && gFontCache[px][bi] !is null)
+    const defFace = resolveDuiDefaultFontFamily();
+    const bool isDefault = !fam.length || fam == defFace;
+    if (isDefault && gFontCache[px][bi] !is null)
         return gFontCache[px][bi];
-    const int qual = px >= 18 ? ANTIALIASED_QUALITY_ : CLEARTYPE_NATURAL_QUALITY_;
-    const face = fam.length ? fam : "Segoe UI";
+
+    // GDI handles sizes < Win32GdiVariableFontSmoothCutoffPx (28px); ClearType Natural stays crisp.
+    const int qual = CLEARTYPE_NATURAL_QUALITY_;
+    auto face = isDefault ? defFace : fam;
+    if (face.length > 63)
+        face = face[0 .. 63];
+
+    if (!isDefault)
+    {
+        foreach (i; 0 .. gNamedFontCount)
+        {
+            ref e = gNamedFontCache[i];
+            if (e.px == px && e.bold == bold && e.famLen == face.length && e.fam[0 .. e.famLen] == face)
+                return e.font;
+        }
+    }
+
     wchar[64] wbuf = 0;
     const n = utf8ToUtf16(face, wbuf[0 .. $ - 1]);
     wbuf[n] = 0;
     auto f = CreateFontW(-px, 0, 0, 0, bold ? FW_SEMIBOLD : FW_NORMAL, 0, 0, 0,
         DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, qual,
         DEFAULT_PITCH | FF_SWISS, wbuf.ptr);
-    if (!fam.length)
+    if (isDefault)
+    {
         gFontCache[px][bi] = f;
+    }
+    else if (gNamedFontCount < gNamedFontCache.length)
+    {
+        ref e = gNamedFontCache[gNamedFontCount++];
+        e.px = px;
+        e.bold = bold;
+        e.famLen = face.length;
+        e.fam[0 .. face.length] = face[];
+        e.font = f;
+    }
     return f;
 }
 
@@ -173,6 +214,7 @@ private float measureGdi3(const(char)[] text, float fontSize, bool bold) @truste
 
 private void initGdiMeasure() @trusted
 {
+    loadDuiDefaultFonts();
     if (gMeasureDc is null)
         gMeasureDc = CreateCompatibleDC(null);
     setTextMeasure(&measureGdi3);
@@ -309,12 +351,28 @@ final class GdiDibBackend : RenderBackend
                 {
                     GdiFlush();
                     const px = max(1, cast(int)(cmd.fontSize + 0.5f));
-                    SelectObject(memDc, fontFor(px, cmd.bold, cmd.fontFamily));
-                    SetTextColor(memDc, RGB(cmd.color.r, cmd.color.g, cmd.color.b));
+                    const tx = cast(int)(cmd.x + 0.5f);
+                    const ty = cast(int)(cmd.y + 0.5f);
+                    const fam = cmd.fontFamily.length ? cmd.fontFamily : resolveDuiDefaultFontFamily();
                     auto wt = toUTF16(cmd.text);
+                    if (px >= Win32GdiVariableFontSmoothCutoffPx)
+                    {
+                        if (drawWin32SmoothTextW(memDc, tx, ty, wt, px, fam, cmd.bold,
+                                cmd.color.r, cmd.color.g, cmd.color.b,
+                                true, false,
+                                surf.clip.x0, surf.clip.y0,
+                                surf.clip.x1 - surf.clip.x0, surf.clip.y1 - surf.clip.y0))
+                        {
+                            GdiFlush();
+                            break;
+                        }
+                    }
+                    SelectObject(memDc, fontFor(px, cmd.bold, fam));
+                    SetTextColor(memDc, RGB(cmd.color.r, cmd.color.g, cmd.color.b));
                     RECT cr = RECT(surf.clip.x0, surf.clip.y0, surf.clip.x1, surf.clip.y1);
-                    ExtTextOutW(memDc, cast(int)(cmd.x + 0.5f), cast(int)(cmd.y + 0.5f), ETO_CLIPPED, &cr,
+                    ExtTextOutW(memDc, tx, ty, ETO_CLIPPED, &cr,
                         wt.ptr, cast(UINT) wt.length, null);
+                    GdiFlush();
                 }
                 break;
             case DrawOp.ClipPush:
@@ -442,7 +500,7 @@ final class Win32DemoHost
     {
         if (hwnd is null || app is null)
             return;
-        gdi.clearColor = app.theme.current.colors.windowBackground;
+        gdi.clearColor = app.theme.targetTokens().colors.windowBackground;
         syncNativeWindowFrame(cast(void*) hwnd, app.theme);
     }
 

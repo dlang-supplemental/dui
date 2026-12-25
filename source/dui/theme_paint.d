@@ -538,11 +538,17 @@ private ColorRgba labelColorFor(LabelStyle s, const ref ThemeColors c) @safe @no
     }
 }
 
+private const(char)[] resolvedFontFamily(const(char)[] nodeFamily, const ref ThemeTokens tokens) @safe @nogc pure nothrow
+{
+    return nodeFamily.length ? nodeFamily : tokens.metrics.fontFamily;
+}
+
 private void paintButtonNode(ref DisplayList list, ref Node n, const ref NodePaintHint h,
     const ref ThemeTokens tokens, bool focused, bool hovered, bool pressed) @safe nothrow
 {
     const c = tokens.colors;
     const m = tokens.metrics;
+    const fam = resolvedFontFamily(n.fontFamily, tokens);
     const variant = h.hasButtonVariant ? h.buttonVariant : ButtonVariant.accent;
     const radius = h.radiusOverride >= 0 ? h.radiusOverride : m.radiusControl;
     const bool boldText = variant == ButtonVariant.accent || variant == ButtonVariant.destructive
@@ -552,7 +558,7 @@ private void paintButtonNode(ref DisplayList list, ref Node n, const ref NodePai
     {
         if (h.centerText || (variant != ButtonVariant.plain && variant != ButtonVariant.link))
         {
-            const tw = measureText(txt, n.fontSize, boldText, n.fontFamily);
+            const tw = measureText(txt, n.fontSize, boldText, fam);
             const minX = n.x + n.padX;
             const centered = n.x + (n.w - tw) * 0.5f;
             return centered > minX ? centered : minX;
@@ -573,7 +579,7 @@ private void paintButtonNode(ref DisplayList list, ref Node n, const ref NodePai
         if (needClip)
             list.clipPush(n.x + 1, n.y, n.w - 2, n.h);
         list.textRun(textXFor(n.text), n.y + n.h * 0.5f + n.fontSize * 0.35f,
-            n.fontSize, boldText, n.text, c.disabledLabel, n.fontFamily);
+            n.fontSize, boldText, n.text, c.disabledLabel, fam);
         if (needClip)
             list.clipPop();
         return;
@@ -690,10 +696,10 @@ private void paintButtonNode(ref DisplayList list, ref Node n, const ref NodePai
     const needClip = variant != ButtonVariant.link && n.w > 2;
     if (needClip)
         list.clipPush(n.x + 1, n.y, n.w - 2, n.h);
-    list.textRun(tx, ty, n.fontSize, boldText, n.text, fg, n.fontFamily);
+    list.textRun(tx, ty, n.fontSize, boldText, n.text, fg, fam);
     if (drawUnderline && n.text.length)
     {
-        const tw = measureText(n.text, n.fontSize, boldText, n.fontFamily);
+        const tw = measureText(n.text, n.fontSize, boldText, fam);
         list.line(tx, ty + 2.0f, tx + tw, ty + 2.0f, 1.0f, fg);
     }
     if (needClip)
@@ -841,21 +847,22 @@ private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList lis
         }
         if (clipLeafText)
             list.clipPush(n.x, n.y, n.w, n.h + 2f);
+        const textFam = resolvedFontFamily(n.fontFamily, tokens);
         if (n.wrap && n.w > 0)
         {
-            auto lines = wrapTextLines(n.text, n.w - n.padX * 2, n.fontSize, n.bold, n.fontFamily);
+            auto lines = wrapTextLines(n.text, n.w - n.padX * 2, n.fontSize, n.bold, textFam);
             const lineH = n.fontSize * (n.bold ? 1.4f : 1.3f);
             float ly = n.y + n.padY + n.fontSize;
             foreach (line; lines)
             {
-                list.textRun(n.x + n.padX, ly, n.fontSize, n.bold, line, col, n.fontFamily);
+                list.textRun(n.x + n.padX, ly, n.fontSize, n.bold, line, col, textFam);
                 ly += lineH;
             }
         }
         else
         {
             list.textRun(n.x + n.padX, n.y + n.padY + n.fontSize,
-                n.fontSize, n.bold, n.text, col, n.fontFamily);
+                n.fontSize, n.bold, n.text, col, textFam);
         }
         if (clipLeafText)
             list.clipPop();
@@ -867,7 +874,7 @@ private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList lis
         paintTextField(list, n, h, tokens, focused, showFocusRing);
         break;
     case NodeKind.CheckBox:
-        paintCheckBox(list, n, c, showFocusRing, clipLeafText);
+        paintCheckBox(list, n, c, showFocusRing, clipLeafText, tokens.metrics.fontFamily);
         break;
     }
 
@@ -888,11 +895,13 @@ private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList lis
         list.popTransform();
 }
 
-private void paintCheckBox(ref DisplayList list, ref Node n, const ref ThemeColors c, bool focused, bool clipLeafText = false) @safe nothrow
+private void paintCheckBox(ref DisplayList list, ref Node n, const ref ThemeColors c, bool focused,
+    bool clipLeafText = false, string defaultFontFamily = defaultDuiFontFamily) @safe nothrow
 {
     const box = n.fontSize;
     const bx = n.x + n.padX;
     const by = n.y + (n.h - box) * 0.5f;
+    const fam = n.fontFamily.length ? n.fontFamily : defaultFontFamily;
     list.strokeRect(bx, by, box, box, focused ? c.focusRing : c.checkboxStroke);
     if (n.checked)
     {
@@ -906,7 +915,7 @@ private void paintCheckBox(ref DisplayList list, ref Node n, const ref ThemeColo
     if (clipLeafText)
         list.clipPush(n.x, n.y, n.w, n.h + 2f);
     list.textRun(n.x + n.padX + box + 6, n.y + n.h * 0.5f + n.fontSize * 0.35f,
-        n.fontSize, false, n.text, c.label, n.fontFamily);
+        n.fontSize, false, n.text, c.label, fam);
     if (clipLeafText)
         list.clipPop();
 }
@@ -934,6 +943,7 @@ private void paintTextField(ref DisplayList list, ref Node n, const ref NodePain
     const CaretStyle effCaret = h.hasCaretStyle ? h.caretStyle : tokens.caret;
 
     const float leadingInset = (h.leadingIcon !is null && !n.multiline) ? (h.leadingIconSize + 8.0f) : 0.0f;
+    const fam = resolvedFontFamily(n.fontFamily, tokens);
 
     if (h.editStatePtr != 0)
     {
@@ -947,10 +957,10 @@ private void paintTextField(ref DisplayList list, ref Node n, const ref NodePain
         es.lastLeadingInset = leadingInset;
         es.lastFontSize = n.fontSize;
         es.lastBold = n.bold;
-        es.lastFontFamily = n.fontFamily;
+        es.lastFontFamily = fam;
         es.lastMultiline = n.multiline;
         es.ensureCaretVisible(n.text, n.w, n.h, n.padX, n.padY,
-            n.fontSize, n.bold, n.fontFamily, n.multiline, leadingInset);
+            n.fontSize, n.bold, fam, n.multiline, leadingInset);
         sx = es.scrollX;
         sy = es.scrollY;
         caretByte = cast(int) es.caret;
@@ -998,7 +1008,7 @@ private void paintTextField(ref DisplayList list, ref Node n, const ref NodePain
         size_t start = 0;
         const raw = cast(const(char)[]) n.text;
         if (!raw.length && n.placeholder.length)
-            list.textRun(innerX - sx, innerY + n.fontSize, n.fontSize, false, n.placeholder, fg, n.fontFamily);
+            list.textRun(innerX - sx, innerY + n.fontSize, n.fontSize, false, n.placeholder, fg, fam);
 
         size_t lineTopOffset = 0;
         const size_t totalLen = raw.length;
@@ -1020,17 +1030,17 @@ private void paintTextField(ref DisplayList list, ref Node n, const ref NodePain
                         const b = min(cast(int) seg.length, selHi - cast(int) start);
                         if (b > a)
                         {
-                            const rx0 = innerX - sx + measureText(seg[0 .. a], n.fontSize, n.bold, n.fontFamily);
-                            const rx1 = innerX - sx + measureText(seg[0 .. b], n.fontSize, n.bold, n.fontFamily);
+                            const rx0 = innerX - sx + measureText(seg[0 .. a], n.fontSize, n.bold, fam);
+                            const rx1 = innerX - sx + measureText(seg[0 .. b], n.fontSize, n.bold, fam);
                             list.fillRect(rx0, lineTop, max(2.0f, rx1 - rx0), lineH, selCol);
                         }
                     }
                     if (seg.length)
-                        list.textRun(innerX - sx, ly, n.fontSize, n.bold, seg, fg, n.fontFamily);
+                        list.textRun(innerX - sx, ly, n.fontSize, n.bold, seg, fg, fam);
                     if (showCaret && caretByte >= cast(int) start && caretByte <= cast(int) i)
                     {
                         const localCaret = min(cast(size_t)(caretByte - start), seg.length);
-                        const cx = innerX - sx + measureText(seg[0 .. localCaret], n.fontSize, n.bold, n.fontFamily);
+                        const cx = innerX - sx + measureText(seg[0 .. localCaret], n.fontSize, n.bold, fam);
                         paintCaret(list, cx, lineTop + 1, n.fontSize * 1.15f, effCaret, bgCol, c.focusRing);
                     }
                 }
@@ -1050,17 +1060,17 @@ private void paintTextField(ref DisplayList list, ref Node n, const ref NodePain
         const b = max(0, min(cast(int) n.text.length, selHi));
         if (b > a)
         {
-            const rx0 = innerX - sx + measureText(n.text[0 .. a], n.fontSize, n.bold, n.fontFamily);
-            const rx1 = innerX - sx + measureText(n.text[0 .. b], n.fontSize, n.bold, n.fontFamily);
+            const rx0 = innerX - sx + measureText(n.text[0 .. a], n.fontSize, n.bold, fam);
+            const rx1 = innerX - sx + measureText(n.text[0 .. b], n.fontSize, n.bold, fam);
             list.fillRect(rx0, caretTop, max(2.0f, rx1 - rx0), n.fontSize * 1.2f, selCol);
         }
     }
     if (shown.length)
-        list.textRun(innerX - sx, baseY, n.fontSize, n.bold, shown, fg, n.fontFamily);
+        list.textRun(innerX - sx, baseY, n.fontSize, n.bold, shown, fg, fam);
     if (showCaret)
     {
         const cPos = caretByte >= 0 ? min(cast(size_t) caretByte, n.text.length) : n.text.length;
-        const cx = innerX - sx + measureText(n.text[0 .. cPos], n.fontSize, n.bold, n.fontFamily);
+        const cx = innerX - sx + measureText(n.text[0 .. cPos], n.fontSize, n.bold, fam);
         paintCaret(list, cx, caretTop, n.fontSize * 1.15f, effCaret, bgCol, c.focusRing);
     }
 }

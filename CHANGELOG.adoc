@@ -4,6 +4,13 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2026-12-24
 
+=== Fix inverted native window frame on theme toggle & default to open-source Google Sans (0.6.1)
+
+* **Fixed inverted light/dark window frame chrome (`dui.theme`, `dui.window.frame_chrome`):** Added `ThemeController.targetTokens()` and `resolvedFrameColors()` so `syncNativeWindowFrame(hwnd, app.theme)` applies the destination mode's caption/border/text colors instead of the stale pre-transition `current.colors` at animation `t = 0`. Previously, toggling to dark mode painted a light caption bar on dark mode (and vice versa). Added a regression `unittest` covering both light→dark and dark→light transitions.
+* **Open-source Google Sans (SIL OFL 1.1) as canonical DUI default font:** Bundled `assets/fonts/GoogleSans.ttf`, `GoogleSans-Italic.ttf`, and `OFL.txt`; added `defaultDuiFontFamily`, `defaultDuiFontFallbacks`, and `ThemeMetrics.fontFamily`; updated `dui.theme_paint` to emit `tokens.metrics.fontFamily` when a node does not specify one; and added `dui.window.font_defaults` (`loadDuiDefaultFonts`, `resolveDuiDefaultFontFamily`) registering Google Sans across GDI, GDI+ (`dew.backend.win32_text`), and `dew.backend.font`.
+* **Upgraded `dui-demo` Win32 host text rendering:** Removed the hardcoded `"Segoe UI"` default, loaded bundled Google Sans at startup, added bounded named-`HFONT` caching (eliminating leaked GDI handles), switched GDI font quality to `CLEARTYPE_NATURAL_QUALITY`, and routed `px >= 28` text through `dew.backend.win32_text.drawWin32SmoothTextW` so variable `GoogleSans.ttf` stays crisp at every display size.
+* Updated `demo/installer.kdl` and `.github/workflows/release.yml` to ship `GoogleSans.ttf`, `GoogleSans-Italic.ttf`, and `OFL.txt` in installers and portable archives.
+
 === Official DUI Demo app, Craft-style Sandbox Builder, live Protobuf/gRPC RPC, and layout fixes (0.6.0)
 
 * Added standalone `demo/` desktop application (`dui-demo`) built inside the `dui` repository with zero consumer styling or theme overrides so every stock DUI widget can be browsed faithfully.

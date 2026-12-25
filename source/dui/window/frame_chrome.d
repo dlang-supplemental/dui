@@ -80,10 +80,17 @@ bool syncNativeWindowFrame(void* nativeWindowHandle, ThemeMode mode, const ref T
     }
 }
 
-/// Convenience overload reading mode and semantic colors directly from `ThemeController`.
+/// Resolve the destination frame colors for `theme` (never stale pre-transition colors at `t = 0`).
+ThemeColors resolvedFrameColors(const ref ThemeController theme) @safe @nogc pure nothrow
+{
+    return theme.targetTokens().colors;
+}
+
+/// Convenience overload reading mode and target semantic colors directly from `ThemeController`.
 bool syncNativeWindowFrame(void* nativeWindowHandle, const ref ThemeController theme) @trusted nothrow
 {
-    return syncNativeWindowFrame(nativeWindowHandle, theme.mode, theme.current.colors);
+    const colors = resolvedFrameColors(theme);
+    return syncNativeWindowFrame(nativeWindowHandle, theme.mode, colors);
 }
 
 unittest
@@ -92,4 +99,26 @@ unittest
 
     assert(colorRefBgr(ColorRgba.rgb(0x12, 0x34, 0x56)) == 0x00563412);
     assert(!syncNativeWindowFrame(null, ThemeMode.dark, Theme.dark().tokens.colors));
+
+    // Regression: calling syncNativeWindowFrame immediately after setMode() must resolve
+    // the NEW target mode's colors, never the stale pre-transition current colors at t = 0.
+    ThemeController ctrl;
+    ctrl.reset(ThemeMode.light);
+    assert(resolvedFrameColors(ctrl).windowBackground == Theme.light().tokens.colors.windowBackground);
+
+    ctrl.setMode(ThemeMode.dark);
+    assert(ctrl.animating);
+    assert(ctrl.current.colors.windowBackground.r > 200);
+    assert(resolvedFrameColors(ctrl).windowBackground == Theme.dark().tokens.colors.windowBackground);
+    assert(resolvedFrameColors(ctrl).windowBackground.r < 40);
+    assert(resolvedFrameColors(ctrl).label == Theme.dark().tokens.colors.label);
+
+    ctrl.tick(300f);
+    assert(!ctrl.animating);
+    ctrl.setMode(ThemeMode.light);
+    assert(ctrl.animating);
+    assert(ctrl.current.colors.windowBackground.r < 40);
+    assert(resolvedFrameColors(ctrl).windowBackground == Theme.light().tokens.colors.windowBackground);
+    assert(resolvedFrameColors(ctrl).windowBackground.r > 200);
+    assert(resolvedFrameColors(ctrl).label == Theme.light().tokens.colors.label);
 }

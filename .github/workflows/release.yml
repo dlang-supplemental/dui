@@ -68,7 +68,7 @@ jobs:
           $ibexExe = Join-Path $ibexSrc 'ibex.exe'
           $stage = Join-Path $env:RUNNER_TEMP 'dui-demo-stage'
           New-Item -ItemType Directory -Force -Path $stage, "dist/installers" | Out-Null
-          Copy-Item demo\dui-demo.exe, demo\assets\icons\dui-demo.ico, LICENSE, README.md, VERSION -Destination $stage -Force
+          Copy-Item demo\dui-demo.exe, demo\assets\icons\dui-demo.ico, assets\fonts\GoogleSans.ttf, assets\fonts\GoogleSans-Italic.ttf, assets\fonts\OFL.txt, LICENSE, README.md, VERSION -Destination $stage -Force
           $kdl = (Get-Content demo\installer.kdl -Raw) `
             -replace 'version "[^"]+"', "version `"$env:REL_VER`"" `
             -replace 'outFile "[^"]+"', "outFile `"DuiDemo-$env:REL_VER-windows-x64-setup.exe`""
@@ -83,6 +83,7 @@ jobs:
           cp examples/hello/dui-hello* "dist/hello-${{ matrix.triplet }}/" 2>/dev/null || true
           cp demo/dui-demo* "dist/demo-${{ matrix.triplet }}/" 2>/dev/null || true
           cp demo/assets/icons/dui-demo.ico "dist/demo-${{ matrix.triplet }}/" 2>/dev/null || true
+          cp assets/fonts/GoogleSans.ttf assets/fonts/GoogleSans-Italic.ttf assets/fonts/OFL.txt "dist/demo-${{ matrix.triplet }}/" 2>/dev/null || true
           cp LICENSE README.md VERSION "dist/demo-${{ matrix.triplet }}/" 2>/dev/null || true
       - uses: actions/upload-artifact@v7
         with:
