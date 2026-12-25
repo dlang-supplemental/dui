@@ -45,7 +45,8 @@ struct DuiApp
     void init(RootBuilder builder, RenderBackend backend = null) @safe
     {
         buildRoot = builder;
-        theme.reset(ThemeMode.light);
+        if (!theme.initialized)
+            theme.reset(ThemeMode.light);
         dew.windowBackground = theme.current.colors.windowBackground;
         if (backend !is null)
             dew.backend = backend;
@@ -467,4 +468,20 @@ unittest
     assert(!app.hasActiveAnimations());
     app.dew.focus(app.dew.root);
     assert(app.hasActiveAnimations());
+}
+
+unittest
+{
+    DuiApp app;
+    auto tintedDark = applyChromaAccent(Theme.dark().tokens,
+        ChromaAccent(true, ColorRgba.rgb(224, 36, 154), ChromaTarget.chromeOutline, 0.85f));
+    app.theme.setTokens(tintedDark, ThemeMode.dark, 0f);
+    app.init((ref UiBuilder ui) {
+        return Text("Tinted").fontSize(13);
+    }, new SoftwareBackend(160, 60));
+
+    assert(app.theme.mode == ThemeMode.dark);
+    assert(app.theme.current.chroma.enabled);
+    assert(app.theme.current.chroma.chroma == ColorRgba.rgb(224, 36, 154));
+    assert(app.dew.windowBackground == tintedDark.colors.windowBackground);
 }

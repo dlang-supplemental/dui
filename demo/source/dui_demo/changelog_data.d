@@ -23,6 +23,24 @@ struct ChangelogRelease
 
 static immutable ChangelogRelease[] demoChangelogReleases = [
     ChangelogRelease(
+        "0.7.1",
+        "Preserves pre-initialized theme tokens and chroma tinting across DuiApp.init() and ensures Alert, UpdatesDiagnostics, CardHeader, SettingRow, PageHeader, NavRow, and single-line text labels wrap or clip cleanly under Overflow.auto_.",
+        "GitHub",
+        "https://github.com/dlang-supplemental/dui/releases/tag/v0.7.1",
+        [
+            ChangelogHighlight(
+                "palette",
+                "Preserve launch theme tint",
+                "ThemeController.initialized prevents DuiApp.init() from resetting pre-configured theme mode or chroma tints, and setTokens now accepts an explicit ThemeMode.",
+            ),
+            ChangelogHighlight(
+                "layers",
+                "Text wrapping & Overflow.auto_ clipping",
+                "Core display widgets wrap cleanly inside narrow containers and single-line text under default Overflow.auto_ clips instead of bleeding past its box.",
+            ),
+        ]
+    ),
+    ChangelogRelease(
         "0.7.0",
         "DUI Demo is now a focused pure-stock Component Showcase inside dlang-supplemental/dui, with offline local version switching, deep-link CLI flags, and one-click launch to the standalone DUI Designer.",
         "GitHub",

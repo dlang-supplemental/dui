@@ -856,9 +856,15 @@ private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList lis
             if (effTc.enabled && (effTc.targets & ChromaTarget.text))
                 col = applyChromaToLuma(col, effTc.chroma, effTc.strength * 0.85f);
         }
-        if (clipLeafText)
-            list.clipPush(n.x, n.y, n.w, n.h + 2f);
         const textFam = resolvedFontFamily(n.fontFamily, tokens);
+        bool shouldClipText = clipLeafText;
+        if (!shouldClipText && !n.wrap && n.overflow == Overflow.auto_
+            && n.w > 0 && n.h > 0 && n.text.length)
+        {
+            shouldClipText = measureText(n.text, n.fontSize, n.bold, textFam) > (n.w - n.padX * 2) + 2f;
+        }
+        if (shouldClipText)
+            list.clipPush(n.x, n.y, n.w, n.h + 2f);
         if (n.wrap && n.w > 0)
         {
             auto lines = wrapTextLines(n.text, n.w - n.padX * 2, n.fontSize, n.bold, textFam);
@@ -875,7 +881,7 @@ private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList lis
             list.textRun(n.x + n.padX, n.y + n.padY + n.fontSize,
                 n.fontSize, n.bold, n.text, col, textFam);
         }
-        if (clipLeafText)
+        if (shouldClipText)
             list.clipPop();
         break;
     case NodeKind.Button:
@@ -1167,4 +1173,27 @@ unittest
     paintThemedTree(ui.store, restClose.id, pressedHoveredList, Theme.light().tokens, hints,
         PaintInteractionState(NodeId.init, restClose.id, restClose.id));
     assert(hasRed(pressedHoveredList));
+
+    // Default Overflow.auto_ clips overflowing single-line Text, while Overflow.visible opts out
+    auto autoTxt = Text("This single-line label is much wider than its container box").fontSize(13).width(80).height(20);
+    layoutTree(ui.store, autoTxt.id, 80, 20);
+    DisplayList autoList;
+    paintThemedTree(ui.store, autoTxt.id, autoList, Theme.light().tokens, hints);
+    bool autoClippedPush = false, autoClippedPop = false;
+    foreach (ref cmd; autoList.cmds)
+    {
+        if (cmd.op == DrawOp.ClipPush) autoClippedPush = true;
+        if (cmd.op == DrawOp.ClipPop) autoClippedPop = true;
+    }
+    assert(autoClippedPush && autoClippedPop);
+
+    auto visTxt = Text("This single-line label is much wider than its container box")
+        .fontSize(13).width(80).height(20).overflow(Overflow.visible);
+    layoutTree(ui.store, visTxt.id, 80, 20);
+    DisplayList visList;
+    paintThemedTree(ui.store, visTxt.id, visList, Theme.light().tokens, hints);
+    bool visClipped = false;
+    foreach (ref cmd; visList.cmds)
+        if (cmd.op == DrawOp.ClipPush) visClipped = true;
+    assert(!visClipped);
 }

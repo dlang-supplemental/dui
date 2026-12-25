@@ -79,7 +79,7 @@ Widget PageHeader(const(char)[] title, const(char)[] lede = null) @safe
         return Label(title, LabelStyle.title1);
     return VStack(
         Label(title, LabelStyle.title1),
-        Label(lede, LabelStyle.secondary).wrap(true)
+        Label(lede, LabelStyle.secondary).wrap(true).width(Length.percent(100))
     ).spacing(4).alignItems(AlignItems.Stretch).width(Length.percent(100));
 }
 

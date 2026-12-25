@@ -362,6 +362,13 @@ struct ThemeController
     private bool _hasCustomPair;
     private ThemeTokens _customLight;
     private ThemeTokens _customDark;
+    private bool _initialized;
+
+    /// True once `reset`, `setThemePair`, `setTokens`, or `setMode` has configured this controller.
+    bool initialized() const @safe @nogc pure nothrow
+    {
+        return _initialized;
+    }
 
     void reset(ThemeMode m = ThemeMode.light) @safe @nogc nothrow
     {
@@ -372,6 +379,7 @@ struct ThemeController
         animating = false;
         _progress = 1f;
         _hasWallClock = false;
+        _initialized = true;
     }
 
     /// Final destination tokens (returns `_to` while animating, `current` once settled).
@@ -386,6 +394,7 @@ struct ThemeController
         _customLight = lightTokens;
         _customDark = darkTokens;
         _hasCustomPair = true;
+        _initialized = true;
         if (snap)
         {
             current = tokensFor(mode);
@@ -408,6 +417,7 @@ struct ThemeController
     /// Snap immediately when `durationMs <= 0`, or animate smoothly to `target`.
     void setTokens(ThemeTokens target, float durationMs = 0f) @safe @nogc nothrow
     {
+        _initialized = true;
         if (durationMs <= 0f)
         {
             current = target;
@@ -426,10 +436,18 @@ struct ThemeController
         animating = true;
     }
 
+    /// Update both `mode` and tokens (snap when `durationMs <= 0`, else animate).
+    void setTokens(ThemeTokens target, ThemeMode m, float durationMs = 0f) @safe @nogc nothrow
+    {
+        mode = m;
+        setTokens(target, durationMs);
+    }
+
     void setMode(ThemeMode m, float durationMs = 225f) @safe @nogc nothrow
     {
-        if (m == mode && !animating)
+        if (m == mode && !animating && _initialized)
             return;
+        _initialized = true;
         _from = current;
         _to = tokensFor(m);
         mode = m;

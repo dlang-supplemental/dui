@@ -65,8 +65,8 @@ private Widget kvLine(string key, string val) @safe
 {
     return HStack(
         Label(key ~ ":", LabelStyle.headline).width(145),
-        Label(val.length ? val : "—", LabelStyle.secondary).flexGrow(1)
-    ).spacing(8).width(Length.percent(100)).alignItems(AlignItems.Center);
+        Label(val.length ? val : "—", LabelStyle.secondary).wrap(true).flexGrow(1).minWidth(0)
+    ).spacing(8).width(Length.percent(100)).alignItems(AlignItems.Start);
 }
 
 private string stripLeadingV(string v) @safe pure nothrow
@@ -106,13 +106,13 @@ Widget UpdatesDiagnosticsSection(
     auto statusTxt = m.statusMessage.length
         ? m.statusMessage
         : "Check for newer releases or verify installation channel.";
-    updateKids ~= Label(statusTxt, LabelStyle.secondary);
+    updateKids ~= Label(statusTxt, LabelStyle.secondary).wrap(true).width(Length.percent(100));
 
     if (m.downloadProgress >= 0f && m.downloadProgress <= 1f)
         updateKids ~= ProgressBar(m.downloadProgress, 6);
 
     if (m.managedCommand.length)
-        updateKids ~= Label("Upgrade command: " ~ m.managedCommand, LabelStyle.caption);
+        updateKids ~= Label("Upgrade command: " ~ m.managedCommand, LabelStyle.caption).wrap(true).width(Length.percent(100));
 
     Widget[] updateBtns;
     updateBtns ~= StyledButton(
@@ -150,7 +150,7 @@ Widget UpdatesDiagnosticsSection(
     if (m.executablePath.length)
         debugKids ~= kvLine("Executable", m.executablePath);
     if (m.debugPreview.length)
-        debugKids ~= Label(m.debugPreview, LabelStyle.caption);
+        debugKids ~= Label(m.debugPreview, LabelStyle.caption).wrap(true).width(Length.percent(100));
 
     Widget[] debugBtns;
     debugBtns ~= StyledButton(

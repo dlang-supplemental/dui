@@ -4,6 +4,11 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2026-12-25
 
+=== Preserve pre-init theme tint, sync ThemeMode, and tighten text overflow handling (0.7.1)
+
+* **Preserve pre-configured theme across `DuiApp.init()` (`dui.theme`, `dui.app`):** Tracked `ThemeController.initialized`, added `ThemeController.setTokens(target, mode, durationMs)` to update `mode` and tokens together, and guarded `DuiApp.init()` so calling `theme.setTokens(...)` before `app.init(...)` no longer resets to `ThemeMode.light` or wipes chroma tinting on launch.
+* **Text wrapping & `Overflow.auto_` containment:** Added `.wrap(true).width(Length.percent(100))` to `Alert`, `UpdatesDiagnosticsSection` (`kvLine` paths, status, upgrade command, debug preview), `CardHeader`, `SettingRow`, and `PageHeader` lede; added `.minWidth(0).clipContent(true)` to `NavRow` labels; and updated `dui.theme_paint` so overflowing single-line `NodeKind.Text` under default `Overflow.auto_` clips to its box while `Overflow.visible` still opts out.
+
 === Split DUI Designer into its own repo, local-only version registry & pure DUI Demo (0.7.0)
 
 * **Extracted visual Builder into `dlang-supplemental/dui-designer`:** Removed Craft-style Builder sources, `dui_builder.proto`, and NSIS/WinGet app packaging from the `dui` library repo. `dui/demo/` is now pure **`dui-demo`**, the lightweight stock Component Showcase bundled with `dui`.

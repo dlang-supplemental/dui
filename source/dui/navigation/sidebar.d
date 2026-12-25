@@ -49,7 +49,7 @@ Widget NavRow(const(IconGlyph)* icon, const(char)[] label, bool selected,
     Widget[] children;
     if (icon !is null)
         children ~= VectorIcon(icon, 16);
-    auto lbl = Label(label, LabelStyle.body).flexGrow(1);
+    auto lbl = Label(label, LabelStyle.body).flexGrow(1).minWidth(0).clipContent(true);
     children ~= lbl;
     if (badgeText.length)
         children ~= Badge(badgeText, selected ? BadgeVariant.accent : BadgeVariant.secondary);

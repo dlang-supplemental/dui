@@ -383,8 +383,8 @@ Widget Alert(const(char)[] title, const(char)[] message, AlertVariant variant = 
     }
     return hintSurface(
         VStack(
-            Label(title, LabelStyle.headline),
-            Label(message, LabelStyle.secondary)
+            Label(title, LabelStyle.headline).wrap(true).width(Length.percent(100)),
+            Label(message, LabelStyle.secondary).wrap(true).width(Length.percent(100))
         ).spacing(4).padding(12).width(Length.percent(100)).alignItems(AlignItems.Stretch),
         role, true);
 }
@@ -545,4 +545,19 @@ unittest
     auto light = Theme.light();
     assert(uiStatusColor(UiStatus.warning, light.tokens.colors) == light.tokens.colors.warning);
     assert(uiStatusTagBackground(UiStatus.warning, light.tokens.colors).a == 48);
+
+    // Alert wraps long title/message cleanly inside narrow containers without overflowing right
+    import dew.inspect : auditLayout, LayoutIssueKind;
+    import dew.layout : layoutTree;
+    DuiApp alertApp;
+    alertApp.init((ref UiBuilder ui) => Alert(
+        "Long diagnostic status heading that should wrap cleanly",
+        "Detailed explanation with a very long URL https://example.com/some/very/deep/path/to/resource/report.html that must wrap inside its card.",
+        AlertVariant.info
+    ), new SoftwareBackend(260, 300));
+    alertApp.dew.resize(260, 300);
+    alertApp.frame();
+    auto iss = auditLayout(alertApp.dew.ui.store, alertApp.dew.root, alertApp.dew.list);
+    foreach (ref item; iss)
+        assert(item.kind != LayoutIssueKind.textOverflowRight, item.detail);
 }

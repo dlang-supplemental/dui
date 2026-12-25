@@ -144,22 +144,23 @@ Widget CardHeader(const(char)[] title, const(char)[] subtitle = null) @safe
 {
     if (subtitle.length)
         return VStack(
-            Label(title, LabelStyle.title3),
-            Label(subtitle, LabelStyle.secondary)
+            Label(title, LabelStyle.title3).wrap(true).width(Length.percent(100)),
+            Label(subtitle, LabelStyle.secondary).wrap(true).width(Length.percent(100))
         ).spacing(2).alignItems(AlignItems.Stretch);
-    return Label(title, LabelStyle.title3);
+    return Label(title, LabelStyle.title3).wrap(true).width(Length.percent(100));
 }
 
 /// Vertically-centered settings row pairing left title/description with a right-aligned control.
 Widget SettingRow(const(char)[] title, const(char)[] description, Widget control) @safe
 {
     Widget[] leftKids;
-    leftKids ~= Label(title, LabelStyle.headline);
+    leftKids ~= Label(title, LabelStyle.headline).wrap(true).width(Length.percent(100));
     if (description.length)
-        leftKids ~= Label(description, LabelStyle.caption).wrap(true);
+        leftKids ~= Label(description, LabelStyle.caption).wrap(true).width(Length.percent(100));
     auto leftCol = VStack(leftKids)
         .spacing(2)
         .flexGrow(1)
+        .minWidth(0)
         .alignItems(AlignItems.Stretch);
 
     return HStack(leftCol, control)
