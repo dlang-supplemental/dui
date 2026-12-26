@@ -2,6 +2,14 @@
 
 See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlang-supplemental Docs Hub Changelog].
 
+== 2026-12-26
+
+=== Shared Win32 host startup and bold-width reservation
+
+* **`dui.window.win32_startup`:** `prepareDuiWin32Host` loads Google Sans, applies the shared engine defaults, and sets both themes to the installed UI face. `applyDuiRasterPolicy` and `duiGdiFontQuality` apply `vectorSmoothing` and `fontSmoothing` for GDI hosts.
+* **Select and font-size rows** call `reserveBoldWidth` so an active bold label keeps the width of that same string.
+* Depends on dew 0.1.26 for root SVG stroke inheritance and raster smoothing.
+
 == 2026-12-25
 
 === Keep button widths stable when label weight changes

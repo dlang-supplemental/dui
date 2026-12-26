@@ -14,6 +14,7 @@ import dew.screenshot : encodeRgbaToPng;
 import dui;
 import dui.window.busy_overlay : beginBusyOverlay, endBusyOverlay;
 import dui.window.font_defaults : loadDuiDefaultFonts, resolveDuiDefaultFontFamily;
+import dui.window.win32_startup : applyDuiRasterPolicy, duiGdiFontQuality, prepareDuiWin32Host;
 import dui.window.frame_chrome : syncNativeWindowFrame;
 import dui.window.frame_pacer : Win32FramePacer, WM_APP_FRAME_TICK;
 import std.algorithm : max, min;
@@ -150,6 +151,8 @@ private struct NamedFontEntry
 private __gshared HDC gMeasureDc;
 private __gshared float gMeasureScale = 1.0f;
 private __gshared HFONT[2][257] gFontCache;
+private __gshared FontSmoothingMode gFontSmoothing = FontSmoothingMode.osDefault;
+private __gshared int gFontQuality = 6;
 private __gshared NamedFontEntry[64] gNamedFontCache;
 private __gshared size_t gNamedFontCount;
 private __gshared Win32DemoHost[HWND] gHosts;
@@ -197,8 +200,8 @@ private HFONT fontFor(int px, bool bold, const(char)[] fam = null) @trusted @nog
     if (isDefault && gFontCache[px][bi] !is null)
         return gFontCache[px][bi];
 
-    // GDI handles sizes < Win32GdiVariableFontSmoothCutoffPx (28px); ClearType Natural stays crisp.
-    const int qual = CLEARTYPE_NATURAL_QUALITY_;
+    // GDI handles sizes < Win32GdiVariableFontSmoothCutoffPx (28px).
+    const int qual = duiGdiFontQuality(gFontSmoothing);
     auto face = isDefault ? defFace : fam;
     if (face.length > 63)
         face = face[0 .. 63];
@@ -352,6 +355,20 @@ final class GdiDibBackend : RenderBackend
             return;
         if (list.hasClearColor)
             clearColor = list.clearColor;
+        applyDuiRasterPolicy(list.renderPolicy);
+        gFontSmoothing = list.renderPolicy.fontSmoothing;
+        const nextQuality = duiGdiFontQuality(gFontSmoothing);
+        if (nextQuality != gFontQuality)
+        {
+            foreach (ref row; gFontCache)
+                foreach (ref cached; row)
+                    if (cached !is null)
+                    {
+                        DeleteObject(cached);
+                        cached = null;
+                    }
+            gFontQuality = nextQuality;
+        }
         const uint bg = (cast(uint) clearColor.r << 16) | (cast(uint) clearColor.g << 8) | clearColor.b;
         const n = cast(size_t) width * height;
         bits[0 .. n] = bg;
@@ -457,7 +474,7 @@ final class GdiDibBackend : RenderBackend
                 break;
             case DrawOp.PathStroke:
                 rpath.stroke(surf, max(1.0f, cmd.param),
-                    cmd.color.r, cmd.color.g, cmd.color.b, cmd.color.a);
+                    cmd.color.r, cmd.color.g, cmd.color.b, cmd.color.a, cmd.roundCap);
                 break;
             case DrawOp.ImageBlit:
                 blitImageSurface(surf, cmd.x, cmd.y, cmd.w, cmd.h, cmd.srcW, cmd.srcH,
@@ -533,7 +550,7 @@ final class Win32DemoHost
         const pw = max(1, rc.right - rc.left);
         const ph = max(1, rc.bottom - rc.top);
 
-        loadAndApplyDuiEngineDefaults(*app);
+        prepareDuiWin32Host(*app);
         app.dew.syncFromFramebuffer(pw, ph, ScaleFactor.uniform(scale));
         app.dew.backend = gdi;
 

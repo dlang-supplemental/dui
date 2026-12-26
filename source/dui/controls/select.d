@@ -551,7 +551,8 @@ Widget CompoundModeToggle(string groupId, const(SegmentItem)[] items, size_t act
             {
                 auto txt = Text(item.label)
                     .fontSize(style.fontSize)
-                    .bold(isActive);
+                    .bold(isActive)
+                    .reserveBoldWidth();
                 hintLabel(txt, isActive ? (style.accentActiveFill ? LabelStyle.body : LabelStyle.headline) : LabelStyle.secondary);
                 if (isActive && style.accentActiveFill)
                     hintSurface(txt, SurfaceRole.badgeAccent);
@@ -846,7 +847,7 @@ Widget ModeThroggle(string toggleId, const(ModeOption)[] options, size_t activeI
         if (opt.icon !is null)
             kids ~= Icon(opt.icon, 13).width(13).height(13);
         kids ~= hintLabel(
-            Text(opt.label).fontSize(12.0f).bold(active),
+            Text(opt.label).fontSize(12.0f).bold(active).reserveBoldWidth(),
             active ? LabelStyle.headline : LabelStyle.secondary);
 
         auto pill = HStack(kids)
