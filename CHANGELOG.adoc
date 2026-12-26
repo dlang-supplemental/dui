@@ -4,6 +4,10 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2026-12-25
 
+=== Keep button widths stable when label weight changes
+
+* **Reserve bold label width on clickable controls (`dui.controls.button`, `dui.controls.select`, `dui.controls.toggle`, `dui.layout.stack`):** Buttons, icon-label buttons, dropdowns, hyperlinks, chips, and radios now size to the heavier of the current label’s regular and bold measures, matching Fluent `reserveSelectedTabSpace` and the CSS hidden-bold-copy trick. Switching a chip series from bordered to accent, or selecting a chip/radio, no longer changes neighboring spacing. A later label change is measured again from the new text.
+
 === Preserve pre-init theme tint, sync ThemeMode, and tighten text overflow handling (0.7.1)
 
 * **Preserve pre-configured theme across `DuiApp.init()` (`dui.theme`, `dui.app`):** Tracked `ThemeController.initialized`, added `ThemeController.setTokens(target, mode, durationMs)` to update `mode` and tokens together, and guarded `DuiApp.init()` so calling `theme.setTokens(...)` before `app.init(...)` no longer resets to `ThemeMode.light` or wipes chroma tinting on launch.

@@ -26,8 +26,9 @@ Widget StyledButton(const(char)[] label, ButtonVariant variant = ButtonVariant.a
     ClickHandler onClick = null, bool disabled = false, bool selected = false) @safe
 {
     const isBold = variant == ButtonVariant.accent || variant == ButtonVariant.destructive;
-    // Measure max of regular & bold so selection changes never resize or shift neighboring buttons.
-    const minW = ceil(max(measureText(label, 13, false), measureText(label, 13, true))) + 24 + 6;
+    // dew Button auto width is text + padX*2 + 16. Reserve the bold measure of the
+    // current label so accent/bordered and selected paint cannot change the box.
+    const minW = ceil(max(measureText(label, 13, false), measureText(label, 13, true))) + 24 + 16;
     auto w = Button(label)
         .fontSize(13)
         .bold(isBold)
@@ -100,7 +101,7 @@ Widget IconLabelButton(const(IconGlyph)* glyph, const(char)[] label, ClickHandle
     auto ic = Icon(glyph, iconSz).width(iconSz).height(iconSz);
     if (variant == ButtonVariant.accent)
         ic = hintSurface(ic, SurfaceRole.badgeAccent);
-    const minW = ceil(measureText(label, 12, false)) + iconSz + 6 + 20 + 4;
+    const minW = ceil(max(measureText(label, 12, false), measureText(label, 12, true))) + iconSz + 6 + 20 + 4;
     auto row = HStack(ic, lbl)
         .spacing(6)
         .paddingXY(10, 5)
@@ -190,7 +191,8 @@ Widget Hyperlink(const(char)[] label, ClickHandler onClick,
         .fontSize(size)
         .bold(alwaysAccent)
         .paddingXY(2, 2)
-        .height(22);
+        .height(22)
+        .minWidth(ceil(max(measureText(label, size, false), measureText(label, size, true))) + 4 + 16);
     w = applyButtonBase(w, false, 2f);
     if (onClick !is null)
         w = w.onClick(onClick);
@@ -389,7 +391,7 @@ Widget DropdownButton(const(IconGlyph)* icon, const(char)[] label, ClickHandler 
     }
 
     Widget[] kids;
-    float minW = ceil(measureText(label, 12f, false)) + 12f + 5f + 20f + 8f;
+    float minW = ceil(max(measureText(label, 12f, false), measureText(label, 12f, true))) + 12f + 5f + 20f + 8f;
     if (icon !is null)
     {
         auto ic = Icon(icon, iconSz).width(iconSz).height(iconSz);
@@ -436,4 +438,49 @@ Widget DropdownButton(const(IconGlyph)* icon, const(char)[] label, ClickHandler 
         });
     }
     return surfaced;
+}
+
+unittest
+{
+    import dew.layout : layoutTree;
+    import std.math : abs;
+
+    float buttonWidth(const(char)[] label, ButtonVariant variant, bool selected)
+    {
+        UiBuilder ui;
+        ThemePaintHints hints;
+        beginUi(ui);
+        beginPaintHints(hints);
+        scope (exit)
+        {
+            endPaintHints();
+            endUi();
+        }
+        auto b = StyledButton(label, variant, null, false, selected);
+        layoutTree(ui.store, b.id, 800, 40);
+        return ui.store[b.id].w;
+    }
+
+    const bordered = buttonWidth("Puzzle Tile", ButtonVariant.bordered, false);
+    const accent = buttonWidth("Puzzle Tile", ButtonVariant.accent, false);
+    const secondary = buttonWidth("Secondary", ButtonVariant.secondary, false);
+    const secondarySel = buttonWidth("Secondary", ButtonVariant.secondary, true);
+    assert(abs(bordered - accent) < 0.01f);
+    assert(abs(secondary - secondarySel) < 0.01f);
+
+    UiBuilder ui;
+    ThemePaintHints hints;
+    beginUi(ui);
+    beginPaintHints(hints);
+    scope (exit)
+    {
+        endPaintHints();
+        endUi();
+    }
+    auto link = Hyperlink("Docs", null);
+    auto linkOn = Hyperlink("Docs", null, LabelStyle.tertiary, true);
+    layoutTree(ui.store, link.id, 200, 30);
+    const linkW = ui.store[link.id].w;
+    layoutTree(ui.store, linkOn.id, 200, 30);
+    assert(abs(linkW - ui.store[linkOn.id].w) < 0.01f);
 }

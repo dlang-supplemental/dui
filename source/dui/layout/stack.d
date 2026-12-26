@@ -6,7 +6,7 @@ import dew.layout : measureText;
 import dui.display.text : Label;
 import dui.theme : LabelStyle;
 import dui.theme_paint : SurfaceRole, hintSurface;
-import std.algorithm : min;
+import std.algorithm : max, min;
 
 /// Vertical stack that stretches children to full width.
 Widget Col(Widget[] kids...) @safe
@@ -67,7 +67,9 @@ Widget ButtonWrap(Widget[] buttons, const(char)[][] labels, float maxWidth = 0f,
     float used = 0f;
     foreach (i, b; buttons)
     {
-        const w = (i < labels.length ? measureText(labels[i], 13, false) : 80f) + 40f;
+        const w = (i < labels.length
+            ? max(measureText(labels[i], 13, false), measureText(labels[i], 13, true))
+            : 80f) + 40f;
         if (cur.length && used + w > limit)
         {
             rows ~= HStack(cur).spacing(spacingPx).alignItems(AlignItems.Center);

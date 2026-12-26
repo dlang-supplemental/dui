@@ -12,6 +12,7 @@ import dui.state;
 import dui.theme;
 import dui.theme_paint;
 import std.algorithm : max;
+import std.math : ceil;
 
 private ClickHandler makeSelectHandler(State!size_t* statePtr, size_t idx) @trusted
 {
@@ -179,10 +180,16 @@ Widget Chip(const(char)[] label, bool selected = false,
         kids ~= remBtn;
     }
 
+    // Unselected chips use 12px regular; selected chips use 13px bold headline.
+    // Reserve the larger footprint so a series of chips does not reflow on pick.
+    float minW = ceil(max(measureText(label, 12, false), measureText(label, 13, true))) + 20;
+    if (onRemove !is null)
+        minW += 5 + 16;
     auto box = HStack(kids)
         .spacing(5)
         .paddingXY(10, 4)
         .height(24)
+        .minWidth(minW)
         .alignItems(AlignItems.Center);
     if (onClick !is null)
         box = box.focusable(true).touchFriendly(true).cursor(CursorShape.Pointer).onClick(onClick);
@@ -249,6 +256,28 @@ unittest
         count++;
     }
     assert(count == 3);
+}
+
+unittest
+{
+    import dew.layout : layoutTree;
+    import std.math : abs;
+
+    UiBuilder ui;
+    ThemePaintHints hints;
+    beginUi(ui);
+    beginPaintHints(hints);
+    scope (exit)
+    {
+        endPaintHints();
+        endUi();
+    }
+    auto off = Chip("alpha-tag", false);
+    auto on = Chip("alpha-tag", true);
+    layoutTree(ui.store, off.id, 400, 40);
+    const offW = ui.store[off.id].w;
+    layoutTree(ui.store, on.id, 400, 40);
+    assert(abs(offW - ui.store[on.id].w) < 0.01f);
 }
 
 struct SegmentItem

@@ -2,10 +2,13 @@
 module dui.controls.toggle;
 
 import dew;
+import dew.layout : measureText;
 import dui.display.text : Label, VectorIcon;
 import dui.state;
 import dui.theme;
 import dui.theme_paint;
+import std.algorithm : max;
+import std.math : ceil;
 
 private ClickHandler makeSelectHandler(State!size_t* statePtr, size_t idx) @trusted
 {
@@ -88,6 +91,12 @@ Widget RadioButton(const(char)[] label, bool selected, ClickHandler onClick = nu
         .alignItems(description.length ? AlignItems.Start : AlignItems.Center);
     if (description.length)
         row = row.width(Length.percent(100));
+    else
+    {
+        // Selected radios switch body → headline (bold). Keep the row on the bold measure.
+        const labelW = ceil(max(measureText(label, 13, false), measureText(label, 13, true)));
+        row = row.minWidth(16 + 8 + labelW + 16);
+    }
 
     if (!disabled)
     {
@@ -241,4 +250,26 @@ Widget TriStateCheckBox(const(char)[] label, TriState state,
             });
     }
     return row;
+}
+
+unittest
+{
+    import dew.layout : layoutTree;
+    import std.math : abs;
+
+    UiBuilder ui;
+    ThemePaintHints hints;
+    beginUi(ui);
+    beginPaintHints(hints);
+    scope (exit)
+    {
+        endPaintHints();
+        endUi();
+    }
+    auto off = RadioButton("Option A", false);
+    auto on = RadioButton("Option A", true);
+    layoutTree(ui.store, off.id, 400, 40);
+    const offW = ui.store[off.id].w;
+    layoutTree(ui.store, on.id, 400, 40);
+    assert(abs(offW - ui.store[on.id].w) < 0.01f);
 }
