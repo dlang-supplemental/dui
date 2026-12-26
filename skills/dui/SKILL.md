@@ -23,6 +23,7 @@ Drive **DUI** applications with typed D code, `dub test --compiler=ldc2`, headle
   - Non-diminishing boundary clamp + proportional duration near edges.
   - Opt-in elastic overscroll bounceback (`overscrollBounceEnabled = false` on desktop; `OverscrollModel.appleRubberBand` or `OverscrollModel.androidStretch`).
 - **Inputs & Chrome:** `SearchField` (inline leading icon + clipped text inset), `TextEditState`, `RenderingSettingsCard`, `UpdatesDiagnosticsSection`.
+- **What's new:** `WhatsNewCards` for Settings revisit, and `showWhatsNewWindow` for the edgeless close-only launch popup. Card clicks open that highlight's release-notes section; nested `Open this setting` buttons keep their own hit target.
 
 ## Agent Verification Workflow
 

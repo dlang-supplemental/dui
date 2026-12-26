@@ -31,6 +31,7 @@ private enum string[] allowedRootModules = [
     "theme_paint.d",
     "undo.d",
     "updates_diagnostics.d",
+    "whats_new.d",
 ];
 
 private enum string[] widgetPackages = [

@@ -9,6 +9,7 @@
 - Categories: `library.gui`
 - Agent usage guide (modern MCP alternatives): `skills/dui/SKILL.md` and `docs/agent-guide.adoc`
 - Shared engine defaults: `dui.engine_defaults` (`defaults-v0.1.kdl` with `inherit` links + `duiEngineDefaultsSchemaJson`)
+- What's new: `dui.whats_new` cards + `dui.window.whats_new_window` edgeless close-only popup (`showWhatsNewWindow`)
 - Scrolling: `wheelStepPx = 108`, non-diminishing boundary clamp, opt-in Apple/Android overscroll bounceback (`dui.layout.scroll`)
 
 ## Module Organization & Taxonomy Rules (enforced by `source/dui/taxonomy_test.d`)
@@ -21,7 +22,7 @@ Do **not** dump new widgets flat into `source/dui/*.d` or recreate catch-all fil
 - `dui.navigation` (`navigation/{tabs,sidebar,breadcrumb,router,deep_link}.d`): view/route switching and anchor jumps (`TabBar`, `TabView`, `PageStack`, `Sidebar`, `Breadcrumb`, `BreadcrumbBar`, `NavStack`, `PageNavigator`, `DeepLinkController`).
 - `dui.overlays` (`overlays/{manager,dialog,menu,tooltip}.d`): detached Z-layer surfaces (`OverlayManager`, `Dialog`, `PopupMenu`, `ContextMenuItem`, `TooltipController`, `Tooltip`).
 
-Non-widget runtime core modules remain flat at `source/dui/*.d` (`anim`, `app`, `caret`, `clipboard`, `color`, `engine_defaults`, `focus`, `gesture`, `hybrid`, `icons_lucide`, `probe`, `state`, `text_edit`, `theme`, `theme_paint`, `undo`), plus the two pre-built app-kit settings sections (`render_settings`, `updates_diagnostics`).
+Non-widget runtime core modules remain flat at `source/dui/*.d` (`anim`, `app`, `caret`, `clipboard`, `color`, `engine_defaults`, `focus`, `gesture`, `hybrid`, `icons_lucide`, `probe`, `state`, `text_edit`, `theme`, `theme_paint`, `undo`), plus the pre-built app-kit settings sections (`render_settings`, `updates_diagnostics`, `whats_new`).
 
 `dub test` automatically enforces:
 1. No unapproved flat `.d` files under `source/dui/`.

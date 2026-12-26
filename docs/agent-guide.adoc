@@ -29,6 +29,10 @@ auto defaults = loadAndApplyDuiEngineDefaults(app);
   * `OverscrollModel.appleRubberBand`: UIKit-style resistance curve + critically damped spring (`ω=18, ζ=1`).
   * `OverscrollModel.androidStretch`: `EdgeEffect`-style exponential pull + fast settle (`ω=22, ζ=1`).
 
+== What's new
+
+`import dui.whats_new` for `WhatsNewCards` in Settings, and `import dui.window.whats_new_window` for `showWhatsNewWindow`. The launch popup is edgeless and close-only. Card clicks open that highlight in the full release notes; nested **Open this setting** buttons keep their own hit target.
+
 == Testing & Verification
 
 [source,powershell]
