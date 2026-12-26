@@ -4,6 +4,11 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2026-12-26
 
+=== Edgeless What's new window (0.7.3)
+
+* **`dui.whats_new` and `dui.window.whats_new_window`:** Apps can render the same highlight cards in Settings and in a separate rounded popup. The popup is close-only, with no minimize or maximize buttons. A card click opens that highlight in the full release notes; **Open this setting** keeps its own hit target. `showWhatsNewWindow` opens the popup from the host UI thread.
+* **DUI Demo:** After an update, What's new opens in that popup instead of covering the main window. Settings still keeps a revisitable What's new page and an **Open What's new window** button.
+
 === Shared Win32 host startup and bold-width reservation
 
 * **`dui.window.win32_startup`:** `prepareDuiWin32Host` loads Google Sans, applies the shared engine defaults, and sets both themes to the installed UI face. `applyDuiRasterPolicy` and `duiGdiFontQuality` apply `vectorSmoothing` and `fontSmoothing` for GDI hosts.

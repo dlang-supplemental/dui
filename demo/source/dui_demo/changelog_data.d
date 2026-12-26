@@ -2,26 +2,36 @@
 module dui_demo.changelog_data;
 
 import dui : duiVersion;
+public import dui.whats_new : WhatsNewHighlight, WhatsNewRelease;
 
-struct ChangelogHighlight
-{
-    string icon; /// "sparkles" | "layers" | "code" | "terminal" | "palette" | "settings"
-    string title;
-    string body;
-    string settingTarget;
-    string actionLabel;
-}
-
-struct ChangelogRelease
-{
-    string version_;
-    string summary;
-    string fullNotesHost;
-    string fullNotesUrl;
-    immutable(ChangelogHighlight)[] items;
-}
+alias ChangelogHighlight = WhatsNewHighlight;
+alias ChangelogRelease = WhatsNewRelease;
 
 static immutable ChangelogRelease[] demoChangelogReleases = [
+    ChangelogRelease(
+        "0.7.3",
+        "The launch What's new view now opens in its own edgeless rounded window, and each highlight card jumps to that item in the full release notes.",
+        "GitHub",
+        "https://github.com/dlang-supplemental/dui/releases/tag/v0.7.3",
+        [
+            ChangelogHighlight(
+                "sparkles",
+                "What's new opens in its own window",
+                "After an update, DUI Demo shows the same highlight cards in a separate rounded window with a close button. Settings still keeps What's new for later visits.",
+                "",
+                "",
+                "whats-new-opens-in-its-own-window"
+            ),
+            ChangelogHighlight(
+                "layers",
+                "Highlight cards open the matching notes",
+                "Click a card to open that item in the full release notes. Open this setting still jumps straight to the control named on the card.",
+                "settings.updates",
+                "Open this setting",
+                "highlight-cards-open-the-matching-notes"
+            ),
+        ]
+    ),
     ChangelogRelease(
         "0.7.1",
         "Preserves pre-initialized theme tokens and chroma tinting across DuiApp.init() and ensures Alert, UpdatesDiagnostics, CardHeader, SettingRow, PageHeader, NavRow, and single-line text labels wrap or clip cleanly under Overflow.auto_.",

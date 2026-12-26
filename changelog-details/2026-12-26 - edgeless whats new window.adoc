@@ -1,0 +1,7 @@
+= 2026-12-26
+
+== Edgeless What's new window
+
+`dui.whats_new` holds the shared highlight cards, and `dui.window.whats_new_window` shows them in a separate rounded popup. The popup has a close button only. Clicking a card opens that item in the full release notes. **Open this setting** still jumps to the named control, and its hit target does not also open the notes.
+
+DUI Demo uses the popup on launch after an update. Settings keeps What's new for later visits.

@@ -1,9 +1,9 @@
 /// Top-level root composition for pure DUI Demo: top chrome bar with Local Version Switcher,
-/// cross-launch button to DUI Designer, Component Showcase shell, and What's New dialog.
+/// cross-launch button to DUI Designer, and Component Showcase shell.
 module dui_demo.ui_root;
 
 import dui;
-import dui_demo.demo_pages : buildDemoShell, buildWhatsNewCards;
+import dui_demo.demo_pages : buildDemoShell;
 import dui_demo.state;
 import std.conv : to;
 
@@ -133,24 +133,6 @@ Widget buildDemoRoot(ref DuiApp app, DemoAppState st) @trusted
             })
         );
         return verDialog;
-    }
-
-    if (st.whatsNewOpen.value)
-    {
-        auto wnDialog = Dialog(
-            st.whatsNewOpen,
-            "What's new in DUI Demo " ~ duiVersion,
-            ScrollView(buildWhatsNewCards(st)).height(360).width(Length.percent(100)).clipContent(true),
-            StyledButton("View in Settings", ButtonVariant.bordered, () @safe {
-                st.whatsNewOpen = false;
-                st.deepLinkToSetting("whats-new", "settings.updates");
-            }),
-            StyledButton("Done", ButtonVariant.accent, () @safe {
-                st.whatsNewOpen = false;
-                rebuild();
-            })
-        );
-        return wnDialog;
     }
 
     return frame;

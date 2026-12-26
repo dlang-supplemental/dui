@@ -5,6 +5,8 @@ import dui;
 import dui.render_settings : RenderingSettingsCard;
 import dui.settings_shell : SettingsCategorySpec, SettingsChromeActions, SettingsShell;
 import dui.updates_diagnostics : UpdatesDiagnosticsActions, UpdatesDiagnosticsSection;
+import dui.whats_new : WhatsNewActions, WhatsNewCards;
+import dui.window.whats_new_window : showWhatsNewWindow;
 import dui_demo.changelog_data : activeChangelogVersion, demoChangelogReleases;
 import dui_demo.demo_splash : drawDuiDemoSplashArtwork;
 import dui_demo.state;
@@ -882,68 +884,35 @@ private Widget buildNavAndOverlays(DemoAppState st) @trusted
     ).spacing(14).width(Length.percent(100)).alignItems(AlignItems.Stretch);
 }
 
+WhatsNewActions demoWhatsNewActions(DemoAppState st) @trusted
+{
+    WhatsNewActions acts;
+    acts.onOpenUrl = (string url) @safe {
+        if (st.onOpenExternal !is null)
+            st.onOpenExternal(url);
+    };
+    acts.onOpenSetting = (string target) @safe {
+        st.whatsNewOpen = false;
+        const cat = target == "settings.rendering" ? "rendering"
+            : target == "whats-new" || target == "settings.whats-new" ? "whats-new"
+            : "updates";
+        st.deepLinkToSetting(cat, target);
+    };
+    return acts;
+}
+
+/// Open the decoupled edgeless What's new window (launch and Settings revisit).
+void presentDemoWhatsNewWindow(DemoAppState st, void* parentHwnd = null) @trusted
+{
+    st.whatsNewOpen = false;
+    showWhatsNewWindow(parentHwnd, "DUI Demo", duiVersion, demoChangelogReleases,
+        demoWhatsNewActions(st), st.isDark);
+}
+
 /// Build the revisitable "What's new" surface (`in-app-changelog` baseline).
 Widget buildWhatsNewCards(DemoAppState st) @trusted
 {
-    Widget[] sections;
-    foreach (ref rel; demoChangelogReleases)
-    {
-        auto hero = hintSurface(
-            VStack(
-                HStack(VectorIcon(lucideSparkles(), 16), Label("DUI Demo " ~ rel.version_, LabelStyle.caption)).spacing(6).alignItems(AlignItems.Center),
-                Label("What's new in " ~ rel.version_, LabelStyle.title2).margin(0),
-                Label(rel.summary, LabelStyle.secondary).wrap(true).width(Length.percent(100))
-            ).spacing(6).padding(16).width(Length.percent(100)),
-            SurfaceRole.listRowSelected, true, 10f
-        );
-        sections ~= hero;
-
-        foreach (ref item; rel.items)
-        {
-            const(IconGlyph)* ico = lucideSparkles();
-            switch (item.icon)
-            {
-            case "layers":   ico = lucideLayers(); break;
-            case "code":     ico = lucideCode(); break;
-            case "terminal": ico = lucideTerminal(); break;
-            case "palette":  ico = lucidePalette(); break;
-            case "settings": ico = lucideSettings(); break;
-            default: break;
-            }
-            Widget[] cardKids = [
-                HStack(
-                    hintSurface(HStack(VectorIcon(ico, 16)).padding(8), SurfaceRole.muted, false, 8f),
-                    VStack(
-                        Label(item.title, LabelStyle.headline).margin(0),
-                        Label(item.body, LabelStyle.secondary).wrap(true).width(Length.percent(100))
-                    ).spacing(3).flexGrow(1).alignItems(AlignItems.Stretch)
-                ).spacing(12).width(Length.percent(100)).alignItems(AlignItems.Start)
-            ];
-            if (item.settingTarget.length)
-            {
-                const target = item.settingTarget;
-                const cat = target == "settings.rendering" ? "rendering" : "updates";
-                cardKids ~= HStack(
-                    Spacer(),
-                    StyledButton(item.actionLabel.length ? item.actionLabel : "Open this setting",
-                        ButtonVariant.bordered, () @safe {
-                            st.whatsNewOpen = false;
-                            st.deepLinkToSetting(cat, target);
-                        })
-                ).width(Length.percent(100));
-            }
-            sections ~= Card(cardKids);
-        }
-
-        const url = rel.fullNotesUrl;
-        sections ~= HStack(
-            VectorIcon(lucideExternalLink(), 14),
-            Hyperlink("Read the full release notes on " ~ rel.fullNotesHost, () @safe {
-                if (st.onOpenExternal !is null) st.onOpenExternal(url);
-            }, LabelStyle.body, true)
-        ).spacing(6).alignItems(AlignItems.Center);
-    }
-    return VStack(sections).spacing(10).width(Length.percent(100)).alignItems(AlignItems.Stretch);
+    return WhatsNewCards("DUI Demo", demoChangelogReleases, demoWhatsNewActions(st));
 }
 
 /// Embedded `SettingsShell` with Rendering Policy, What's New, and Updates & Diagnostics.
@@ -965,6 +934,10 @@ Widget buildSettingsView(ref DuiApp app, DemoAppState st) @trusted
     case "whats-new":
         body = VStack(
             SwitchControl(st.showWhatsNewAfterUpdate, "Show What's new automatically after an update"),
+            StyledButton("Open What's new window", ButtonVariant.bordered, () @safe {
+                if (st.onShowWhatsNew !is null)
+                    st.onShowWhatsNew();
+            }),
             buildWhatsNewCards(st)
         ).spacing(12).width(Length.percent(100)).alignItems(AlignItems.Stretch);
         break;

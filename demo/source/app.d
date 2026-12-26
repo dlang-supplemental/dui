@@ -9,6 +9,7 @@ import dui;
 import dui.updates_diagnostics : UpdatesDiagnosticsModel;
 import dui.window.demo_registry : currentDuiPlatformTriplet, discoverLocalDemoVersions,
     launchDemoVersion, launchDuiDesigner, RegisteredDemoVersion, registerLocalDemoVersion;
+import dui_demo.demo_pages : presentDemoWhatsNewWindow;
 import dui_demo.demo_splash : makeDuiDemoSplashConfig;
 import dui_demo.state;
 import dui_demo.ui_root : buildDemoRoot;
@@ -285,6 +286,10 @@ private int runDumpShots(string outDir) @trusted
     shoot("05-demo-splash-overlays", false);
     shoot("05-demo-splash-overlays", true);
 
+    st.deepLinkToSetting("whats-new", "settings.updates");
+    shoot("06-demo-whats-new-settings", false);
+    shoot("06-demo-whats-new-settings", true);
+
     return 0;
 }
 
@@ -515,6 +520,9 @@ int main(string[] args)
             stderr.writeln("Failed to create Win32 window.");
             return 1;
         }
+        st.onShowWhatsNew = () @trusted { presentDemoWhatsNewWindow(st, cast(void*) host.hwnd); };
+        if (st.whatsNewOpen.value)
+            presentDemoWhatsNewWindow(st, cast(void*) host.hwnd);
         if (!noSplash)
             endLaunchSplash(splashMinMs);
         return host.runMessageLoop();

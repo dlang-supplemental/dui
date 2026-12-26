@@ -344,6 +344,7 @@ final class DemoAppState
     void delegate() @trusted onVerboseChanged;
     void delegate() @trusted onThemeSync;
     void delegate() @trusted onRequestRebuild;
+    void delegate() @trusted onShowWhatsNew;
 
     this(bool skipConfigDisk = false) @safe
     {
