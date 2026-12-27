@@ -293,6 +293,14 @@ private int runDumpShots(string outDir) @trusted
     shoot("06-demo-whats-new-settings", false);
     shoot("06-demo-whats-new-settings", true);
 
+    st.displayProfile = probeWindowDisplayColorProfile(null, true);
+    st.deepLinkToSetting("rendering", "settings.color");
+    st.renderPolicy.color.mode = ColorManagementMode.forceTargetSpace;
+    st.renderPolicy.color.targetSpaceOverride = ColorSpace.srgb;
+    app.dew.renderPolicy = st.renderPolicy;
+    shoot("07-demo-color-settings", false);
+    shoot("07-demo-color-settings", true);
+
     return ok ? 0 : 1;
 }
 
@@ -465,6 +473,7 @@ int main(string[] args)
 
     updateLaunchSplash(0.55f, "Building stock UI showcase…");
     app.init((ref UiBuilder ui) @safe => buildDemoRoot(app, st));
+    app.dew.renderPolicy = st.renderPolicy;
     app.theme.reset(st.isDark ? ThemeMode.dark : ThemeMode.light);
 
     scope (exit)
@@ -474,6 +483,9 @@ int main(string[] args)
     {
         auto host = new Win32DemoHost(&app);
         host.activeBackdrop = st.backdrop;
+        host.onDisplayProfileChanged = (DisplayColorProfile p) @trusted {
+            st.displayProfile = p;
+        };
         st.onSectionChanged = (int oldIdx, int newIdx) @safe {
             app.anims.setImmediate("demo.section.page.dir", newIdx > oldIdx ? 1.0f : -1.0f);
             app.anims.restartTo("demo.section.page", 0.0f, 1.0f, 220f, EasingCurve.winuiDecelerate);

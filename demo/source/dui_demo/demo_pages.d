@@ -1039,10 +1039,98 @@ private Widget buildGlassAndMotion(ref DuiApp app, DemoAppState st) @trusted
         )
     );
 
+    // Wide-gamut showcase: per-element color space, 5 gamut-mapping strips, and tagged ImageBlit.
+    static ubyte[] s_colorTestImg;
+    if (!s_colorTestImg.length)
+    {
+        s_colorTestImg = new ubyte[64 * 24 * 4];
+        foreach (y; 0 .. 24)
+            foreach (x; 0 .. 64)
+            {
+                const float t = cast(float) x / 63.0f;
+                const size_t i = (y * 64 + x) * 4;
+                s_colorTestImg[i + 0] = cast(ubyte)(255 * (1.0f - t) + 20 * t);
+                s_colorTestImg[i + 1] = cast(ubyte)(30 * (1.0f - t) + 245 * t);
+                s_colorTestImg[i + 2] = cast(ubyte)(35 * (1.0f - t) + 80 * t);
+                s_colorTestImg[i + 3] = 255;
+            }
+    }
+
+    Widget elemSpaceTile(string lbl, ColorSpace cs) @safe
+    {
+        return VStack(
+            Label(lbl, LabelStyle.caption).margin(0),
+            hintCustomPaint(
+                Container().width(Length.percent(100)).height(28),
+                (ref DisplayList list, const ref ThemeTokens, float x, float y, float w, float h) @safe
+                {
+                    const float sw = (w - 8f) / 3f;
+                    if (sw < 8f) return;
+                    list.fillRoundedRectWide(x, y, sw, h, 4f, ColorF(1.0f, 0.12f, 0.12f, 1.0f, cs));
+                    list.fillRoundedRectWide(x + sw + 4f, y, sw, h, 4f, ColorF(0.08f, 0.96f, 0.22f, 1.0f, cs));
+                    list.fillRoundedRectWide(x + (sw + 4f) * 2f, y, sw, h, 4f, ColorF(0.12f, 0.30f, 1.0f, 1.0f, cs));
+                }
+            )
+        ).spacing(4).flexGrow(1).minWidth(0).colorSpace(cs);
+    }
+
+    Widget gmStrip(string lbl, GamutMapping gm) @safe
+    {
+        return VStack(
+            Label(lbl, LabelStyle.caption).margin(0),
+            hintCustomPaint(
+                Container().width(Length.percent(100)).height(22),
+                (ref DisplayList list, const ref ThemeTokens, float x, float y, float w, float h) @safe
+                {
+                    list.fillGradientRoundedRectWide(x, y, w, h, 4f,
+                        ColorF.displayP3(1.0f, 0.04f, 0.08f),
+                        ColorF.rec2020(0.02f, 0.98f, 0.20f), 90f);
+                }
+            ).gamutMapping(gm)
+        ).spacing(3).flexGrow(1).minWidth(0);
+    }
+
+    Widget imgTagCard(string lbl, ColorSpace cs) @safe
+    {
+        return VStack(
+            Label(lbl, LabelStyle.caption).margin(0),
+            hintCustomPaint(
+                Container().width(Length.percent(100)).height(26),
+                (ref DisplayList list, const ref ThemeTokens, float x, float y, float w, float h) @safe
+                {
+                    list.imageBlit(x, y, w, h, 64, 24, s_colorTestImg, 1.0f,
+                        ImageFit.stretch, 0.5f, 0.5f, 1.0f, 4f, cs);
+                }
+            )
+        ).spacing(3).flexGrow(1).minWidth(0);
+    }
+
+    auto colorMgmtCard = Card(
+        CardHeader("Wide Gamut & Color Management",
+            "Per-element color spaces, 5 gamut-mapping algorithms, and tagged ImageBlit LUT conversion."),
+        HStack(
+            elemSpaceTile("sRGB Element", ColorSpace.srgb),
+            elemSpaceTile("Display P3 Element", ColorSpace.displayP3),
+            elemSpaceTile("Rec. 2020 Element", ColorSpace.rec2020)
+        ).spacing(10).width(Length.percent(100)),
+        HStack(
+            gmStrip("OKLCH (CSS 4)", GamutMapping.oklchCss4),
+            gmStrip("Perceptual", GamutMapping.perceptualSoft),
+            gmStrip("Relative", GamutMapping.relativeColorimetric),
+            gmStrip("Saturation", GamutMapping.saturation),
+            gmStrip("Clip", GamutMapping.clip)
+        ).spacing(8).width(Length.percent(100)),
+        HStack(
+            imgTagCard("ImageBlit tagged sRGB", ColorSpace.srgb),
+            imgTagCard("ImageBlit tagged Display P3", ColorSpace.displayP3)
+        ).spacing(10).width(Length.percent(100))
+    );
+
     return VStack(
         PageHeader("Glass & Motion", "Windows 11 backdrops, capped in-app frosted glass, reusable icon motion, native Lottie playback, and WinUI transitions."),
         backdropCard,
         glassCard,
+        colorMgmtCard,
         motionCard,
         lottieCard,
         animTabCard
@@ -1053,7 +1141,7 @@ private Widget buildGlassAndMotion(ref DuiApp app, DemoAppState st) @trusted
 Widget buildSettingsView(ref DuiApp app, DemoAppState st) @trusted
 {
     static immutable SettingsCategorySpec[] cats = [
-        SettingsCategorySpec("rendering", "Rendering & Backdrop", "Font smoothing, vector AA & window glass.", null, "Filter rendering…"),
+        SettingsCategorySpec("rendering", "Rendering & Color", "Font smoothing, vector AA, color management & glass.", null, "Filter rendering…"),
         SettingsCategorySpec("whats-new", "What's new", "Highlights and release notes for DUI Demo.", null, "Filter highlights…"),
         SettingsCategorySpec("updates", "Updates & Diagnostics", "Version, updates, debug info, and rotating logs.", null, "Filter diagnostics…"),
     ];
@@ -1099,6 +1187,12 @@ Widget buildSettingsView(ref DuiApp app, DemoAppState st) @trusted
                 app.dew.renderPolicy = next;
                 if (st.onRequestRebuild !is null) st.onRequestRebuild();
             }, &st.deepLink, "settings.rendering", 720f),
+            ColorManagementSettingsCard(st.renderPolicy.color, st.displayProfile, (ColorManagementPolicy next) @safe {
+                st.renderPolicy.color = next;
+                app.dew.renderPolicy = st.renderPolicy;
+                st.persistConfig();
+                if (st.onRequestRebuild !is null) st.onRequestRebuild();
+            }, &st.deepLink, "settings.color", 720f),
             BackdropSettingsCard(st.backdrop, (BackdropSettings next) @safe {
                 st.backdrop = next;
                 st.persistConfig();

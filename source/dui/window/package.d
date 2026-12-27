@@ -3,6 +3,7 @@ module dui.window;
 
 public import dui.window.backdrop;
 public import dui.window.backdrop_preview;
+public import dui.window.color_profile;
 public import dui.window.coupled_companion;
 public import dui.window.demo_registry;
 public import dui.window.detachable;

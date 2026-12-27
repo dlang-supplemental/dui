@@ -9,6 +9,7 @@
  */
 module dui.engine_defaults;
 
+import dew.color : parseColorManagementMode, parseColorSpace, parseGamutMapping;
 import dew.render_policy : FontSmoothingMode, VectorSmoothingMode;
 import dui.app : DuiApp;
 public import dui.layout.scroll : OverscrollModel, overscrollModelName, parseOverscrollModel;
@@ -34,6 +35,9 @@ struct DuiEngineDefaults
     string scrollbarStyle = "proximity";
     string fontSmoothing = "os-default";
     string vectorSmoothing = "os-default";
+    string colorManagement = "auto";
+    string appColorSpace = "srgb";
+    string gamutMapping = "oklch-css4";
 }
 
 /// JSON Schema describing `defaults-v0.1.kdl` for UniConfig & the built-in DUI Engine Configurator.
@@ -115,6 +119,33 @@ enum string duiEngineDefaultsSchemaJson = `{
       "enum": ["os-default", "linear-aa", "srgb-aa", "crisp"],
       "default": "os-default",
       "x-uniconfig-group": "Rendering",
+      "x-uniconfig-instant": true
+    },
+    "color-management": {
+      "type": "string",
+      "title": "Color management mode",
+      "description": "OS-aware wide-gamut color management policy.",
+      "enum": ["auto", "monitor-icc", "target-space", "unmanaged"],
+      "default": "auto",
+      "x-uniconfig-group": "Color",
+      "x-uniconfig-instant": true
+    },
+    "app-color-space": {
+      "type": "string",
+      "title": "App authoring color space",
+      "description": "Default interpretation of untagged RGB colors across DUI apps.",
+      "enum": ["srgb", "display-p3", "adobe-rgb", "rec2020"],
+      "default": "srgb",
+      "x-uniconfig-group": "Color",
+      "x-uniconfig-instant": true
+    },
+    "gamut-mapping": {
+      "type": "string",
+      "title": "Gamut mapping algorithm",
+      "description": "How out-of-gamut colors map into narrower displays.",
+      "enum": ["oklch-css4", "perceptual-soft", "relative-colorimetric", "saturation", "clip"],
+      "default": "oklch-css4",
+      "x-uniconfig-group": "Color",
       "x-uniconfig-instant": true
     }
   }
@@ -218,6 +249,21 @@ private bool applyKv(ref DuiEngineDefaults d, string key, string rawVal) @safe p
         if (val.length)
             d.vectorSmoothing = asciiLowerStr(val);
         return true;
+    case "color-management":
+    case "colormanagement":
+        if (val.length)
+            d.colorManagement = asciiLowerStr(val);
+        return true;
+    case "app-color-space":
+    case "appcolorspace":
+        if (val.length)
+            d.appColorSpace = asciiLowerStr(val);
+        return true;
+    case "gamut-mapping":
+    case "gamutmapping":
+        if (val.length)
+            d.gamutMapping = asciiLowerStr(val);
+        return true;
     case "schema-version":
     case "schemaversion":
         if (val.length)
@@ -288,6 +334,9 @@ string formatEngineDefaultsKdl(const ref DuiEngineDefaults d, string inheritPath
     outStr ~= "scrollbar-style \"" ~ d.scrollbarStyle ~ "\"\n";
     outStr ~= "font-smoothing \"" ~ d.fontSmoothing ~ "\"\n";
     outStr ~= "vector-smoothing \"" ~ d.vectorSmoothing ~ "\"\n";
+    outStr ~= "color-management \"" ~ d.colorManagement ~ "\"\n";
+    outStr ~= "app-color-space \"" ~ d.appColorSpace ~ "\"\n";
+    outStr ~= "gamut-mapping \"" ~ d.gamutMapping ~ "\"\n";
     return outStr;
 }
 
@@ -388,6 +437,9 @@ void applyDuiEngineDefaults(ref DuiApp app, const ref DuiEngineDefaults d) @safe
         : ScrollbarStyle.proximityExpand;
     app.dew.renderPolicy.fontSmoothing = parseFontMode(d.fontSmoothing);
     app.dew.renderPolicy.vectorSmoothing = parseVectorMode(d.vectorSmoothing);
+    app.dew.renderPolicy.color.mode = parseColorManagementMode(d.colorManagement);
+    app.dew.renderPolicy.color.appSourceSpace = parseColorSpace(d.appColorSpace);
+    app.dew.renderPolicy.color.gamutMapping = parseGamutMapping(d.gamutMapping);
 }
 
 /// Convenience helper: load shared engine defaults once at startup and apply to `app`.

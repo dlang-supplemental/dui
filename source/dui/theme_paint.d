@@ -791,6 +791,9 @@ private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList lis
     const hasTransform = !n.transform.isIdentity();
     if (!hasTransform && clipRect.outside(n.x, n.y, n.w, n.h))
         return;
+    const hasColorCtx = n.colorSpace != ColorSpace.inherit || n.gamutMapping != GamutMapping.inherit;
+    if (hasColorCtx)
+        list.pushColorContext(n.colorSpace, n.gamutMapping);
     if (hasOpacity)
         list.pushOpacity(n.opacity);
     if (hasTransform)
@@ -854,13 +857,17 @@ private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList lis
         }
         break;
     case NodeKind.Canvas:
-        list.fillRect(n.x, n.y, n.w, n.h,
-            n.fillBackground ? n.bgColor : c.controlBackground);
+        if (n.hasWideBgColor)
+            list.fillRectWide(n.x, n.y, n.w, n.h, n.wideBgColor);
+        else
+            list.fillRect(n.x, n.y, n.w, n.h,
+                n.fillBackground ? n.bgColor : c.controlBackground);
         list.strokeRect(n.x, n.y, n.w, n.h, c.controlBorder);
         break;
     case NodeKind.MeshView:
         if (n.meshPixels.length && n.meshSrcW && n.meshSrcH)
-            list.imageBlit(n.x, n.y, n.w, n.h, n.meshSrcW, n.meshSrcH, n.meshPixels);
+            list.imageBlit(n.x, n.y, n.w, n.h, n.meshSrcW, n.meshSrcH, n.meshPixels, n.imageAlpha,
+                n.imageFit, n.imageAlignX, n.imageAlignY, n.imageTileScale, 0.0f, n.imageColorSpace);
         else
             list.fillRect(n.x, n.y, n.w, n.h, c.groupedBackground);
         break;
@@ -939,6 +946,8 @@ private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList lis
         list.popTransform();
     if (hasOpacity)
         list.popOpacity();
+    if (hasColorCtx)
+        list.popColorContext();
 }
 
 private void paintCheckBox(ref DisplayList list, ref Node n, const ref ThemeColors c, bool focused,

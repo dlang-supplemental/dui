@@ -31,6 +31,7 @@ public import dui.undo;
 
 // Pre-built app-kit settings sections
 public import dui.backdrop_settings;
+public import dui.color_settings;
 public import dui.render_settings;
 public import dui.settings_shell;
 public import dui.updates_diagnostics;
