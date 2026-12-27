@@ -109,6 +109,15 @@ Widget Separator(bool vertical = false) @safe
     return hintSurface(w, SurfaceRole.divider);
 }
 
+/// Edge-to-edge 1px chrome divider with zero outer margins (prevents banding between toolbar/sidebar and content).
+Widget FlushSeparator(bool vertical = false) @safe
+{
+    auto w = vertical
+        ? Container().width(1).height(Length.percent(100)).margin(0)
+        : Container().width(Length.percent(100)).height(1).margin(0);
+    return hintSurface(w, SurfaceRole.divider);
+}
+
 /// Elevated card surface with crisp rounded border and comfortable breathing room.
 Widget Card(Widget[] kids...) @safe
 {

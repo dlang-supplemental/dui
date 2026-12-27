@@ -248,6 +248,14 @@ version (Windows)
                     fillRoundedRectRaster(surf, cmd.x, cmd.y, cmd.w, cmd.h, cmd.param,
                         cmd.color.r, cmd.color.g, cmd.color.b, cmd.color.a);
                     break;
+                case DrawOp.GlassRegion:
+                    {
+                        import std.algorithm : clamp;
+                        const ubyte effA = cast(ubyte)(cmd.color.a * clamp(cmd.c1y, 0.12f, 0.9f));
+                        fillRoundedRectRaster(surf, cmd.x, cmd.y, cmd.w, cmd.h, cmd.param,
+                            cmd.color.r, cmd.color.g, cmd.color.b, effA);
+                    }
+                    break;
                 case DrawOp.FillCircle:
                     fillCircleRaster(surf, cmd.x, cmd.y, cmd.param,
                         cmd.color.r, cmd.color.g, cmd.color.b, cmd.color.a);

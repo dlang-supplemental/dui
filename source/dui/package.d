@@ -21,6 +21,7 @@ public import dui.focus;
 public import dui.gesture;
 public import dui.hybrid;
 public import dui.icons_lucide;
+public import dui.lottie;
 public import dui.probe;
 public import dui.state;
 public import dui.text_edit;
@@ -29,6 +30,7 @@ public import dui.theme_paint;
 public import dui.undo;
 
 // Pre-built app-kit settings sections
+public import dui.backdrop_settings;
 public import dui.render_settings;
 public import dui.settings_shell;
 public import dui.updates_diagnostics;

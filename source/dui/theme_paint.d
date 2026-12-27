@@ -26,6 +26,7 @@ enum SurfaceRole : ubyte
     listRowSelected,
     tabActive,
     tabInactive,
+    controlButton,
     divider,
     progressTrack,
     progressFill,
@@ -58,6 +59,7 @@ struct NodePaintHint
     SurfaceRole surfaceRole = SurfaceRole.none;
     bool disabled;
     bool selected;
+    bool suppressSelectionPill;
     bool border;
     bool centerText;
     float radiusOverride = -1;
@@ -154,6 +156,18 @@ Widget hintButton(Widget w, ButtonVariant variant, bool disabled = false, bool s
         h.buttonVariant = variant;
         h.disabled = disabled;
         h.selected = selected;
+    }
+    return w;
+}
+
+/// Suppress the static 3px left selection pill on `SurfaceRole.listRowSelected`
+/// (used when a `RectSpring`-animated sidebar indicator paints the gliding pill instead).
+Widget hintSuppressSelectionPill(Widget w, bool suppress = true) @trusted nothrow
+{
+    if (activeHints !is null && w.id.valid)
+    {
+        ref h = activeHints.getOrCreate(w.id);
+        h.suppressSelectionPill = suppress;
     }
     return w;
 }
@@ -440,7 +454,7 @@ private void paintSurfaceRole(ref DisplayList list, ref Node n, const ref NodePa
                 : c.focusRing;
             list.fillRoundedRect(n.x, n.y, n.w, n.h, r, selBg);
             // Inset 3px left indicator bar with clean breathing room from border — zero layout box shift
-            if (n.h >= 16f && n.w >= 16f)
+            if (!h.suppressSelectionPill && n.h >= 16f && n.w >= 16f)
                 list.fillRoundedRect(n.x + 5f, n.y + 6f, 3f, n.h - 12f, 1.5f, pillCol);
         }
         break;
@@ -451,6 +465,14 @@ private void paintSurfaceRole(ref DisplayList list, ref Node n, const ref NodePa
     case SurfaceRole.tabInactive:
         if (hovered)
             list.fillRoundedRect(n.x, n.y, n.w, n.h, r, c.hoverBackground);
+        break;
+    case SurfaceRole.controlButton:
+        {
+            const bg = pressed ? c.pressedBackground : (hovered ? c.hoverBackground : c.controlBackground);
+            list.fillRoundedRect(n.x, n.y, n.w, n.h, r, bg);
+            if (h.border)
+                list.strokeRect(n.x, n.y, n.w, n.h, c.controlBorder, 1, r);
+        }
         break;
     case SurfaceRole.divider:
         list.fillRect(n.x, n.y, n.w, n.h, c.separator);
@@ -562,8 +584,7 @@ private void paintButtonNode(ref DisplayList list, ref Node n, const ref NodePai
     const fam = resolvedFontFamily(n.fontFamily, tokens);
     const variant = h.hasButtonVariant ? h.buttonVariant : ButtonVariant.accent;
     const radius = h.radiusOverride >= 0 ? h.radiusOverride : m.radiusControl;
-    const bool boldText = variant == ButtonVariant.accent || variant == ButtonVariant.destructive
-        || (h.selected && variant != ButtonVariant.plain && variant != ButtonVariant.segmented) || n.bold;
+    const bool boldText = variant == ButtonVariant.accent || variant == ButtonVariant.destructive || n.bold;
 
     float textXFor(const(char)[] txt) @safe nothrow
     {
@@ -612,9 +633,10 @@ private void paintButtonNode(ref DisplayList list, ref Node n, const ref NodePai
         drawBorder = true;
         break;
     case ButtonVariant.secondary:
-        bg = pressed ? c.pressedBackground : (hovered ? c.hoverBackground : c.mutedBackground);
-        borderCol = c.controlBorder;
-        fg = c.label;
+        bg = h.selected ? c.selectedContentBackground
+            : (pressed ? c.pressedBackground : (hovered ? c.hoverBackground : c.mutedBackground));
+        borderCol = h.selected ? c.focusRing : c.controlBorder;
+        fg = h.selected ? c.selectedText : c.label;
         drawBorder = true;
         break;
     case ButtonVariant.destructive:
@@ -755,6 +777,9 @@ private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList lis
     bool parentCloseHot = false) @safe
 {
     ref Node n = store[id];
+    const hasOpacity = n.opacity < 0.999f;
+    if (n.opacity <= 0.001f)
+        return;
     const h = hints.lookup(id);
     const bool focused = interaction.focused.valid && interaction.focused.index == id.index;
     const bool showFocusRing = focused && interaction.focusVisible;
@@ -766,6 +791,8 @@ private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList lis
     const hasTransform = !n.transform.isIdentity();
     if (!hasTransform && clipRect.outside(n.x, n.y, n.w, n.h))
         return;
+    if (hasOpacity)
+        list.pushOpacity(n.opacity);
     if (hasTransform)
         list.pushTransform(n.transform, n.x, n.y, n.w, n.h);
     const bool wantsClip = (n.overflow == Overflow.clip || n.overflow == Overflow.hidden || n.clipContent)
@@ -910,6 +937,8 @@ private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList lis
         list.clipPop();
     if (hasTransform)
         list.popTransform();
+    if (hasOpacity)
+        list.popOpacity();
 }
 
 private void paintCheckBox(ref DisplayList list, ref Node n, const ref ThemeColors c, bool focused,
@@ -1196,4 +1225,37 @@ unittest
     foreach (ref cmd; visList.cmds)
         if (cmd.op == DrawOp.ClipPush) visClipped = true;
     assert(!visClipped);
+
+    // Regression: bold-on-select must NOT toggle text weight across core selectable controls.
+    import dui.controls.button : StyledButton;
+    import dui.controls.select : Chip, CompoundModeToggle, ModeOption, ModeThroggle, SegmentItem, SelectBox;
+    import dui.controls.toggle : RadioButton;
+    import dui.state : State;
+
+    void assertNoBoldText(ref DisplayList dl, string label)
+    {
+        foreach (ref cmd; dl.cmds)
+            if (cmd.op == DrawOp.TextRun && cmd.text.length)
+                assert(!cmd.bold, "Unexpected bold text on selected " ~ label ~ ": " ~ cmd.text.idup);
+    }
+
+    UiBuilder sbUi;
+    ThemePaintHints sbHints;
+    beginUi(sbUi);
+    beginPaintHints(sbHints);
+    auto bSel = StyledButton("Tab", ButtonVariant.bordered, null, false, true);
+    auto cSel = Chip("Filter", true);
+    auto mSel = CompoundModeToggle("cmp-t", [SegmentItem("One"), SegmentItem("Two")], 1, null);
+    auto tSel = ModeThroggle("thr-t", [ModeOption("A"), ModeOption("B")], 1, null);
+    auto rSel = RadioButton("Choice", true);
+    State!bool openSt = State!bool(true);
+    auto sSel = SelectBox(["Alpha", "Beta"], 1, openSt, null);
+    auto rootCol = VStack(bSel, cSel, mSel, tSel, rSel, sSel).width(320).alignItems(AlignItems.Start);
+    layoutTree(sbUi.store, rootCol.id, 320, 400);
+    endPaintHints();
+    endUi();
+
+    DisplayList selDl;
+    paintThemedTree(sbUi.store, rootCol.id, selDl, Theme.light().tokens, sbHints);
+    assertNoBoldText(selDl, "selectable controls");
 }

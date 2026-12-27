@@ -22,10 +22,11 @@ enum DemoSection : ubyte
     collectionsCharts,
     layout,
     navOverlays,
+    glassMotion,
     settings,
 }
 
-static immutable string[9] demoSectionLabels = [
+static immutable string[10] demoSectionLabels = [
     "Overview",
     "Buttons & Actions",
     "Inputs & Toggles",
@@ -34,10 +35,11 @@ static immutable string[9] demoSectionLabels = [
     "Collections & Charts",
     "Layout & Containers",
     "Nav & Overlays",
+    "Glass & Motion",
     "Settings",
 ];
 
-static immutable string[9] demoSectionIds = [
+static immutable string[10] demoSectionIds = [
     "overview",
     "buttons",
     "inputs",
@@ -46,6 +48,7 @@ static immutable string[9] demoSectionIds = [
     "collections-charts",
     "layout",
     "nav-overlays",
+    "glass-motion",
     "settings",
 ];
 
@@ -110,6 +113,12 @@ DemoSection parseDemoSection(string rawId) @safe pure nothrow
     case "breadcrumb":
     case "dialog":
         return DemoSection.navOverlays;
+    case "glass-motion":
+    case "glass":
+    case "motion":
+    case "lottie":
+    case "backdrop":
+        return DemoSection.glassMotion;
     case "settings":
     case "rendering":
     case "updates":
@@ -172,6 +181,7 @@ struct ShowcaseState
     State!float scrollY = State!float(0f);
 
     State!size_t tabIdx = State!size_t(0);
+    State!size_t animTabIdx = State!size_t(0);
     State!bool dialogOpen = State!bool(false);
     State!bool popupOpen = State!bool(false);
     bool companionDetached = false;
@@ -210,6 +220,7 @@ struct ShowcaseState
         app.bind(splitSize);
         app.bind(scrollY);
         app.bind(tabIdx);
+        app.bind(animTabIdx);
         app.bind(dialogOpen);
         app.bind(popupOpen);
     }
@@ -223,6 +234,8 @@ struct DemoConfig
     bool autoCheckUpdates = true;
     bool verboseLogging = false;
     string lastThemeMode = ""; /// "" = follow OS / default light
+    string backdropMaterial = "solid";
+    bool inAppGlass = true;
 }
 
 string demoConfigDir() @safe
@@ -279,6 +292,12 @@ DemoConfig loadDemoConfig() @trusted
             if (auto v = "lastThemeMode" in j.object)
                 if (v.type == JSONType.string)
                     cfg.lastThemeMode = v.str;
+            if (auto v = "backdropMaterial" in j.object)
+                if (v.type == JSONType.string)
+                    cfg.backdropMaterial = v.str;
+            if (auto v = "inAppGlass" in j.object)
+                if (v.type == JSONType.true_ || v.type == JSONType.false_)
+                    cfg.inAppGlass = v.boolean;
         }
     }
     catch (Exception)
@@ -301,6 +320,8 @@ void saveDemoConfig(const ref DemoConfig cfg) @trusted
         jm["autoCheckUpdates"] = JSONValue(cfg.autoCheckUpdates);
         jm["verboseLogging"] = JSONValue(cfg.verboseLogging);
         jm["lastThemeMode"] = JSONValue(cfg.lastThemeMode);
+        jm["backdropMaterial"] = JSONValue(cfg.backdropMaterial);
+        jm["inAppGlass"] = JSONValue(cfg.inAppGlass);
         write(p, JSONValue(jm).toPrettyString() ~ "\n");
     }
     catch (Exception)
@@ -315,8 +336,15 @@ final class DemoAppState
     DeepLinkController deepLink;
     SettingsShellState settingsShell;
     RenderPolicy renderPolicy;
+    BackdropSettings backdrop;
     ShowcaseState showcase;
     DemoConfig config;
+    LottieAnimation lottieCheck;
+    LottieAnimation lottieGear;
+    LottieAnimation lottieBell;
+    State!bool lottieLoop = State!bool(true);
+    State!bool lottieThemeTint = State!bool(true);
+    int lastSectionIdx = 0;
     State!bool autoCheckUpdates = State!bool(true);
     State!bool verboseLogging = State!bool(false);
     State!bool showWhatsNewAfterUpdate = State!bool(true);
@@ -343,6 +371,9 @@ final class DemoAppState
     void delegate() @trusted onCloseWindow;
     void delegate() @trusted onVerboseChanged;
     void delegate() @trusted onThemeSync;
+    void delegate() @trusted onBackdropSync;
+    void delegate(BackdropMaterial) @trusted onOpenBackdropExample;
+    void delegate(int oldIdx, int newIdx) @safe onSectionChanged;
     void delegate() @trusted onRequestRebuild;
     void delegate() @trusted onShowWhatsNew;
 
@@ -350,12 +381,17 @@ final class DemoAppState
     {
         nav.initRoot(DemoSection.overview, "Showcase");
         settingsShell.activeCategoryId = "rendering";
+        lottieCheck = parseLottieJson(lottieCheckmarkJson);
+        lottieGear = parseLottieJson(lottieGearJson);
+        lottieBell = parseLottieJson(lottieBellJson);
         if (!skipConfigDisk)
         {
             config = loadDemoConfig();
             autoCheckUpdates = config.autoCheckUpdates;
             verboseLogging = config.verboseLogging;
             showWhatsNewAfterUpdate = config.showWhatsNewAfterUpdate;
+            backdrop.material = parseBackdropMaterial(config.backdropMaterial, BackdropMaterial.solid);
+            backdrop.inAppGlass = config.inAppGlass;
             const curVer = activeChangelogVersion();
             if (config.lastSeenChangelogVersion.length
                 && config.lastSeenChangelogVersion != curVer
@@ -389,6 +425,8 @@ final class DemoAppState
         app.bind(settingsShell.globalSearch);
         app.bind(settingsShell.pageSearch);
         app.bind(showcase.scrollY);
+        app.bind(lottieLoop);
+        app.bind(lottieThemeTint);
         onRequestRebuild = () @trusted { app.requestRebuild(); };
     }
 
@@ -399,7 +437,12 @@ final class DemoAppState
 
     void goSection(DemoSection sec) @safe
     {
+        const int oldIdx = cast(int) nav.currentRoute();
+        const int newIdx = cast(int) sec;
         nav.navigate(sec, sec == DemoSection.overview ? ["Showcase"] : ["Showcase", demoSectionLabels[cast(size_t) sec]]);
+        lastSectionIdx = oldIdx;
+        if (onSectionChanged !is null && oldIdx != newIdx)
+            onSectionChanged(oldIdx, newIdx);
         if (onRequestRebuild !is null)
             onRequestRebuild();
     }
@@ -420,6 +463,8 @@ final class DemoAppState
         config.verboseLogging = verboseLogging.value;
         config.showWhatsNewAfterUpdate = showWhatsNewAfterUpdate.value;
         config.lastThemeMode = isDark ? "dark" : "light";
+        config.backdropMaterial = backdropMaterialId(backdrop.material);
+        config.inAppGlass = backdrop.inAppGlass;
         saveDemoConfig(config);
     }
 }

@@ -19,7 +19,7 @@ configuration "library" {
 	targetType "library"
 	importPaths "source"
 	sourcePaths "source"
-	stringImportPaths "." "assets/icons"
+	stringImportPaths "." "assets/icons" "assets/shaders"
 	# Do not set versions "DewHeadless" here — DUB applies dependency versions to
 	# the root package, which would force dew's Vello stubs even when a host
 	# selects subConfiguration "dew" "gpu". Dew's default library config is already headless.
@@ -29,7 +29,7 @@ configuration "unittest" {
 	targetType "library"
 	importPaths "source"
 	sourcePaths "source"
-	stringImportPaths "." "assets/icons"
+	stringImportPaths "." "assets/icons" "assets/shaders"
 	versions "Tgc_default" "DewHeadless" "DewTestProbe" "UiTestProbe"
 }
 
@@ -38,7 +38,7 @@ configuration "minimal" {
 	targetType "library"
 	importPaths "source"
 	sourcePaths "source"
-	stringImportPaths "." "assets/icons"
+	stringImportPaths "." "assets/icons" "assets/shaders"
 	versions "DewNoRemote"
 	subConfiguration "protorpc" "minimal"
 }
@@ -48,6 +48,6 @@ configuration "test-probe" {
 	targetType "library"
 	importPaths "source"
 	sourcePaths "source"
-	stringImportPaths "." "assets/icons"
+	stringImportPaths "." "assets/icons" "assets/shaders"
 	versions "DewTestProbe" "UiTestProbe"
 }

@@ -3,11 +3,18 @@ module dui.navigation.sidebar;
 
 import dew;
 import dew.units : JustifyContent;
+import dui.anim : AnimationRegistry;
 import dui.display.badge : Badge, BadgeVariant;
 import dui.display.text : Label, VectorIcon;
 import dui.state;
-import dui.theme : LabelStyle;
-import dui.theme_paint : SurfaceRole, hintSurface;
+import dui.theme : LabelStyle, ThemeTokens;
+import dui.theme_paint : SurfaceRole, hintCustomPaint, hintPostPaint, hintSuppressSelectionPill, hintSurface;
+import std.algorithm : max;
+
+private final class SidebarIndicatorBox
+{
+    float baseY = 0f;
+}
 
 /// Capture a value `val` by copy in its own frame so click handlers built inside
 /// `foreach` loops never alias the last iteration's loop variable.
@@ -44,7 +51,7 @@ struct SidebarItem
 Widget NavRow(const(IconGlyph)* icon, const(char)[] label, bool selected,
     ClickHandler onClick, string focusKeyStr = null,
     const(IconGlyph)* trailingIcon = null, const(char)[] badgeText = null,
-    float rowHeight = 32f) @trusted
+    float rowHeight = 32f, bool suppressSelectionPill = false) @trusted
 {
     Widget[] children;
     if (icon !is null)
@@ -69,13 +76,15 @@ Widget NavRow(const(IconGlyph)* icon, const(char)[] label, bool selected,
         row = row.focusKey(focusKeyStr);
     if (onClick !is null)
         row = row.onClick(onClick);
-    return hintSurface(row, selected ? SurfaceRole.listRowSelected : SurfaceRole.listRow, false, 6f);
+    row = hintSurface(row, selected ? SurfaceRole.listRowSelected : SurfaceRole.listRow, false, 6f);
+    return suppressSelectionPill ? hintSuppressSelectionPill(row, true) : row;
 }
 
 /// Build stacked zero-jitter `NavRow` widgets from declarative `SidebarItem` entries.
 /// Captures each item's index safely via `bindClick` so clicking any item selects that item.
 Widget[] NavList(const(SidebarItem)[] items, size_t activeIndex,
-    void delegate(size_t) @safe onSelect, float rowHeight = 32f) @trusted
+    void delegate(size_t) @safe onSelect, float rowHeight = 32f,
+    bool suppressSelectionPill = false) @trusted
 {
     Widget[] rows;
     rows.reserve(items.length);
@@ -90,6 +99,7 @@ Widget[] NavList(const(SidebarItem)[] items, size_t activeIndex,
             item.trailingIcon,
             item.badgeText,
             rowHeight,
+            suppressSelectionPill,
         );
     }
     return rows;
@@ -117,22 +127,36 @@ Widget Sidebar(const(char)[][] items, ref State!size_t activeIndex, float sideba
         SurfaceRole.sidebar, true);
 }
 
-/// Callback-driven navigation sidebar with icons, optional header/footer slots, and safe index capture.
+/// Callback-driven navigation sidebar with icons, optional header/footer slots, safe index capture,
+/// and optional `RectSpring`-gliding selection pill.
 Widget Sidebar(const(SidebarItem)[] items, size_t activeIndex,
     void delegate(size_t) @safe onSelect, float sidebarWidth = 200,
     Widget[] header = null, Widget[] footer = null, float rowHeight = 32f,
-    float spacing = 4f, float padding = 10f) @trusted
+    float spacing = 4f, float padding = 10f,
+    AnimationRegistry* anims = null, string indicatorKey = null) @trusted
 {
+    const bool useSpringPill = anims !is null && indicatorKey.length && items.length > 0;
     Widget[] children;
     children.reserve(header.length + items.length + (footer.length ? footer.length + 1 : 0));
     children ~= header;
-    children ~= NavList(items, activeIndex, onSelect, rowHeight);
+    auto navRows = NavList(items, activeIndex, onSelect, rowHeight, useSpringPill);
+    SidebarIndicatorBox box = useSpringPill ? new SidebarIndicatorBox() : null;
+    if (useSpringPill)
+    {
+        const clamped = activeIndex < navRows.length ? activeIndex : 0;
+        navRows[clamped] = hintCustomPaint(navRows[clamped],
+            (ref DisplayList, const ref ThemeTokens, float, float ry, float, float rh) @safe
+        {
+            anims.setIndicatorTarget(indicatorKey, ry - box.baseY + 6f, max(8f, rh - 12f));
+        });
+    }
+    children ~= navRows;
     if (footer.length > 0)
     {
         children ~= Spacer();
         children ~= footer;
     }
-    return hintSurface(
+    auto sb = hintSurface(
         VStack(children)
             .spacing(spacing)
             .justifyContent(JustifyContent.Start)
@@ -141,6 +165,24 @@ Widget Sidebar(const(SidebarItem)[] items, size_t activeIndex,
             .height(Length.percent(100))
             .alignItems(AlignItems.Stretch),
         SurfaceRole.sidebar, true);
+
+    if (useSpringPill)
+    {
+        const float pillX = padding + 5f;
+        sb = hintCustomPaint(sb, (ref DisplayList, const ref ThemeTokens, float, float sy, float, float) @safe
+        {
+            box.baseY = sy;
+        });
+        sb = hintPostPaint(sb, (ref DisplayList list, const ref ThemeTokens tokens,
+            float sx, float sy, float, float) @safe
+        {
+            float relY = 0f;
+            float pillH = 0f;
+            if (anims.getIndicator(indicatorKey, relY, pillH) && pillH > 4f)
+                list.fillRoundedRect(sx + pillX, sy + relY, 3f, max(6f, pillH), 1.5f, tokens.colors.focusRing);
+        });
+    }
+    return sb;
 }
 
 /// State-bound convenience overload for `SidebarItem` navigation sidebars.

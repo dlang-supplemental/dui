@@ -1,0 +1,529 @@
+/// Shared Win32 32-bit DIB/GDI rasterizer backend for DUI hosts (`DuiWin32DibBackend`).
+/// Fixes duplicated backend bugs in one place:
+/// - Applies `RenderPolicy` (`applyDuiRasterPolicy` + font quality cache invalidation)
+/// - Renders linear gradients on `FillRect`, `StrokeRect`, and `FillRoundedRect`
+/// - Uses correct `StrokeCircle` arg order (`cmd.w` radius, `cmd.param` stroke width)
+/// - Supports premultiplied-alpha translucent backdrops (`drawWin32AlphaTextW` + `applyInAppGlassPass`)
+module dui.window.win32_host_backend;
+
+version (Windows)
+{
+    import core.sys.windows.windows;
+    import dew;
+    import dew.backend.win32_text : drawWin32AlphaTextW, drawWin32SmoothTextW, Win32GdiVariableFontSmoothCutoffPx;
+    import dew.raster;
+    import dew.screenshot : encodeRgbaToPng;
+    import dui.window.font_defaults : loadDuiDefaultFonts, resolveDuiDefaultFontFamily;
+    import dui.window.glass : applyInAppGlassPass, InAppGlassSurface, MAX_INAPP_GLASS_SURFACES;
+    import dui.window.win32_startup : applyDuiRasterPolicy, duiGdiFontQuality;
+    import std.algorithm : clamp, max, min;
+    import std.file : write;
+    import std.math : ceil;
+    import std.utf : toUTF16;
+
+    pragma(lib, "user32");
+    pragma(lib, "gdi32");
+
+    private struct NamedFontEntry
+    {
+        int px;
+        bool bold;
+        size_t famLen;
+        char[64] fam;
+        HFONT font;
+    }
+
+    private __gshared HDC gMeasureDc;
+    private __gshared float gMeasureScale = 1.0f;
+    private __gshared HFONT[2][257] gFontCache;
+    private __gshared FontSmoothingMode gFontSmoothing = FontSmoothingMode.osDefault;
+    private __gshared int gFontQuality = -1;
+    private __gshared NamedFontEntry[64] gNamedFontCache;
+    private __gshared size_t gNamedFontCount;
+    private __gshared size_t gNamedFontCursor;
+
+    void setDuiWin32MeasureScale(float scale) @trusted @nogc nothrow
+    {
+        gMeasureScale = scale > 0f ? scale : 1.0f;
+    }
+
+    float duiWin32MeasureScale() @trusted @nogc nothrow
+    {
+        return gMeasureScale;
+    }
+
+    size_t duiUtf8ToUtf16(const(char)[] s, wchar[] outBuf) @trusted @nogc nothrow
+    {
+        size_t o = 0;
+        size_t i = 0;
+        while (i < s.length && o < outBuf.length)
+        {
+            const ubyte b0 = s[i++];
+            if (b0 < 0x80)
+                outBuf[o++] = b0;
+            else if ((b0 & 0xE0) == 0xC0 && i < s.length)
+            {
+                const ubyte b1 = s[i++];
+                outBuf[o++] = cast(wchar)(((b0 & 0x1F) << 6) | (b1 & 0x3F));
+            }
+            else if ((b0 & 0xF0) == 0xE0 && i + 1 < s.length)
+            {
+                const ubyte b1 = s[i++];
+                const ubyte b2 = s[i++];
+                outBuf[o++] = cast(wchar)(((b0 & 0x0F) << 12) | ((b1 & 0x3F) << 6) | (b2 & 0x3F));
+            }
+            else if ((b0 & 0xF8) == 0xF0 && i + 2 < s.length && o + 1 < outBuf.length)
+            {
+                const ubyte b1 = s[i++];
+                const ubyte b2 = s[i++];
+                const ubyte b3 = s[i++];
+                uint cp = ((b0 & 0x07) << 18) | ((b1 & 0x3F) << 12) | ((b2 & 0x3F) << 6) | (b3 & 0x3F);
+                cp -= 0x10000;
+                outBuf[o++] = cast(wchar)(0xD800 + (cp >> 10));
+                outBuf[o++] = cast(wchar)(0xDC00 + (cp & 0x3FF));
+            }
+        }
+        return o;
+    }
+
+    HFONT duiWin32FontFor(int px, bool bold, const(char)[] fam = null) @trusted @nogc nothrow
+    {
+        px = max(1, min(256, px));
+        const bi = bold ? 1 : 0;
+        const defFace = resolveDuiDefaultFontFamily();
+        const bool isDefault = !fam.length || fam == defFace;
+        if (isDefault && gFontCache[px][bi] !is null)
+            return gFontCache[px][bi];
+
+        const int qual = duiGdiFontQuality(gFontSmoothing);
+        auto face = isDefault ? defFace : fam;
+        if (face.length > 63)
+            face = face[0 .. 63];
+
+        if (!isDefault)
+        {
+            foreach (i; 0 .. gNamedFontCount)
+            {
+                ref e = gNamedFontCache[i];
+                if (e.px == px && e.bold == bold && e.famLen == face.length && e.fam[0 .. e.famLen] == face)
+                    return e.font;
+            }
+        }
+
+        wchar[64] wbuf = 0;
+        const n = duiUtf8ToUtf16(face, wbuf[0 .. $ - 1]);
+        wbuf[n] = 0;
+        auto f = CreateFontW(-px, 0, 0, 0, bold ? FW_SEMIBOLD : FW_NORMAL, 0, 0, 0,
+            DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, qual,
+            DEFAULT_PITCH | FF_SWISS, wbuf.ptr);
+        if (isDefault)
+            gFontCache[px][bi] = f;
+        else if (gNamedFontCount < gNamedFontCache.length)
+        {
+            ref e = gNamedFontCache[gNamedFontCount++];
+            e.px = px;
+            e.bold = bold;
+            e.famLen = face.length;
+            e.fam[0 .. face.length] = face[];
+            e.font = f;
+        }
+        else
+        {
+            // Ring-evict oldest named font so cache never leaks unbounded HFONT handles.
+            ref e = gNamedFontCache[gNamedFontCursor % gNamedFontCache.length];
+            gNamedFontCursor++;
+            if (e.font !is null)
+                DeleteObject(e.font);
+            e.px = px;
+            e.bold = bold;
+            e.famLen = face.length;
+            e.fam[0 .. face.length] = face[];
+            e.font = f;
+        }
+        return f;
+    }
+
+    private float measureGdi(const(char)[] text, float fontSize, bool bold, const(char)[] fam) @trusted @nogc nothrow
+    {
+        if (!text.length || gMeasureDc is null)
+            return defaultTextMeasure(text, fontSize, bold);
+        const s = gMeasureScale > 0 ? gMeasureScale : 1.0f;
+        const physPx = max(1, cast(int)(fontSize * s + 0.5f));
+        wchar[2048] buf = void;
+        const n = duiUtf8ToUtf16(text, buf[]);
+        auto f = duiWin32FontFor(physPx, bold, fam);
+        if (f !is null)
+            SelectObject(gMeasureDc, f);
+        SIZE sz;
+        if (!GetTextExtentPoint32W(gMeasureDc, buf.ptr, cast(int) n, &sz))
+            return defaultTextMeasure(text, fontSize, bold);
+        return ceil(cast(float) sz.cx / s) + 1.0f;
+    }
+
+    private float measureGdi3(const(char)[] text, float fontSize, bool bold) @trusted @nogc nothrow
+    {
+        return measureGdi(text, fontSize, bold, null);
+    }
+
+    /// Initialize shared GDI font measurement callbacks.
+    void initDuiWin32Measure() @trusted
+    {
+        loadDuiDefaultFonts();
+        if (gMeasureDc is null)
+            gMeasureDc = CreateCompatibleDC(null);
+        setTextMeasure(&measureGdi3);
+        setTextMeasureWithFont(&measureGdi);
+    }
+
+    /// Shared Win32 32-bit DIB backend supporting solid and premultiplied translucent backdrops.
+    final class DuiWin32DibBackend : RenderBackend
+    {
+        HDC memDc;
+        HBITMAP dib;
+        HGDIOBJ oldBmp;
+        uint* bits;
+        uint width, height;
+        HDC target;
+        ColorRgba clearColor = ColorRgba(246, 247, 249, 255);
+        /// When true, clears and blends in premultiplied BGRA32 so DWM backdrops show through.
+        bool translucentBackdrop;
+        private int clipDepth;
+        private int clipOverflowDepth;
+
+        this() @trusted
+        {
+            memDc = CreateCompatibleDC(null);
+        }
+
+        override void resize(uint w, uint h) @trusted
+        {
+            w = max(1u, w);
+            h = max(1u, h);
+            if (w == width && h == height && dib !is null)
+                return;
+            if (dib !is null)
+            {
+                SelectObject(memDc, oldBmp);
+                DeleteObject(dib);
+                dib = null;
+                bits = null;
+                width = 0;
+                height = 0;
+            }
+            BITMAPINFO bi;
+            bi.bmiHeader.biSize = BITMAPINFOHEADER.sizeof;
+            bi.bmiHeader.biWidth = cast(int) w;
+            bi.bmiHeader.biHeight = -cast(int) h;
+            bi.bmiHeader.biPlanes = 1;
+            bi.bmiHeader.biBitCount = 32;
+            bi.bmiHeader.biCompression = BI_RGB;
+            void* p;
+            auto newDib = CreateDIBSection(memDc, &bi, DIB_RGB_COLORS, &p, null, 0);
+            if (newDib is null || p is null)
+                return;
+            dib = newDib;
+            bits = cast(uint*) p;
+            oldBmp = SelectObject(memDc, dib);
+            width = w;
+            height = h;
+        }
+
+        override void shutdown() @trusted
+        {
+            if (dib !is null)
+            {
+                SelectObject(memDc, oldBmp);
+                DeleteObject(dib);
+                dib = null;
+            }
+            if (memDc !is null)
+            {
+                DeleteDC(memDc);
+                memDc = null;
+            }
+        }
+
+        bool writePng(string path) @trusted
+        {
+            if (bits is null || width == 0 || height == 0)
+                return false;
+            const n = cast(size_t) width * height;
+            auto rgba = new ubyte[n * 4];
+            foreach (i; 0 .. n)
+            {
+                const px = bits[i];
+                const ubyte a = translucentBackdrop ? cast(ubyte)((px >> 24) & 0xFF) : 255;
+                ubyte r = cast(ubyte)((px >> 16) & 0xFF);
+                ubyte g = cast(ubyte)((px >> 8) & 0xFF);
+                ubyte b = cast(ubyte)(px & 0xFF);
+                // Unpremultiply for standard PNG viewing when translucent.
+                if (translucentBackdrop && a > 0 && a < 255)
+                {
+                    r = cast(ubyte) min(255u, cast(uint) r * 255u / a);
+                    g = cast(ubyte) min(255u, cast(uint) g * 255u / a);
+                    b = cast(ubyte) min(255u, cast(uint) b * 255u / a);
+                }
+                rgba[i * 4 + 0] = r;
+                rgba[i * 4 + 1] = g;
+                rgba[i * 4 + 2] = b;
+                rgba[i * 4 + 3] = 255;
+            }
+            auto png = encodeRgbaToPng(rgba, width, height);
+            if (!png.length)
+                return false;
+            write(path, png);
+            return true;
+        }
+
+        override void present(ref DisplayList list, uint w, uint h) @trusted
+        {
+            resize(w, h);
+            if (bits is null)
+                return;
+            if (list.hasClearColor)
+                clearColor = list.clearColor;
+            applyDuiRasterPolicy(list.renderPolicy);
+            gFontSmoothing = list.renderPolicy.fontSmoothing;
+            const nextQuality = duiGdiFontQuality(gFontSmoothing);
+            if (nextQuality != gFontQuality)
+            {
+                auto stockFont = GetStockObject(SYSTEM_FONT);
+                if (stockFont !is null)
+                {
+                    if (memDc !is null) SelectObject(memDc, stockFont);
+                    if (gMeasureDc !is null) SelectObject(gMeasureDc, stockFont);
+                }
+                foreach (ref row; gFontCache)
+                    foreach (ref cached; row)
+                        if (cached !is null)
+                        {
+                            DeleteObject(cached);
+                            cached = null;
+                        }
+                foreach (i; 0 .. gNamedFontCount)
+                    if (gNamedFontCache[i].font !is null)
+                    {
+                        DeleteObject(gNamedFontCache[i].font);
+                        gNamedFontCache[i].font = null;
+                    }
+                gNamedFontCount = 0;
+                gNamedFontCursor = 0;
+                gFontQuality = nextQuality;
+            }
+
+            const bool usePremul = translucentBackdrop;
+            PixelSurface surf = PixelSurface(cast(ubyte*) bits, width, height, width * 4, true,
+                RasterClip(0, 0, cast(int) width, cast(int) height), usePremul);
+            clearSurface(surf, clearColor.r, clearColor.g, clearColor.b, usePremul ? clearColor.a : 255);
+
+            RasterClip[32] clips;
+            clipDepth = 0;
+            clipOverflowDepth = 0;
+            size_t glassUsedThisFrame = 0;
+            RasterPath rpath;
+            wchar[2048] textBuf = void;
+            bool gdiDirty = false;
+            void flushGdi() @trusted @nogc nothrow
+            {
+                if (gdiDirty)
+                {
+                    GdiFlush();
+                    gdiDirty = false;
+                }
+            }
+            SetBkMode(memDc, TRANSPARENT);
+            SetTextAlign(memDc, TA_BASELINE | TA_LEFT | TA_NOUPDATECP);
+
+            foreach (ref cmd; list.cmds)
+            {
+                final switch (cmd.op)
+                {
+                case DrawOp.FillRect:
+                    flushGdi();
+                    if (cmd.hasGradient)
+                        fillLinearGradientRectRaster(surf, cmd.x, cmd.y, cmd.w, cmd.h,
+                            cmd.color.r, cmd.color.g, cmd.color.b, cmd.color.a,
+                            cmd.color2.r, cmd.color2.g, cmd.color2.b, cmd.color2.a,
+                            cmd.gradAngleDeg);
+                    else
+                        fillRectRaster(surf, cmd.x, cmd.y, cmd.w, cmd.h,
+                            cmd.color.r, cmd.color.g, cmd.color.b, cmd.color.a);
+                    break;
+                case DrawOp.StrokeRect:
+                    flushGdi();
+                    if (cmd.hasGradient)
+                        strokeLinearGradientRoundedRectRaster(surf, cmd.x, cmd.y, cmd.w, cmd.h,
+                            cmd.cornerRadius, max(1.0f, cmd.param),
+                            cmd.color.r, cmd.color.g, cmd.color.b, cmd.color.a,
+                            cmd.color2.r, cmd.color2.g, cmd.color2.b, cmd.color2.a,
+                            cmd.gradAngleDeg);
+                    else
+                        strokeRoundedRectRaster(surf, cmd.x, cmd.y, cmd.w, cmd.h, cmd.cornerRadius,
+                            max(1.0f, cmd.param), cmd.color.r, cmd.color.g, cmd.color.b, cmd.color.a);
+                    break;
+                case DrawOp.FillRoundedRect:
+                    flushGdi();
+                    if (cmd.hasGradient)
+                        fillLinearGradientRoundedRectRaster(surf, cmd.x, cmd.y, cmd.w, cmd.h, cmd.param,
+                            cmd.color.r, cmd.color.g, cmd.color.b, cmd.color.a,
+                            cmd.color2.r, cmd.color2.g, cmd.color2.b, cmd.color2.a,
+                            cmd.gradAngleDeg);
+                    else
+                        fillRoundedRectRaster(surf, cmd.x, cmd.y, cmd.w, cmd.h, cmd.param,
+                            cmd.color.r, cmd.color.g, cmd.color.b, cmd.color.a);
+                    break;
+                case DrawOp.FillCircle:
+                    flushGdi();
+                    fillCircleRaster(surf, cmd.x, cmd.y, cmd.param,
+                        cmd.color.r, cmd.color.g, cmd.color.b, cmd.color.a);
+                    break;
+                case DrawOp.StrokeCircle:
+                    flushGdi();
+                    // Fixed arg order: DisplayList.strokeCircle stores radius in cmd.w, strokeW in cmd.param.
+                    strokeCircleRaster(surf, cmd.x, cmd.y, cmd.w, max(1.0f, cmd.param),
+                        cmd.color.r, cmd.color.g, cmd.color.b, cmd.color.a);
+                    break;
+                case DrawOp.Line:
+                    flushGdi();
+                    strokeLineRaster(surf, cmd.x, cmd.y, cmd.w, cmd.h, max(1.0f, cmd.param),
+                        cmd.color.r, cmd.color.g, cmd.color.b, cmd.color.a);
+                    break;
+                case DrawOp.TextRun:
+                    if (cmd.text.length && surf.clip.x1 > surf.clip.x0 && surf.clip.y1 > surf.clip.y0)
+                    {
+                        const px = max(1, cast(int)(cmd.fontSize + 0.5f));
+                        const tx = cast(int)(cmd.x + 0.5f);
+                        const ty = cast(int)(cmd.y + 0.5f);
+                        const fam = cmd.fontFamily.length ? cmd.fontFamily : resolveDuiDefaultFontFamily();
+                        const(wchar)[] wt;
+                        if (cmd.text.length <= textBuf.length)
+                        {
+                            const n = duiUtf8ToUtf16(cmd.text, textBuf[]);
+                            wt = textBuf[0 .. n];
+                        }
+                        else
+                        {
+                            wt = toUTF16(cmd.text);
+                        }
+                        if (usePremul || cmd.color.a < 255)
+                        {
+                            flushGdi();
+                            drawWin32AlphaTextW(cast(ubyte*) bits, cast(int) width, cast(int) height,
+                                cast(int)(width * 4), tx, ty, wt, px, fam, cmd.bold,
+                                cmd.color.r, cmd.color.g, cmd.color.b, cmd.color.a,
+                                false, surf.clip.x0, surf.clip.y0,
+                                surf.clip.x1 - surf.clip.x0, surf.clip.y1 - surf.clip.y0);
+                            break;
+                        }
+                        if (px >= Win32GdiVariableFontSmoothCutoffPx)
+                        {
+                            const bool useCT = gFontSmoothing != FontSmoothingMode.grayscale
+                                && gFontSmoothing != FontSmoothingMode.aliased;
+                            if (drawWin32SmoothTextW(memDc, tx, ty, wt, px, fam, cmd.bold,
+                                    cmd.color.r, cmd.color.g, cmd.color.b,
+                                    useCT, false,
+                                    surf.clip.x0, surf.clip.y0,
+                                    surf.clip.x1 - surf.clip.x0, surf.clip.y1 - surf.clip.y0))
+                            {
+                                gdiDirty = true;
+                                break;
+                            }
+                        }
+                        SelectObject(memDc, duiWin32FontFor(px, cmd.bold, fam));
+                        SetTextColor(memDc, RGB(cmd.color.r, cmd.color.g, cmd.color.b));
+                        RECT cr = RECT(surf.clip.x0, surf.clip.y0, surf.clip.x1, surf.clip.y1);
+                        ExtTextOutW(memDc, tx, ty, ETO_CLIPPED, &cr,
+                            wt.ptr, cast(UINT) wt.length, null);
+                        gdiDirty = true;
+                    }
+                    break;
+                case DrawOp.ClipPush:
+                    if (clipDepth < clips.length)
+                    {
+                        clips[clipDepth++] = surf.clip;
+                        surf.clip.x0 = max(surf.clip.x0, cast(int) cmd.x);
+                        surf.clip.y0 = max(surf.clip.y0, cast(int) cmd.y);
+                        surf.clip.x1 = min(surf.clip.x1, cast(int)(cmd.x + cmd.w + 0.5f));
+                        surf.clip.y1 = min(surf.clip.y1, cast(int)(cmd.y + cmd.h + 0.5f));
+                    }
+                    else
+                    {
+                        clipOverflowDepth++;
+                    }
+                    break;
+                case DrawOp.ClipPop:
+                    if (clipOverflowDepth > 0)
+                        clipOverflowDepth--;
+                    else if (clipDepth > 0)
+                        surf.clip = clips[--clipDepth];
+                    break;
+                case DrawOp.PathBegin:
+                    rpath.begin();
+                    break;
+                case DrawOp.PathMoveTo:
+                    rpath.moveTo(cmd.x, cmd.y);
+                    break;
+                case DrawOp.PathLineTo:
+                    rpath.lineTo(cmd.x, cmd.y);
+                    break;
+                case DrawOp.PathQuadTo:
+                    rpath.quadTo(cmd.c1x, cmd.c1y, cmd.x, cmd.y);
+                    break;
+                case DrawOp.PathCubicTo:
+                    rpath.cubicTo(cmd.c1x, cmd.c1y, cmd.c2x, cmd.c2y, cmd.x, cmd.y);
+                    break;
+                case DrawOp.PathClose:
+                    rpath.close();
+                    break;
+                case DrawOp.PathFill:
+                    flushGdi();
+                    rpath.fill(surf, cmd.color.r, cmd.color.g, cmd.color.b, cmd.color.a);
+                    break;
+                case DrawOp.PathStroke:
+                    flushGdi();
+                    rpath.stroke(surf, max(0.75f, cmd.param),
+                        cmd.color.r, cmd.color.g, cmd.color.b, cmd.color.a, cmd.roundCap);
+                    break;
+                case DrawOp.ImageBlit:
+                    flushGdi();
+                    if (cmd.pixels.length && cmd.srcW > 0 && cmd.srcH > 0)
+                    {
+                        blitImageSurface(surf, cmd.x, cmd.y, cmd.w, cmd.h,
+                            cmd.srcW, cmd.srcH, cmd.pixels, cmd.alpha,
+                            cmd.imageFit, cmd.imageAlignX, cmd.imageAlignY,
+                            cmd.imageTileScale, cmd.cornerRadius);
+                    }
+                    break;
+                case DrawOp.GlassRegion:
+                    flushGdi();
+                    if (glassUsedThisFrame < MAX_INAPP_GLASS_SURFACES)
+                    {
+                        const bool isDark = (0.299f * clearColor.r + 0.587f * clearColor.g + 0.114f * clearColor.b) < 128.0f;
+                        InAppGlassSurface gs = InAppGlassSurface(
+                            cmd.x, cmd.y, cmd.w, cmd.h, cmd.param,
+                            cmd.c1x, cmd.c1y, cmd.color, isDark);
+                        applyInAppGlassPass(surf, (&gs)[0 .. 1]);
+                        glassUsedThisFrame++;
+                    }
+                    else
+                    {
+                        const ubyte effA = cast(ubyte)(cmd.color.a * clamp(cmd.c1y, 0.12f, 0.9f));
+                        fillRoundedRectRaster(surf, cmd.x, cmd.y, cmd.w, cmd.h, cmd.param,
+                            cmd.color.r, cmd.color.g, cmd.color.b, effA);
+                    }
+                    break;
+                }
+            }
+
+            flushGdi();
+            if (target !is null)
+                BitBlt(target, 0, 0, cast(int) width, cast(int) height, memDc, 0, 0, SRCCOPY);
+        }
+    }
+}
+else
+{
+    void setDuiWin32MeasureScale(float) @safe @nogc nothrow {}
+    float duiWin32MeasureScale() @safe @nogc pure nothrow { return 1.0f; }
+    void initDuiWin32Measure() @safe {}
+}

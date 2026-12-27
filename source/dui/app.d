@@ -47,6 +47,7 @@ struct DuiApp
         buildRoot = builder;
         if (!theme.initialized)
             theme.reset(ThemeMode.light);
+        anims.reducedMotion = systemPrefersReducedMotion();
         dew.windowBackground = theme.current.colors.windowBackground;
         if (backend !is null)
             dew.backend = backend;
@@ -105,6 +106,14 @@ struct DuiApp
             || tooltips.hasActiveTimer()
             || paintHints.hasLiveAnimations
             || hasActiveCaretAnimation() || revealAnimating();
+    }
+
+    /// Snap all active theme/spring/motion animations immediately to their destinations.
+    void snapAnimations() @safe
+    {
+        if (theme.animating)
+            theme.reset(theme.mode);
+        anims.snapAll();
     }
 
     bool tickAnimations() @safe

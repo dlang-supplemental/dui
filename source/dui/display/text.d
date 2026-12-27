@@ -2,6 +2,7 @@
 module dui.display.text;
 
 import dew;
+import dui.anim : AnimationRegistry, IconMotionFrame, IconMotionKind;
 import dui.theme;
 import dui.theme_paint;
 
@@ -69,6 +70,24 @@ Widget VectorIcon(const(IconGlyph)* glyph, float size = 16, SurfaceRole role = S
 {
     auto ic = Icon(glyph, size).width(size).height(size);
     return role == SurfaceRole.none ? ic : hintSurface(ic, role);
+}
+
+/// Vector icon widget driven by a reusable `IconMotionKind` preset from `AnimationRegistry`.
+Widget AnimatedVectorIcon(const(IconGlyph)* glyph, IconMotionKind motion,
+    const AnimationRegistry* anims, string motionKey, float size = 16,
+    SurfaceRole role = SurfaceRole.none) @trusted
+{
+    auto ic = VectorIcon(glyph, size, role);
+    if (motion == IconMotionKind.none || anims is null || !motionKey.length)
+        return ic;
+    const IconMotionFrame f = anims.sampleIconMotion(motionKey, motion);
+    if (f.scaleX != 1f || f.scaleY != 1f || f.translateX != 0f || f.translateY != 0f || f.rotateRad != 0f)
+        ic = ic.transform(Transform2D.composeTR(f.translateX, f.translateY, f.rotateRad, f.scaleX, f.scaleY));
+    if (f.opacity < 0.999f)
+        ic = ic.opacity(f.opacity);
+    if (motion == IconMotionKind.spinContinuous && !anims.reducedMotion)
+        ic = hintLiveAnimation(ic);
+    return ic;
 }
 
 

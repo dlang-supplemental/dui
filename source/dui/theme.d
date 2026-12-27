@@ -511,13 +511,14 @@ struct ThemeController
 
 private ThemeTokens lightTokens() @safe @nogc pure nothrow
 {
-    // Refined solid-ui inspired alabaster light palette with crisp hairline borders.
+    // Refined solid-ui inspired alabaster light palette with consistent chrome hierarchy
+    // matching dark mode's lift (toolbar/sidebar slightly recessed below crisp white cards/controls).
     ThemeTokens t;
-    t.colors.windowBackground = ColorRgba.rgb(247, 247, 249);
+    t.colors.windowBackground = ColorRgba.rgb(246, 247, 249);
     t.colors.controlBackground = ColorRgba.rgb(255, 255, 255);
-    t.colors.groupedBackground = ColorRgba.rgb(241, 241, 245);
-    t.colors.sidebarBackground = ColorRgba.rgb(241, 241, 245);
-    t.colors.toolbarBackground = ColorRgba.rgb(255, 255, 255);
+    t.colors.groupedBackground = ColorRgba.rgb(241, 242, 246);
+    t.colors.sidebarBackground = ColorRgba.rgb(239, 241, 245);
+    t.colors.toolbarBackground = ColorRgba.rgb(243, 244, 247);
     t.colors.label = ColorRgba.rgb(18, 18, 22);
     t.colors.settingLabel = ColorRgba.rgb(63, 63, 70);
     t.colors.secondaryLabel = ColorRgba.rgb(82, 82, 92);
@@ -580,13 +581,13 @@ private ThemeTokens darkTokens() @safe @nogc pure nothrow
     t.colors.label = ColorRgba.rgb(245, 245, 248);
     t.colors.settingLabel = ColorRgba.rgb(209, 213, 219);
     t.colors.secondaryLabel = ColorRgba.rgb(166, 166, 178);
-    t.colors.tertiaryLabel = ColorRgba.rgb(120, 120, 134);
+    t.colors.tertiaryLabel = ColorRgba.rgb(142, 142, 158);
     t.colors.quaternaryLabel = ColorRgba.rgb(88, 88, 100);
     t.colors.separator = ColorRgba.rgb(44, 44, 52);
     t.colors.accent = ColorRgba.rgb(242, 242, 246);
     t.colors.accentPressed = ColorRgba.rgb(214, 214, 222);
     t.colors.onAccent = ColorRgba.rgb(15, 15, 18);
-    t.colors.controlBorder = ColorRgba.rgb(48, 48, 58);
+    t.colors.controlBorder = ColorRgba.rgb(62, 62, 74);
     t.colors.focusRing = ColorRgba.rgb(96, 165, 250);
     t.colors.destructive = ColorRgba.rgb(239, 68, 68);
     t.colors.onDestructive = ColorRgba.rgb(255, 255, 255);
@@ -630,7 +631,10 @@ unittest
 {
     ThemeController ctrl;
     ctrl.reset(ThemeMode.light);
-    assert(ctrl.current.colors.windowBackground.r == 247);
+    assert(ctrl.current.colors.windowBackground.r == 246);
+    assert(ctrl.current.colors.sidebarBackground.r < ctrl.current.colors.toolbarBackground.r);
+    assert(ctrl.current.colors.toolbarBackground.r < ctrl.current.colors.windowBackground.r);
+    assert(ctrl.current.colors.windowBackground.r < ctrl.current.colors.cardBackground.r);
 
     ctrl.setMode(ThemeMode.dark, 200f);
     ctrl.tick(100f);

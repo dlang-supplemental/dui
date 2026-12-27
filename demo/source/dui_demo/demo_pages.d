@@ -54,10 +54,11 @@ private const(IconGlyph)* sectionIcon(DemoSection s) @safe
     case DemoSection.buttons:           return lucideSquareCheck();
     case DemoSection.inputs:            return lucideType();
     case DemoSection.selects:           return lucideSlidersHorizontal();
-    case DemoSection.display:           return lucideSparkles();
+    case DemoSection.display:           return lucideActivity();
     case DemoSection.collectionsCharts: return lucideChartLine();
     case DemoSection.layout:            return lucideLayoutGrid();
     case DemoSection.navOverlays:       return lucideLayers();
+    case DemoSection.glassMotion:       return lucideSparkles();
     case DemoSection.settings:          return lucideSettings();
     }
 }
@@ -84,19 +85,19 @@ Widget buildDemoShell(ref DuiApp app, DemoAppState st) @trusted
             Separator(false),
             IconLabelButton(lucideWrench(), "Open DUI Designer", () @safe {
                 if (st.onOpenDesigner !is null) st.onOpenDesigner();
-            }, ButtonVariant.accent).width(Length.percent(100)).anchorId("demo.open_designer")
+            }, ButtonVariant.bordered).width(Length.percent(100)).anchorId("demo.open_designer")
         ).spacing(6).width(Length.percent(100))
     ];
 
     auto sidebar = Sidebar(navItems, cast(size_t) st.currentSection(), (size_t idx) @safe {
         st.goSection(cast(DemoSection) idx);
-    }, 224f, sidebarHeader, sidebarFooter);
+    }, 224f, sidebarHeader, sidebarFooter, 32f, 4f, 10f, &app.anims, "demo.sidebar.pill");
 
     const cur = st.currentSection();
     if (cur == DemoSection.settings)
         return buildSettingsView(app, st);
 
-    Widget content = buildSectionContent(app, st, cur);
+    Widget content = AnimatedPageStack(0, &app.anims, "demo.section.page", [buildSectionContent(app, st, cur)], false, 20f);
     Widget[] topKids;
     if (cur != DemoSection.overview)
     {
@@ -117,7 +118,7 @@ Widget buildDemoShell(ref DuiApp app, DemoAppState st) @trusted
             },
             st.nav.canForward()
         );
-        topKids ~= Separator(false);
+        topKids ~= FlushSeparator(false);
     }
 
     topKids ~= ScrollView(
@@ -148,6 +149,7 @@ private Widget buildSectionContent(ref DuiApp app, DemoAppState st, DemoSection 
     case DemoSection.collectionsCharts: return buildCollectionsAndCharts(st);
     case DemoSection.layout:            return buildLayout(st);
     case DemoSection.navOverlays:       return buildNavAndOverlays(st);
+    case DemoSection.glassMotion:       return buildGlassAndMotion(app, st);
     case DemoSection.settings:          return buildSettingsView(app, st);
     }
 }
@@ -176,7 +178,7 @@ private Widget buildOverview(DemoAppState st) @trusted
         jumpCard("Buttons & Actions", "Styled, icon, ghost, soft-close, split, dropdown, record, and links.", DemoSection.buttons, lucideSquareCheck()),
         jumpCard("Inputs & Toggles", "Text fields, search, text areas, switches, checkboxes, radios, sliders.", DemoSection.inputs, lucideType()),
         jumpCard("Selects & Pickers", "Segmented groups, combo boxes, tag clouds, color wheel, font size.", DemoSection.selects, lucideSlidersHorizontal()),
-        jumpCard("Display & Status", "Typography, badges, circular checks, LEDs, meters, capacity, skeletons.", DemoSection.display, lucideSparkles()),
+        jumpCard("Display & Status", "Typography, badges, circular checks, LEDs, meters, capacity, skeletons.", DemoSection.display, lucideActivity()),
         jumpCard("Collections & Charts", "Lists, DataTable, TreeView, 13 chart types, waveforms, SPL card.", DemoSection.collectionsCharts, lucideChartLine()),
         jumpCard("Layout & Containers", "Cards, GroupBox, CardGrid, SplitPane, ThreePane, Expander, Accordion.", DemoSection.layout, lucideLayoutGrid()),
         jumpCard("Nav & Overlays", "Tabs, breadcrumbs, launch splash, dialogs, menus, tooltips, companion.", DemoSection.navOverlays, lucideLayers()),
@@ -212,7 +214,7 @@ private Widget buildOverview(DemoAppState st) @trusted
 private Widget buildButtons(ref DuiApp app, DemoAppState st) @trusted
 {
     auto sh = &st.showcase;
-    auto countBadge = Badge(format("Clicks: %s", sh.clickCount.value), BadgeVariant.accent);
+    auto countBadge = Badge(format("Clicks: %s", sh.clickCount.value), BadgeVariant.secondary);
 
     Widget[] variantsRow = [
         StyledButton("Accent", ButtonVariant.accent, () @safe { sh.clickCount = sh.clickCount.value + 1; sh.lastAction = "Accent clicked"; }),
@@ -278,7 +280,7 @@ private Widget buildButtons(ref DuiApp app, DemoAppState st) @trusted
                 : Container().height(0),
             Separator(false),
             ClickRow(
-                HStack(VectorIcon(lucideFolder(), 16), Label("Clickable list row (ClickRow)", LabelStyle.body), Spacer(), Badge("Stock", BadgeVariant.outline))
+                HStack(VectorIcon(lucideFolder(), 16), Label("Clickable list row (ClickRow)", LabelStyle.body), Spacer(), Badge("Stock", BadgeVariant.secondary))
                     .spacing(8).width(Length.percent(100)).alignItems(AlignItems.Center),
                 true, () @safe { sh.lastAction = "ClickRow activated"; }
             )
@@ -915,11 +917,143 @@ Widget buildWhatsNewCards(DemoAppState st) @trusted
     return WhatsNewCards("DUI Demo", demoChangelogReleases, demoWhatsNewActions(st));
 }
 
+private Widget buildGlassAndMotion(ref DuiApp app, DemoAppState st) @trusted
+{
+    auto backdropCard = BackdropSettingsCard(st.backdrop, (BackdropSettings next) @safe {
+        st.backdrop = next;
+        st.persistConfig();
+        if (st.onBackdropSync !is null) st.onBackdropSync();
+        if (st.onRequestRebuild !is null) st.onRequestRebuild();
+    }, (BackdropMaterial mat) @safe {
+        if (st.onOpenBackdropExample !is null) st.onOpenBackdropExample(mat);
+    }, 720f);
+
+    // Sub-surface frosted glass pill over a vivid gradient band (keeps child text/icons razor sharp).
+    auto glassBand = hintCustomPaint(
+        VStack(
+            GlassSurface([
+                HStack(
+                    VectorIcon(lucideSparkles(), 18),
+                    Label("Floating Frosted Glass Pill", LabelStyle.headline).margin(0),
+                    Spacer(),
+                    Badge(st.backdrop.inAppGlass ? "Blur Active" : "Card Fallback",
+                        st.backdrop.inAppGlass ? BadgeVariant.secondary : BadgeVariant.outline)
+                ).spacing(8).width(Length.percent(100)).alignItems(AlignItems.Center),
+                Label("Only the backdrop pixels beneath this pill are blurred via DrawOp.GlassRegion; text and icons render after the pass so they stay crisp.",
+                    LabelStyle.secondary).wrap(true).width(Length.percent(100)),
+            ], st.backdrop.inAppGlass, 12f, 0.85f, 0.44f)
+        ).padding(22).width(Length.percent(100)).alignItems(AlignItems.Stretch),
+        (ref DisplayList list, const ref ThemeTokens tokens, float x, float y, float w, float h) @safe
+        {
+            const bool dark = tokens.colors.windowBackground.r < 128;
+            list.fillGradientRoundedRect(x, y, w, h, 12f,
+                dark ? ColorRgba.rgb(42, 68, 122) : ColorRgba.rgb(112, 168, 250),
+                dark ? ColorRgba.rgb(118, 48, 110) : ColorRgba.rgb(220, 134, 212),
+                125f);
+            list.fillCircle(x + w * 0.22f, y + h * 0.35f, 38f,
+                dark ? ColorRgba(24, 186, 174, 180) : ColorRgba(255, 224, 120, 210));
+            list.fillCircle(x + w * 0.78f, y + h * 0.65f, 44f,
+                dark ? ColorRgba(236, 98, 124, 170) : ColorRgba(120, 226, 198, 200));
+        }
+    );
+
+    auto glassCard = Card(
+        CardHeader("In-App Sub-Surface Glass", "Capped to shared toolbar and pill surfaces to keep frame times steady."),
+        glassBand
+    );
+
+    // Reusable procedural IconMotionKind presets.
+    static struct MotionSample { string label; string key; IconMotionKind kind; }
+    static immutable MotionSample[] samples = [
+        MotionSample("Bounce", "gm.bounce", IconMotionKind.bounceScale),
+        MotionSample("Wiggle L-R", "gm.wlr", IconMotionKind.wiggleLeftRight),
+        MotionSample("Wiggle R-L", "gm.wrl", IconMotionKind.wiggleRightLeft),
+        MotionSample("Nudge Up", "gm.nup", IconMotionKind.nudgeUp),
+        MotionSample("Nudge Down", "gm.ndn", IconMotionKind.nudgeDown),
+        MotionSample("Nudge Left", "gm.nlt", IconMotionKind.nudgeLeft),
+        MotionSample("Nudge Right", "gm.nrt", IconMotionKind.nudgeRight),
+        MotionSample("Spin Once", "gm.spin1", IconMotionKind.spinOnce),
+        MotionSample("Pulse", "gm.pulse", IconMotionKind.pulse),
+    ];
+    Widget[] motionBtns;
+    foreach (ref ms; samples)
+    {
+        const sample = ms;
+        motionBtns ~= IconLabelButton(
+            sample.kind == IconMotionKind.spinOnce ? lucideRefreshCw() : lucideSparkles(),
+            sample.label,
+            () @safe {
+                st.showcase.lastAction = "Triggered icon motion: " ~ sample.label;
+                if (st.onRequestRebuild !is null) st.onRequestRebuild();
+            },
+            ButtonVariant.bordered, false, 14, sample.kind, &app.anims, sample.key
+        );
+    }
+    auto continuousChip = HStack(
+        AnimatedVectorIcon(lucideRefreshCw(), IconMotionKind.spinContinuous, &app.anims, "gm.spinCont", 16),
+        Label("Continuous Spin", LabelStyle.secondary).margin(0)
+    ).spacing(6).paddingXY(10, 6).alignItems(AlignItems.Center);
+
+    auto motionCard = Card(
+        CardHeader("Reusable Icon Motion Presets", "Click any button to trigger its shared procedural IconMotionKind transform."),
+        HStack(motionBtns).spacing(8).flexWrap(FlexWrap.Wrap).width(Length.percent(100)).alignItems(AlignItems.Center),
+        hintSurface(continuousChip, SurfaceRole.muted, true, 6f)
+    );
+
+    // Native D Lottie vector player cards.
+    Widget lottieTile(string title, const(LottieAnimation)* anim) @safe
+    {
+        return hintSurface(
+            VStack(
+                LottieIcon(anim, 40f, 0.72f, st.lottieLoop.value, st.lottieThemeTint.value, &app.anims),
+                Label(title, LabelStyle.headline).margin(0),
+                Label(format("%.1fs · %s layer(s)", anim.durationSeconds(), anim.layers.length), LabelStyle.caption).margin(0)
+            ).spacing(6).padding(12).width(150).alignItems(AlignItems.Center),
+            SurfaceRole.muted, true, 8f);
+    }
+
+    auto lottieCard = Card(
+        CardHeader("Native Vector Lottie Player (dui.lottie)", "Parses Bodymovin JSON shapes, transforms, trim paths, and cubic easing natively in D."),
+        Row(
+            SwitchControl(st.lottieLoop, "Loop playback"),
+            SwitchControl(st.lottieThemeTint, "Theme tint")
+        ),
+        HStack(
+            lottieTile("Checkmark", &st.lottieCheck),
+            lottieTile("Gear", &st.lottieGear),
+            lottieTile("Bell", &st.lottieBell)
+        ).spacing(12).flexWrap(FlexWrap.Wrap).alignItems(AlignItems.Center)
+    );
+
+    // AnimatedTabView with sliding underline & WinUI slide + fade transitions.
+    auto animTabCard = Card(
+        CardHeader("Animated Tab & Page Transitions", "Sliding RectSpring underline + WinUI-style decelerate slide and cross-fade."),
+        AnimatedTabView(
+            ["Overview", "Performance", "Accessibility"],
+            st.showcase.animTabIdx,
+            &app.anims,
+            "gm.tabs",
+            Card(Label("Tab 1: Consistent spacing and non-bold selected states prevent horizontal jitter.", LabelStyle.body).wrap(true)),
+            Card(Label("Tab 2: Closed-form damped springs settle smoothly with clamped 50ms dt steps.", LabelStyle.body).wrap(true)),
+            Card(Label("Tab 3: Honors OS reduced-motion preference automatically (SPI_GETCLIENTAREAANIMATION).", LabelStyle.body).wrap(true))
+        )
+    );
+
+    return VStack(
+        PageHeader("Glass & Motion", "Windows 11 backdrops, capped in-app frosted glass, reusable icon motion, native Lottie playback, and WinUI transitions."),
+        backdropCard,
+        glassCard,
+        motionCard,
+        lottieCard,
+        animTabCard
+    ).spacing(14).width(Length.percent(100)).alignItems(AlignItems.Stretch);
+}
+
 /// Embedded `SettingsShell` with Rendering Policy, What's New, and Updates & Diagnostics.
 Widget buildSettingsView(ref DuiApp app, DemoAppState st) @trusted
 {
     static immutable SettingsCategorySpec[] cats = [
-        SettingsCategorySpec("rendering", "Rendering", "Font smoothing & 2D vector anti-aliasing.", null, "Filter rendering…"),
+        SettingsCategorySpec("rendering", "Rendering & Backdrop", "Font smoothing, vector AA & window glass.", null, "Filter rendering…"),
         SettingsCategorySpec("whats-new", "What's new", "Highlights and release notes for DUI Demo.", null, "Filter highlights…"),
         SettingsCategorySpec("updates", "Updates & Diagnostics", "Version, updates, debug info, and rotating logs.", null, "Filter diagnostics…"),
     ];
@@ -933,11 +1067,14 @@ Widget buildSettingsView(ref DuiApp app, DemoAppState st) @trusted
     {
     case "whats-new":
         body = VStack(
-            SwitchControl(st.showWhatsNewAfterUpdate, "Show What's new automatically after an update"),
-            StyledButton("Open What's new window", ButtonVariant.bordered, () @safe {
-                if (st.onShowWhatsNew !is null)
-                    st.onShowWhatsNew();
-            }),
+            HStack(
+                SwitchControl(st.showWhatsNewAfterUpdate, "Show What's new automatically after an update"),
+                Spacer(),
+                StyledButton("Open What's new window", ButtonVariant.bordered, () @safe {
+                    if (st.onShowWhatsNew !is null)
+                        st.onShowWhatsNew();
+                })
+            ).spacing(12).width(Length.percent(100)).alignItems(AlignItems.Center),
             buildWhatsNewCards(st)
         ).spacing(12).width(Length.percent(100)).alignItems(AlignItems.Stretch);
         break;
@@ -956,24 +1093,30 @@ Widget buildSettingsView(ref DuiApp app, DemoAppState st) @trusted
         body = UpdatesDiagnosticsSection(st.updatesModel, acts, st.autoCheckUpdates, st.verboseLogging, &st.deepLink);
         break;
     default:
-        body = RenderingSettingsCard(st.renderPolicy, (RenderPolicy next) @safe {
-            st.renderPolicy = next;
-            if (st.onRequestRebuild !is null) st.onRequestRebuild();
-        }, &st.deepLink, "settings.rendering", 720f);
+        body = VStack(
+            RenderingSettingsCard(st.renderPolicy, (RenderPolicy next) @safe {
+                st.renderPolicy = next;
+                app.dew.renderPolicy = next;
+                if (st.onRequestRebuild !is null) st.onRequestRebuild();
+            }, &st.deepLink, "settings.rendering", 720f),
+            BackdropSettingsCard(st.backdrop, (BackdropSettings next) @safe {
+                st.backdrop = next;
+                st.persistConfig();
+                if (st.onBackdropSync !is null) st.onBackdropSync();
+                if (st.onRequestRebuild !is null) st.onRequestRebuild();
+            }, (BackdropMaterial mat) @safe {
+                if (st.onOpenBackdropExample !is null) st.onOpenBackdropExample(mat);
+            }, 720f)
+        ).spacing(12).width(Length.percent(100)).alignItems(AlignItems.Stretch);
         break;
     }
 
     SettingsChromeActions chrome;
     chrome.title = "Settings";
-    chrome.appBadge = "DUI Demo " ~ duiVersion;
+    chrome.appBadge = "";
     chrome.onBack = () @safe { st.goSection(DemoSection.overview); };
     chrome.isDark = st.isDark;
-    chrome.onToggleLightDark = () @safe {
-        st.isDark = !st.isDark;
-        app.theme.setMode(st.isDark ? ThemeMode.dark : ThemeMode.light);
-        if (st.onThemeSync !is null) st.onThemeSync();
-        if (st.onRequestRebuild !is null) st.onRequestRebuild();
-    };
+    chrome.onToggleLightDark = null;
 
     return SettingsShell(withIcons, st.settingsShell, body, chrome,
         (string) @safe { if (st.onRequestRebuild !is null) st.onRequestRebuild(); },

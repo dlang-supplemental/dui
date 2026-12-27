@@ -3,8 +3,8 @@ module dui.controls.button;
 
 import dew;
 import dew.layout : measureText;
-import dui.anim : AnimationRegistry;
-import dui.display.text : Label, VectorIcon;
+import dui.anim : AnimationRegistry, IconMotionKind;
+import dui.display.text : AnimatedVectorIcon, Label, VectorIcon;
 import dui.icons_lucide;
 import dui.layout.stack : Separator;
 import dui.theme;
@@ -55,14 +55,19 @@ Widget IconButton(const(char)[] glyph, ClickHandler onClick = null,
     return tooltip.length ? hintTooltip(w, tooltip) : w;
 }
 
-/// Clickable square vector icon button with theme-aware hover/pressed surface.
+/// Clickable square vector icon button with theme-aware hover/pressed surface and optional icon motion.
 Widget VectorIconButton(const(IconGlyph)* glyph, ClickHandler onClick = null,
     ButtonVariant variant = ButtonVariant.plain, bool disabled = false,
     float boxSize = 30, float iconSz = 16, SurfaceRole hoverRole = SurfaceRole.listRow,
-    const(char)[] tooltip = null) @safe
+    const(char)[] tooltip = null,
+    IconMotionKind iconMotion = IconMotionKind.none,
+    AnimationRegistry* anims = null,
+    string motionKey = null) @trusted
 {
     const pad = (boxSize - iconSz) * 0.5f;
-    auto ic = Icon(glyph, iconSz).width(iconSz).height(iconSz);
+    auto ic = (iconMotion != IconMotionKind.none && anims !is null && motionKey.length)
+        ? AnimatedVectorIcon(glyph, iconMotion, anims, motionKey, iconSz)
+        : Icon(glyph, iconSz).width(iconSz).height(iconSz);
     if (disabled)
         hintButton(ic, variant, true);
     auto box = HStack(ic)
@@ -71,11 +76,24 @@ Widget VectorIconButton(const(IconGlyph)* glyph, ClickHandler onClick = null,
         .padding(pad > 0 ? pad : 0)
         .alignItems(AlignItems.Center)
         .justifyContent(JustifyContent.Center);
+    ClickHandler effClick = onClick;
+    if (!disabled && iconMotion != IconMotionKind.none && iconMotion != IconMotionKind.spinContinuous
+        && anims !is null && motionKey.length)
+    {
+        auto aPtr = anims;
+        auto mKey = motionKey;
+        auto mKind = iconMotion;
+        effClick = () @trusted {
+            aPtr.triggerIconMotion(mKey, mKind);
+            if (onClick !is null)
+                onClick();
+        };
+    }
     if (!disabled)
     {
         box = applyButtonBase(box, false, 2f);
-        if (onClick !is null)
-            box = box.onClick(onClick);
+        if (effClick !is null)
+            box = box.onClick(effClick);
     }
     else
     {
@@ -85,38 +103,56 @@ Widget VectorIconButton(const(IconGlyph)* glyph, ClickHandler onClick = null,
     if (variant == ButtonVariant.accent)
         role = SurfaceRole.badgeAccent;
     else if (variant == ButtonVariant.bordered || variant == ButtonVariant.secondary)
-        box = hintSurface(box, role, true, 6);
+        box = hintSurface(box, role == SurfaceRole.listRow ? SurfaceRole.controlButton : role, true, 6);
     else
         box = hintSurface(box, role, false, 6);
     return tooltip.length ? hintTooltip(box, tooltip) : box;
 }
 
-/// Clickable button pairing a vector icon and a text label (e.g. top-bar Feedback, Back).
+/// Clickable button pairing a vector icon and a text label (harmonized with `StyledButton` height/contrast).
 Widget IconLabelButton(const(IconGlyph)* glyph, const(char)[] label, ClickHandler onClick = null,
-    ButtonVariant variant = ButtonVariant.plain, bool disabled = false, float iconSz = 14) @safe
+    ButtonVariant variant = ButtonVariant.plain, bool disabled = false, float iconSz = 14,
+    IconMotionKind iconMotion = IconMotionKind.none,
+    AnimationRegistry* anims = null,
+    string motionKey = null) @trusted
 {
-    auto lbl = Label(label, LabelStyle.secondary);
+    auto lbl = Label(label, LabelStyle.body);
     if (variant == ButtonVariant.accent)
         lbl = hintSurface(lbl, SurfaceRole.badgeAccent);
-    auto ic = Icon(glyph, iconSz).width(iconSz).height(iconSz);
+    auto ic = (iconMotion != IconMotionKind.none && anims !is null && motionKey.length)
+        ? AnimatedVectorIcon(glyph, iconMotion, anims, motionKey, iconSz)
+        : Icon(glyph, iconSz).width(iconSz).height(iconSz);
     if (variant == ButtonVariant.accent)
         ic = hintSurface(ic, SurfaceRole.badgeAccent);
-    const minW = ceil(max(measureText(label, 12, false), measureText(label, 12, true))) + iconSz + 6 + 20 + 4;
+    const minW = ceil(max(measureText(label, 13, false), measureText(label, 13, true))) + iconSz + 6 + 20 + 4;
     auto row = HStack(ic, lbl)
         .spacing(6)
         .paddingXY(10, 5)
-        .height(28)
+        .height(30)
         .minWidth(minW)
         .alignItems(AlignItems.Center);
+    ClickHandler effClick = onClick;
+    if (!disabled && iconMotion != IconMotionKind.none && iconMotion != IconMotionKind.spinContinuous
+        && anims !is null && motionKey.length)
+    {
+        auto aPtr = anims;
+        auto mKey = motionKey;
+        auto mKind = iconMotion;
+        effClick = () @trusted {
+            aPtr.triggerIconMotion(mKey, mKind);
+            if (onClick !is null)
+                onClick();
+        };
+    }
     if (!disabled)
     {
-        row = applyButtonBase(row, false, 4f);
-        if (onClick !is null)
-            row = row.onClick(onClick);
+        row = applyButtonBase(row, false, 2f);
+        if (effClick !is null)
+            row = row.onClick(effClick);
     }
     else
     {
-        row = applyButtonBase(row, true, 4f);
+        row = applyButtonBase(row, true, 2f);
     }
     SurfaceRole role = SurfaceRole.listRow;
     bool border = false;
@@ -124,7 +160,7 @@ Widget IconLabelButton(const(IconGlyph)* glyph, const(char)[] label, ClickHandle
         role = SurfaceRole.badgeAccent;
     else if (variant == ButtonVariant.bordered || variant == ButtonVariant.secondary)
     {
-        role = SurfaceRole.tabActive;
+        role = SurfaceRole.controlButton;
         border = true;
     }
     return hintSurface(row, role, border, 6);

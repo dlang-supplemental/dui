@@ -12,6 +12,7 @@ import std.string : indexOf, replace, splitLines, startsWith, strip;
 private enum string[] allowedRootModules = [
     "anim.d",
     "app.d",
+    "backdrop_settings.d",
     "caret.d",
     "clipboard.d",
     "color.d",
@@ -20,6 +21,7 @@ private enum string[] allowedRootModules = [
     "gesture.d",
     "hybrid.d",
     "icons_lucide.d",
+    "lottie.d",
     "package.d",
     "probe.d",
     "render_settings.d",

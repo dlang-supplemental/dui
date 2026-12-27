@@ -23,7 +23,7 @@ Widget buildDemoRoot(ref DuiApp app, DemoAppState st) @trusted
             st.versionMenuOpen = !st.versionMenuOpen.value;
             rebuild();
         }
-    ).anchorId("top.version_switcher");
+    ).height(30).margin(0).anchorId("top.version_switcher");
 
     Widget[] leftBar = [
         VectorIcon(lucideLayers(), 18),
@@ -35,16 +35,19 @@ Widget buildDemoRoot(ref DuiApp app, DemoAppState st) @trusted
         IconLabelButton(lucideWrench(), "DUI Designer", () @safe {
             if (st.onOpenDesigner !is null)
                 st.onOpenDesigner();
-        }, ButtonVariant.bordered).anchorId("top.open_designer"),
+        }, ButtonVariant.bordered, false, 14, IconMotionKind.wiggleLeftRight, &app.anims, "top.designer.ic")
+            .margin(0).anchorId("top.open_designer"),
         ThemeToggleButton(st.isDark, () @safe {
+            app.anims.triggerIconMotion("top.theme.ic", IconMotionKind.bounceScale);
             st.isDark = !st.isDark;
             app.theme.setMode(st.isDark ? ThemeMode.dark : ThemeMode.light);
             if (st.onThemeSync !is null) st.onThemeSync();
             rebuild();
-        }).anchorId("top.theme_toggle"),
+        }).margin(0).anchorId("top.theme_toggle"),
         VectorIconButton(lucideSettings(), () @safe {
             st.goSection(DemoSection.settings);
-        }, ButtonVariant.plain, false, 30, 16, SurfaceRole.listRow, "Settings").anchorId("top.settings"),
+        }, ButtonVariant.plain, false, 30, 16, SurfaceRole.listRow, "Settings",
+            IconMotionKind.spinOnce, &app.anims, "top.settings.ic").margin(0).anchorId("top.settings"),
     ];
 
     auto topBar = hintSurface(
@@ -56,9 +59,10 @@ Widget buildDemoRoot(ref DuiApp app, DemoAppState st) @trusted
         SurfaceRole.toolbar, false
     );
 
+    const size_t verCount = st.localVersions.length ? st.localVersions.length : 1;
     const string leftStatus = st.statusNote.length
         ? st.statusNote
-        : ("Pure stock import dui; · " ~ to!string(st.localVersions.length ? st.localVersions.length : 1) ~ " local version(s)");
+        : ("Pure stock import dui · " ~ to!string(verCount) ~ (verCount == 1 ? " local version" : " local versions"));
 
     Widget statusBar = StatusBar(
         HStack(
@@ -74,9 +78,9 @@ Widget buildDemoRoot(ref DuiApp app, DemoAppState st) @trusted
 
     auto frame = VStack(
         topBar,
-        Separator(false),
+        FlushSeparator(false),
         buildDemoShell(app, st),
-        Separator(false),
+        FlushSeparator(false),
         statusBar
     ).spacing(0).width(Length.percent(100)).height(Length.percent(100)).alignItems(AlignItems.Stretch);
 

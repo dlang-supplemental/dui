@@ -8,21 +8,21 @@ version (Windows):
 
 import core.sys.windows.windows;
 import dew;
-import dew.backend.win32_text : drawWin32SmoothTextW, Win32GdiVariableFontSmoothCutoffPx;
-import dew.raster;
-import dew.screenshot : encodeRgbaToPng;
 import dui;
+import dui.window.backdrop : BackdropMaterial, BackdropSettings, detectHostBackdropCapabilities,
+    isTranslucentBackdrop, resolveBackdropTokens, resolveEffectiveBackdrop;
+import dui.window.backdrop_preview : openBackdropExampleWindow;
 import dui.window.busy_overlay : beginBusyOverlay, endBusyOverlay;
-import dui.window.font_defaults : loadDuiDefaultFonts, resolveDuiDefaultFontFamily;
-import dui.window.win32_startup : applyDuiRasterPolicy, duiGdiFontQuality, prepareDuiWin32Host;
-import dui.window.frame_chrome : syncNativeWindowFrame;
+import dui.window.font_defaults : resolveDuiDefaultFontFamily;
+import dui.window.frame_chrome : applyWindowBackdrop, syncNativeWindowFrame;
 import dui.window.frame_pacer : Win32FramePacer, WM_APP_FRAME_TICK;
-import std.algorithm : max, min;
+import dui.window.win32_host_backend : DuiWin32DibBackend, duiUtf8ToUtf16, initDuiWin32Measure, setDuiWin32MeasureScale;
+import dui.window.win32_startup : prepareDuiWin32Host;
+import std.algorithm : max;
 import std.conv : to;
-import std.file : exists, getcwd, thisExePath, write;
-import std.math : ceil;
+import std.file : exists, getcwd, thisExePath;
 import std.path : buildPath, dirName;
-import std.utf : toUTF16, toUTF16z;
+import std.utf : toUTF16z;
 
 private enum UINT IMAGE_ICON_ = 1;
 private enum UINT LR_LOADFROMFILE_ = 0x0010;
@@ -139,363 +139,16 @@ bool removeDemoStartMenuShortcut() @trusted nothrow
 
 import std.string : replace;
 
-private struct NamedFontEntry
-{
-    int px;
-    bool bold;
-    size_t famLen;
-    char[64] fam;
-    HFONT font;
-}
-
-private __gshared HDC gMeasureDc;
-private __gshared float gMeasureScale = 1.0f;
-private __gshared HFONT[2][257] gFontCache;
-private __gshared FontSmoothingMode gFontSmoothing = FontSmoothingMode.osDefault;
-private __gshared int gFontQuality = 6;
-private __gshared NamedFontEntry[64] gNamedFontCache;
-private __gshared size_t gNamedFontCount;
 private __gshared Win32DemoHost[HWND] gHosts;
 
-private size_t utf8ToUtf16(const(char)[] s, wchar[] outBuf) @trusted @nogc nothrow
-{
-    size_t o = 0;
-    size_t i = 0;
-    while (i < s.length && o < outBuf.length)
-    {
-        const ubyte b0 = s[i++];
-        if (b0 < 0x80)
-            outBuf[o++] = b0;
-        else if ((b0 & 0xE0) == 0xC0 && i < s.length)
-        {
-            const ubyte b1 = s[i++];
-            outBuf[o++] = cast(wchar)(((b0 & 0x1F) << 6) | (b1 & 0x3F));
-        }
-        else if ((b0 & 0xF0) == 0xE0 && i + 1 < s.length)
-        {
-            const ubyte b1 = s[i++];
-            const ubyte b2 = s[i++];
-            outBuf[o++] = cast(wchar)(((b0 & 0x0F) << 12) | ((b1 & 0x3F) << 6) | (b2 & 0x3F));
-        }
-        else if ((b0 & 0xF8) == 0xF0 && i + 2 < s.length && o + 1 < outBuf.length)
-        {
-            const ubyte b1 = s[i++];
-            const ubyte b2 = s[i++];
-            const ubyte b3 = s[i++];
-            uint cp = ((b0 & 0x07) << 18) | ((b1 & 0x3F) << 12) | ((b2 & 0x3F) << 6) | (b3 & 0x3F);
-            cp -= 0x10000;
-            outBuf[o++] = cast(wchar)(0xD800 + (cp >> 10));
-            outBuf[o++] = cast(wchar)(0xDC00 + (cp & 0x3FF));
-        }
-    }
-    return o;
-}
-
-private HFONT fontFor(int px, bool bold, const(char)[] fam = null) @trusted @nogc nothrow
-{
-    px = max(1, min(256, px));
-    const bi = bold ? 1 : 0;
-    const defFace = resolveDuiDefaultFontFamily();
-    const bool isDefault = !fam.length || fam == defFace;
-    if (isDefault && gFontCache[px][bi] !is null)
-        return gFontCache[px][bi];
-
-    // GDI handles sizes < Win32GdiVariableFontSmoothCutoffPx (28px).
-    const int qual = duiGdiFontQuality(gFontSmoothing);
-    auto face = isDefault ? defFace : fam;
-    if (face.length > 63)
-        face = face[0 .. 63];
-
-    if (!isDefault)
-    {
-        foreach (i; 0 .. gNamedFontCount)
-        {
-            ref e = gNamedFontCache[i];
-            if (e.px == px && e.bold == bold && e.famLen == face.length && e.fam[0 .. e.famLen] == face)
-                return e.font;
-        }
-    }
-
-    wchar[64] wbuf = 0;
-    const n = utf8ToUtf16(face, wbuf[0 .. $ - 1]);
-    wbuf[n] = 0;
-    auto f = CreateFontW(-px, 0, 0, 0, bold ? FW_SEMIBOLD : FW_NORMAL, 0, 0, 0,
-        DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, qual,
-        DEFAULT_PITCH | FF_SWISS, wbuf.ptr);
-    if (isDefault)
-    {
-        gFontCache[px][bi] = f;
-    }
-    else if (gNamedFontCount < gNamedFontCache.length)
-    {
-        ref e = gNamedFontCache[gNamedFontCount++];
-        e.px = px;
-        e.bold = bold;
-        e.famLen = face.length;
-        e.fam[0 .. face.length] = face[];
-        e.font = f;
-    }
-    return f;
-}
-
-private float measureGdi(const(char)[] text, float fontSize, bool bold, const(char)[] fam) @trusted @nogc nothrow
-{
-    if (!text.length || gMeasureDc is null)
-        return defaultTextMeasure(text, fontSize, bold);
-    const s = gMeasureScale > 0 ? gMeasureScale : 1.0f;
-    const physPx = max(1, cast(int)(fontSize * s + 0.5f));
-    wchar[2048] buf = void;
-    const n = utf8ToUtf16(text, buf[]);
-    auto f = fontFor(physPx, bold, fam);
-    if (f !is null)
-        SelectObject(gMeasureDc, f);
-    SIZE sz;
-    if (!GetTextExtentPoint32W(gMeasureDc, buf.ptr, cast(int) n, &sz))
-        return defaultTextMeasure(text, fontSize, bold);
-    return ceil(cast(float) sz.cx / s) + 1.0f;
-}
-
-private float measureGdi3(const(char)[] text, float fontSize, bool bold) @trusted @nogc nothrow
-{
-    return measureGdi(text, fontSize, bold, null);
-}
-
-private void initGdiMeasure() @trusted
-{
-    loadDuiDefaultFonts();
-    if (gMeasureDc is null)
-        gMeasureDc = CreateCompatibleDC(null);
-    setTextMeasure(&measureGdi3);
-    setTextMeasureWithFont(&measureGdi);
-}
-
-/// Pure Win32 GDI DIB rasterizer backend using `dew.raster` (zero external DLL dependencies).
-final class GdiDibBackend : RenderBackend
-{
-    HDC memDc;
-    HBITMAP dib;
-    HGDIOBJ oldBmp;
-    uint* bits;
-    uint width, height;
-    HDC target;
-    ColorRgba clearColor = ColorRgba(248, 249, 251, 255);
-    private int clipDepth;
-
-    this() @trusted
-    {
-        memDc = CreateCompatibleDC(null);
-    }
-
-    override void resize(uint w, uint h) @trusted
-    {
-        w = max(1u, w);
-        h = max(1u, h);
-        if (w == width && h == height && dib !is null)
-            return;
-        if (dib !is null)
-        {
-            SelectObject(memDc, oldBmp);
-            DeleteObject(dib);
-        }
-        BITMAPINFO bi;
-        bi.bmiHeader.biSize = BITMAPINFOHEADER.sizeof;
-        bi.bmiHeader.biWidth = cast(int) w;
-        bi.bmiHeader.biHeight = -cast(int) h;
-        bi.bmiHeader.biPlanes = 1;
-        bi.bmiHeader.biBitCount = 32;
-        bi.bmiHeader.biCompression = BI_RGB;
-        void* p;
-        dib = CreateDIBSection(memDc, &bi, DIB_RGB_COLORS, &p, null, 0);
-        bits = cast(uint*) p;
-        oldBmp = SelectObject(memDc, dib);
-        width = w;
-        height = h;
-    }
-
-    override void shutdown() @trusted
-    {
-        if (dib !is null)
-        {
-            SelectObject(memDc, oldBmp);
-            DeleteObject(dib);
-            dib = null;
-        }
-        if (memDc !is null)
-        {
-            DeleteDC(memDc);
-            memDc = null;
-        }
-    }
-
-    bool writePng(string path) @trusted
-    {
-        if (bits is null || width == 0 || height == 0)
-            return false;
-        const n = cast(size_t) width * height;
-        auto rgba = new ubyte[n * 4];
-        foreach (i; 0 .. n)
-        {
-            const px = bits[i];
-            rgba[i * 4 + 0] = cast(ubyte)((px >> 16) & 0xFF);
-            rgba[i * 4 + 1] = cast(ubyte)((px >> 8) & 0xFF);
-            rgba[i * 4 + 2] = cast(ubyte)(px & 0xFF);
-            rgba[i * 4 + 3] = 255;
-        }
-        auto png = encodeRgbaToPng(rgba, width, height);
-        if (!png.length)
-            return false;
-        write(path, png);
-        return true;
-    }
-
-    override void present(ref DisplayList list, uint w, uint h) @trusted
-    {
-        resize(w, h);
-        if (bits is null)
-            return;
-        if (list.hasClearColor)
-            clearColor = list.clearColor;
-        applyDuiRasterPolicy(list.renderPolicy);
-        gFontSmoothing = list.renderPolicy.fontSmoothing;
-        const nextQuality = duiGdiFontQuality(gFontSmoothing);
-        if (nextQuality != gFontQuality)
-        {
-            foreach (ref row; gFontCache)
-                foreach (ref cached; row)
-                    if (cached !is null)
-                    {
-                        DeleteObject(cached);
-                        cached = null;
-                    }
-            gFontQuality = nextQuality;
-        }
-        const uint bg = (cast(uint) clearColor.r << 16) | (cast(uint) clearColor.g << 8) | clearColor.b;
-        const n = cast(size_t) width * height;
-        bits[0 .. n] = bg;
-
-        PixelSurface surf = PixelSurface(cast(ubyte*) bits, width, height, width * 4, true,
-            RasterClip(0, 0, cast(int) width, cast(int) height));
-        RasterClip[32] clips;
-        clipDepth = 0;
-        RasterPath rpath;
-        SetBkMode(memDc, TRANSPARENT);
-        SetTextAlign(memDc, TA_BASELINE | TA_LEFT | TA_NOUPDATECP);
-        foreach (ref cmd; list.cmds)
-        {
-            final switch (cmd.op)
-            {
-            case DrawOp.FillRect:
-                fillRectRaster(surf, cmd.x, cmd.y, cmd.w, cmd.h,
-                    cmd.color.r, cmd.color.g, cmd.color.b, cmd.color.a);
-                break;
-            case DrawOp.StrokeRect:
-                strokeRoundedRectRaster(surf, cmd.x, cmd.y, cmd.w, cmd.h, cmd.cornerRadius,
-                    max(1.0f, cmd.param), cmd.color.r, cmd.color.g, cmd.color.b, cmd.color.a);
-                break;
-            case DrawOp.FillRoundedRect:
-                fillRoundedRectRaster(surf, cmd.x, cmd.y, cmd.w, cmd.h, cmd.param,
-                    cmd.color.r, cmd.color.g, cmd.color.b, cmd.color.a);
-                break;
-            case DrawOp.FillCircle:
-                fillCircleRaster(surf, cmd.x, cmd.y, cmd.param,
-                    cmd.color.r, cmd.color.g, cmd.color.b, cmd.color.a);
-                break;
-            case DrawOp.StrokeCircle:
-                strokeCircleRaster(surf, cmd.x, cmd.y, cmd.param, max(1.0f, cmd.cornerRadius),
-                    cmd.color.r, cmd.color.g, cmd.color.b, cmd.color.a);
-                break;
-            case DrawOp.Line:
-                strokeLineRaster(surf, cmd.x, cmd.y, cmd.w, cmd.h, max(1.0f, cmd.param),
-                    cmd.color.r, cmd.color.g, cmd.color.b, cmd.color.a);
-                break;
-            case DrawOp.TextRun:
-                if (cmd.text.length)
-                {
-                    GdiFlush();
-                    const px = max(1, cast(int)(cmd.fontSize + 0.5f));
-                    const tx = cast(int)(cmd.x + 0.5f);
-                    const ty = cast(int)(cmd.y + 0.5f);
-                    const fam = cmd.fontFamily.length ? cmd.fontFamily : resolveDuiDefaultFontFamily();
-                    auto wt = toUTF16(cmd.text);
-                    if (px >= Win32GdiVariableFontSmoothCutoffPx)
-                    {
-                        if (drawWin32SmoothTextW(memDc, tx, ty, wt, px, fam, cmd.bold,
-                                cmd.color.r, cmd.color.g, cmd.color.b,
-                                true, false,
-                                surf.clip.x0, surf.clip.y0,
-                                surf.clip.x1 - surf.clip.x0, surf.clip.y1 - surf.clip.y0))
-                        {
-                            GdiFlush();
-                            break;
-                        }
-                    }
-                    SelectObject(memDc, fontFor(px, cmd.bold, fam));
-                    SetTextColor(memDc, RGB(cmd.color.r, cmd.color.g, cmd.color.b));
-                    RECT cr = RECT(surf.clip.x0, surf.clip.y0, surf.clip.x1, surf.clip.y1);
-                    ExtTextOutW(memDc, tx, ty, ETO_CLIPPED, &cr,
-                        wt.ptr, cast(UINT) wt.length, null);
-                    GdiFlush();
-                }
-                break;
-            case DrawOp.ClipPush:
-                if (clipDepth < clips.length)
-                {
-                    clips[clipDepth++] = surf.clip;
-                    surf.clip.x0 = max(surf.clip.x0, cast(int) cmd.x);
-                    surf.clip.y0 = max(surf.clip.y0, cast(int) cmd.y);
-                    surf.clip.x1 = min(surf.clip.x1, cast(int)(cmd.x + cmd.w));
-                    surf.clip.y1 = min(surf.clip.y1, cast(int)(cmd.y + cmd.h));
-                }
-                break;
-            case DrawOp.ClipPop:
-                if (clipDepth > 0)
-                    surf.clip = clips[--clipDepth];
-                break;
-            case DrawOp.PathBegin:
-                rpath.begin();
-                break;
-            case DrawOp.PathMoveTo:
-                rpath.moveTo(cmd.x, cmd.y);
-                break;
-            case DrawOp.PathLineTo:
-                rpath.lineTo(cmd.x, cmd.y);
-                break;
-            case DrawOp.PathQuadTo:
-                rpath.quadTo(cmd.c1x, cmd.c1y, cmd.x, cmd.y);
-                break;
-            case DrawOp.PathCubicTo:
-                rpath.cubicTo(cmd.c1x, cmd.c1y, cmd.c2x, cmd.c2y, cmd.x, cmd.y);
-                break;
-            case DrawOp.PathClose:
-                rpath.close();
-                break;
-            case DrawOp.PathFill:
-                rpath.fill(surf, cmd.color.r, cmd.color.g, cmd.color.b, cmd.color.a);
-                break;
-            case DrawOp.PathStroke:
-                rpath.stroke(surf, max(1.0f, cmd.param),
-                    cmd.color.r, cmd.color.g, cmd.color.b, cmd.color.a, cmd.roundCap);
-                break;
-            case DrawOp.ImageBlit:
-                blitImageSurface(surf, cmd.x, cmd.y, cmd.w, cmd.h, cmd.srcW, cmd.srcH,
-                    cmd.pixels, cmd.alpha, cmd.imageFit, cmd.imageAlignX, cmd.imageAlignY,
-                    cmd.imageTileScale, cmd.cornerRadius);
-                break;
-            }
-        }
-        GdiFlush();
-        if (target !is null)
-            BitBlt(target, 0, 0, cast(int) width, cast(int) height, memDc, 0, 0, SRCCOPY);
-    }
-}
-
-/// Native Win32 window host with embedded icon resource `1`, DWM chrome sync, and RPC thread marshaling.
+/// Native Win32 window host with embedded icon resource `1`, DWM chrome/backdrop sync, and RPC thread marshaling.
 final class Win32DemoHost
 {
     DuiApp* app;
     HWND hwnd;
-    GdiDibBackend gdi;
+    DuiWin32DibBackend gdi;
     Win32FramePacer pacer;
+    BackdropSettings activeBackdrop;
     float scale = 1.0f;
     bool buttonHeld;
     void delegate() @trusted[] postQueue;
@@ -509,8 +162,8 @@ final class Win32DemoHost
     this(DuiApp* app) @trusted
     {
         this.app = app;
-        initGdiMeasure();
-        gdi = new GdiDibBackend();
+        initDuiWin32Measure();
+        gdi = new DuiWin32DibBackend();
         pacer = new Win32FramePacer();
     }
 
@@ -543,7 +196,7 @@ final class Win32DemoHost
 
         const dpi = GetDpiForWindow(hwnd);
         scale = dpi > 0 ? cast(float) dpi / 96.0f : 1.0f;
-        gMeasureScale = scale;
+        setDuiWin32MeasureScale(scale);
 
         RECT rc;
         GetClientRect(hwnd, &rc);
@@ -554,7 +207,7 @@ final class Win32DemoHost
         app.dew.syncFromFramebuffer(pw, ph, ScaleFactor.uniform(scale));
         app.dew.backend = gdi;
 
-        syncThemeChrome();
+        syncBackdrop(activeBackdrop, app.theme.mode == ThemeMode.dark);
         pacer.attach(cast(void*) hwnd);
         ShowWindow(hwnd, SW_SHOWNORMAL);
         UpdateWindow(hwnd);
@@ -562,12 +215,42 @@ final class Win32DemoHost
         return true;
     }
 
-    void syncThemeChrome() @trusted nothrow
+    void syncBackdrop(BackdropSettings bs, bool isDark) @trusted nothrow
     {
+        activeBackdrop = bs;
         if (hwnd is null || app is null)
             return;
+        const caps = detectHostBackdropCapabilities();
+        const eff = resolveEffectiveBackdrop(bs.material, caps);
+        gdi.translucentBackdrop = isTranslucentBackdrop(eff);
+
+        auto face = resolveDuiDefaultFontFamily();
+        if (!face.length)
+            face = "Segoe UI";
+        auto lightBase = Theme.light().tokens;
+        auto darkBase = Theme.dark().tokens;
+        lightBase.metrics.fontFamily = face;
+        darkBase.metrics.fontFamily = face;
+        app.theme.setThemePair(
+            resolveBackdropTokens(lightBase, ThemeMode.light, eff, bs.glass),
+            resolveBackdropTokens(darkBase, ThemeMode.dark, eff, bs.glass),
+            false);
+
+        const mode = isDark ? ThemeMode.dark : ThemeMode.light;
+        const solidColors = isDark ? darkBase.colors : lightBase.colors;
         gdi.clearColor = app.theme.targetTokens().colors.windowBackground;
-        syncNativeWindowFrame(cast(void*) hwnd, app.theme);
+        applyWindowBackdrop(cast(void*) hwnd, cast(int) eff, mode, solidColors);
+    }
+
+    void openBackdropExample(BackdropMaterial mat, bool isDark) @trusted
+    {
+        openBackdropExampleWindow(mat, isDark ? ThemeMode.dark : ThemeMode.light,
+            activeBackdrop.glass, cast(void*) hwnd);
+    }
+
+    void syncThemeChrome() @trusted nothrow
+    {
+        syncBackdrop(activeBackdrop, app !is null && app.theme.mode == ThemeMode.dark);
     }
 
     void flashBusyOverlay(uint ms = 800) @trusted
@@ -609,7 +292,7 @@ final class Win32DemoHost
     string saveFileDialog(string defaultName = "design.dui.kdl", string title = "Save DUI Design") @trusted
     {
         wchar[1024] buf = 0;
-        const n = utf8ToUtf16(defaultName, buf[0 .. $ - 1]);
+        const n = duiUtf8ToUtf16(defaultName, buf[0 .. $ - 1]);
         buf[n] = 0;
         const filter = "DUI KDL (*.dui.kdl)\0*.dui.kdl\0Pure D Source (*.d)\0*.d\0JSON Node Map (*.json)\0*.json\0All Files (*.*)\0*.*\0\0"w;
         OPENFILENAMEW_ ofn;
@@ -760,6 +443,25 @@ final class Win32DemoHost
             else
                 pacer.setActive(false);
             return 0;
+        case WM_ACTIVATE:
+            if (wp != 0)
+                syncBackdrop(activeBackdrop, app.theme.mode == ThemeMode.dark);
+            break;
+        case WM_SETTINGCHANGE:
+            {
+                const bool prevRM = app.anims.reducedMotion;
+                const bool nextRM = systemPrefersReducedMotion();
+                app.anims.reducedMotion = nextRM;
+                if (nextRM != prevRM)
+                {
+                    app.snapAnimations();
+                    app.requestRebuild();
+                }
+                detectHostBackdropCapabilities(true);
+                syncBackdrop(activeBackdrop, app.theme.mode == ThemeMode.dark);
+                invalidate();
+            }
+            break;
         case WM_SIZE:
             if (wp != SIZE_MINIMIZED)
             {
@@ -767,7 +469,7 @@ final class Win32DemoHost
                 GetClientRect(hwnd, &rc);
                 const pw = max(1, rc.right - rc.left);
                 const ph = max(1, rc.bottom - rc.top);
-                gMeasureScale = scale;
+                setDuiWin32MeasureScale(scale);
                 app.dew.syncFromFramebuffer(pw, ph, ScaleFactor.uniform(scale));
                 app.requestRebuild();
                 RedrawWindow(hwnd, null, null, RDW_INVALIDATE_ | RDW_UPDATENOW_ | RDW_NOERASE_);
@@ -775,7 +477,7 @@ final class Win32DemoHost
             return 0;
         case WM_DPICHANGED_:
             scale = HIWORD(wp) / 96.0f;
-            gMeasureScale = scale;
+            setDuiWin32MeasureScale(scale);
             invalidate();
             return 0;
         case WM_MOUSEMOVE:
@@ -958,18 +660,24 @@ final class Win32DemoHost
     }
 }
 
-/// Render an offscreen PNG screenshot via `GdiDibBackend` (for `--dump-shots`).
+/// Render an offscreen PNG screenshot via `DuiWin32DibBackend` (for `--dump-shots`).
+/// Performs a warm layout frame, snaps spring/transition indicators to destination, then paints.
 bool renderOffscreenPng(ref DuiApp app, uint w, uint h, string outPath) @trusted
 {
-    initGdiMeasure();
-    gMeasureScale = 1.0f;
-    auto dib = new GdiDibBackend();
+    prepareDuiWin32Host(app);
+    initDuiWin32Measure();
+    setDuiWin32MeasureScale(1.0f);
+    auto dib = new DuiWin32DibBackend();
+    dib.translucentBackdrop = false;
     scope (exit) dib.shutdown();
     auto prev = app.dew.backend;
     app.dew.backend = dib;
     scope (exit) app.dew.backend = prev;
     app.dew.setContentScale(ScaleFactor.uniform(1.0f));
     app.dew.resize(w, h);
+    app.requestRebuild();
+    app.frame(0);
+    app.snapAnimations();
     app.requestRebuild();
     app.frame(0);
     return dib.writePng(outPath);

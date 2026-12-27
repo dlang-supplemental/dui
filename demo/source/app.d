@@ -235,6 +235,7 @@ private int runDumpShots(string outDir) @trusted
     st.bindAll(app);
     app.init((ref UiBuilder ui) @safe => buildDemoRoot(app, st), new SoftwareBackend(1280, 820));
 
+    bool ok = true;
     void shoot(string name, bool dark) @trusted
     {
         st.isDark = dark;
@@ -245,7 +246,10 @@ private int runDumpShots(string outDir) @trusted
             if (renderOffscreenPng(app, 1280, 820, path))
                 writeln("wrote ", path);
             else
+            {
                 stderr.writeln("failed ", path);
+                ok = false;
+            }
         }
         else
         {
@@ -270,27 +274,26 @@ private int runDumpShots(string outDir) @trusted
 
     st.goSection(DemoSection.buttons);
     shoot("02-demo-buttons", false);
+    shoot("02-demo-buttons", true);
+
+    st.goSection(DemoSection.glassMotion);
+    st.showcase.splashAnimated = false;
+    st.lottieLoop = false;
+    shoot("03-demo-glass-motion", false);
+    shoot("03-demo-glass-motion", true);
 
     st.goSection(DemoSection.display);
-    shoot("03-demo-display", false);
+    shoot("04-demo-display", false);
 
-    st.goSection(DemoSection.collectionsCharts);
-    shoot("04-demo-charts", false);
-    shoot("04-demo-charts", true);
-
-    st.showcase.splashAnimated = false;
-    st.showcase.splashCustomMode = true;
-    st.showcase.splashShapeIdx = 0;
-    st.showcase.splashFinishIdx = 2;
-    st.goSection(DemoSection.navOverlays);
-    shoot("05-demo-splash-overlays", false);
-    shoot("05-demo-splash-overlays", true);
+    st.deepLinkToSetting("rendering", "settings.rendering");
+    shoot("05-demo-settings-rendering", false);
+    shoot("05-demo-settings-rendering", true);
 
     st.deepLinkToSetting("whats-new", "settings.updates");
     shoot("06-demo-whats-new-settings", false);
     shoot("06-demo-whats-new-settings", true);
 
-    return 0;
+    return ok ? 0 : 1;
 }
 
 int main(string[] args)
@@ -315,8 +318,9 @@ int main(string[] args)
     bool removeShortcut;
     string dumpShotsDir;
 
-    foreach (a; args[1 .. $])
+    for (size_t i = 1; i < args.length; i++)
     {
+        const a = args[i];
         if (a == "--version" || a == "-V")
         {
             writeln("dui-demo ", duiVersion, " (dui ", duiVersion, ", dew ", dewVersion, ")");
@@ -356,6 +360,8 @@ int main(string[] args)
             removeShortcut = true;
         else if (a.startsWith("--dump-shots="))
             dumpShotsDir = a[13 .. $].strip;
+        else if (a == "--dump-shots" && i + 1 < args.length)
+            dumpShotsDir = args[++i].strip;
         else
         {
             stderr.writeln("Unknown argument: ", a);
@@ -467,7 +473,14 @@ int main(string[] args)
     static if (useWin32Host)
     {
         auto host = new Win32DemoHost(&app);
-        st.onThemeSync = () @trusted { host.syncThemeChrome(); st.persistConfig(); };
+        host.activeBackdrop = st.backdrop;
+        st.onSectionChanged = (int oldIdx, int newIdx) @safe {
+            app.anims.setImmediate("demo.section.page.dir", newIdx > oldIdx ? 1.0f : -1.0f);
+            app.anims.restartTo("demo.section.page", 0.0f, 1.0f, 220f, EasingCurve.winuiDecelerate);
+        };
+        st.onThemeSync = () @trusted { host.syncBackdrop(st.backdrop, st.isDark); st.persistConfig(); };
+        st.onBackdropSync = () @trusted { host.syncBackdrop(st.backdrop, st.isDark); st.persistConfig(); };
+        st.onOpenBackdropExample = (BackdropMaterial mat) @trusted { host.openBackdropExample(mat, st.isDark); };
         st.onRequestRebuild = () @trusted { app.requestRebuild(); host.invalidate(); };
         st.onTestBusyOverlay = () @trusted { host.flashBusyOverlay(800); };
         st.onCloseWindow = () @trusted { host.closeWindow(); };

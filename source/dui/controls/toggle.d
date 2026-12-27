@@ -68,7 +68,7 @@ Widget RadioButton(const(char)[] label, bool selected, ClickHandler onClick = nu
     Widget textCol;
     if (description.length)
     {
-        auto t = Label(label, selected ? LabelStyle.headline : LabelStyle.body);
+        auto t = Label(label, LabelStyle.body);
         auto d = Label(description, LabelStyle.caption).wrap(true);
         if (disabled)
         {
@@ -79,7 +79,7 @@ Widget RadioButton(const(char)[] label, bool selected, ClickHandler onClick = nu
     }
     else
     {
-        auto t = Label(label, selected ? LabelStyle.headline : LabelStyle.body);
+        auto t = Label(label, LabelStyle.body);
         if (disabled)
             t = hintButton(t, ButtonVariant.plain, true);
         textCol = t;

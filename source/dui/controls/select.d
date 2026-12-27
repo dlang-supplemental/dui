@@ -126,7 +126,7 @@ Widget SelectBox(const(char)[][] options, size_t selectedIndex, ref State!bool o
                 isSel
                     ? Icon(lucideCheck(), 13).width(13).height(13)
                     : Container().width(13).height(13),
-                Label(opt, isSel ? LabelStyle.headline : LabelStyle.body).flexGrow(1)
+                Label(opt, LabelStyle.body).flexGrow(1)
             )
                 .spacing(6)
                 .paddingXY(8, 5)
@@ -157,7 +157,7 @@ Widget Chip(const(char)[] label, bool selected = false,
     ClickHandler onClick = null, ClickHandler onRemove = null) @safe
 {
     Widget[] kids;
-    auto lbl = Label(label, selected ? LabelStyle.headline : LabelStyle.secondary);
+    auto lbl = Label(label, LabelStyle.secondary);
     if (selected)
         hintSurface(lbl, SurfaceRole.badgeAccent);
     kids ~= lbl;
@@ -524,7 +524,10 @@ Widget CompoundModeToggle(string groupId, const(SegmentItem)[] items, size_t act
             const size_t idx = rs.start + localIdx;
             if (localIdx > 0 && style.showDividers)
             {
-                kids ~= hintSurface(Container().width(1).height(innerH), SurfaceRole.divider);
+                kids ~= hintCustomPaint(Container().width(1).height(innerH),
+                    (ref DisplayList list, const ref ThemeTokens tokens, float dx, float dy, float dw, float dh) @safe {
+                        list.fillRect(dx, dy, dw, dh, tokens.colors.controlBorder);
+                    });
             }
 
             const item = items[idx];
@@ -551,9 +554,9 @@ Widget CompoundModeToggle(string groupId, const(SegmentItem)[] items, size_t act
             {
                 auto txt = Text(item.label)
                     .fontSize(style.fontSize)
-                    .bold(isActive)
+                    .bold(false)
                     .reserveBoldWidth();
-                hintLabel(txt, isActive ? (style.accentActiveFill ? LabelStyle.body : LabelStyle.headline) : LabelStyle.secondary);
+                hintLabel(txt, isActive ? LabelStyle.body : LabelStyle.secondary);
                 if (isActive && style.accentActiveFill)
                     hintSurface(txt, SurfaceRole.badgeAccent);
                 inner ~= txt;
@@ -847,8 +850,8 @@ Widget ModeThroggle(string toggleId, const(ModeOption)[] options, size_t activeI
         if (opt.icon !is null)
             kids ~= Icon(opt.icon, 13).width(13).height(13);
         kids ~= hintLabel(
-            Text(opt.label).fontSize(12.0f).bold(active).reserveBoldWidth(),
-            active ? LabelStyle.headline : LabelStyle.secondary);
+            Text(opt.label).fontSize(12.0f).bold(false).reserveBoldWidth(),
+            active ? LabelStyle.body : LabelStyle.secondary);
 
         auto pill = HStack(kids)
             .spacing(4)

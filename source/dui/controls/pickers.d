@@ -396,8 +396,8 @@ Widget buildFontSizeDropdownMenu(int currentSize, FontSizePickerState st,
         const float previewPt = cast(float) clamp(sz, 8, 42);
         auto row = hintSurface(
             HStack(
-                Label(format("%s pt", sz), sel ? LabelStyle.headline : LabelStyle.secondary).width(52),
-                Text("AaBbCc 123").fontSize(previewPt).bold(sel).reserveBoldWidth().flexGrow(1)
+                Label(format("%s pt", sz), LabelStyle.secondary).width(52),
+                Text("AaBbCc 123").fontSize(previewPt).bold(false).reserveBoldWidth().flexGrow(1)
             )
             .spacing(8)
             .paddingXY(8, 5)

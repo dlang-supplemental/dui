@@ -149,7 +149,7 @@ Widget WhatsNewCards(string appName, const(WhatsNewRelease)[] releases, WhatsNew
     {
         auto hero = hintSurface(
             VStack(
-                HStack(VectorIcon(lucideSparkles(), 16), Label(appName ~ " " ~ rel.version_, LabelStyle.caption))
+                HStack(VectorIcon(lucideSparkles(), 16), Label(appName ~ " " ~ rel.version_, LabelStyle.secondary))
                     .spacing(6).alignItems(AlignItems.Center),
                 Label("What's new in " ~ rel.version_, LabelStyle.title2).margin(0),
                 Label(rel.summary, LabelStyle.secondary).wrap(true).width(Length.percent(100))
