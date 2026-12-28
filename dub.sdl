@@ -9,7 +9,7 @@ targetType "library"
 targetName "dui"
 copyFiles "assets/fonts/GoogleSans.ttf" "assets/fonts/GoogleSans-Italic.ttf" "assets/fonts/OFL.txt"
 
-dependency "dew" version="~>0.1.26"
+dependency "dew" version="~>0.1.27"
 dependency "protorpc" version="~>0.1.1"
 dependency "tgc" version="~>0.2.0"
 
