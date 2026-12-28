@@ -4,6 +4,14 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2026-12-28
 
+=== Fix COM crash & upgrade live Windows icon switching (0.8.2)
+
+* Fixed a fatal `0xc0000005` access violation in `dui.window.icon_apply` caused by a custom `IUnknown_` interface missing D's true COM vtable (`core.sys.windows.unknwn.IUnknown`). `IShellLinkW`, `IPersistFile`, and `IPropertyStore_` now use real druntime COM interfaces.
+* Upgraded `applyWindowIconFromIco` to load DPI-matched icon sizes (`GetSystemMetricsForDpi`), update `ICON_BIG`, `ICON_SMALL`, `ICON_SMALL2`, and class icons (`GCLP_HICON`/`GCLP_HICONSM`), safely destroy previously owned handles, set `PKEY_AppUserModel_RelaunchIconResource` via `SHGetPropertyStoreForWindow`, and trigger `SWP_FRAMECHANGED` + `DrawMenuBar`.
+* Added `ShortcutIconUpdateResult`, `updateShortcutFileIcon`, and `updateAppShortcutIcons` covering Start Menu, Desktop, pinned Taskbar shortcuts, and HKCU Uninstall `DisplayIcon`, with per-item/per-directory `SHChangeNotify` flushes.
+* Added `IconBrandPickerOptions` to `dui.controls.icon_picker` with explicit `"Use This Icon"` / `"Active Icon"` / `"Applying…"` states, framed icon previews, and click-gating while busy.
+* Synced `VERSION`, `DUI_VERSION`, and `dub.sdl` to `0.8.2`.
+
 === Composable MeterStyle, ThemeTokens.meter & unified meter renderer (0.8.1)
 
 * Replaced the flat `MeterStyle` enum in `dui.display.meter` with a composable pure-data `struct MeterStyle` in `dui.theme` (`MeterTrackKind`, `MeterCornerStyle`, `MeterSegmentFillMode`, `segmentSeverityHue`, `showFrame`, `partialLastSegment`, `intensitySteps`) plus source-compatible presets (`continuous`, `continuousSquared`, `segmentedRounded`, `segmentedSquared`).
