@@ -18,6 +18,7 @@ import dui.window.file_dialog : FileDialogFilter, openFileDialog, saveFileDialog
 import dui.window.font_defaults : resolveDuiDefaultFontFamily;
 import dui.window.frame_chrome : applyWindowBackdrop, syncNativeWindowFrame;
 import dui.window.frame_pacer : Win32FramePacer, WM_APP_FRAME_TICK;
+import dui.window.theme_queue : ThemeTransitionCoordinator;
 import dui.window.win32_host_backend : DuiWin32DibBackend, duiUtf8ToUtf16, initDuiWin32Measure, setDuiWin32MeasureScale;
 import dui.window.win32_startup : prepareDuiWin32Host;
 import std.algorithm : max;
@@ -116,6 +117,7 @@ final class Win32DemoHost
     HWND hwnd;
     DuiWin32DibBackend gdi;
     Win32FramePacer pacer;
+    ThemeTransitionCoordinator themeQueue;
     BackdropSettings activeBackdrop;
     DisplayColorProfile displayProfile;
     void* lastMonitor;
@@ -180,6 +182,18 @@ final class Win32DemoHost
 
         syncDisplayProfile(true);
         syncBackdrop(activeBackdrop, app.theme.mode == ThemeMode.dark);
+        themeQueue = new ThemeTransitionCoordinator(
+            cast(void*) hwnd,
+            (bool targetDark, float lerpMs) @trusted {
+                if (app is null)
+                    return;
+                const float dur = app.anims.reducedMotion ? 0f : lerpMs;
+                app.theme.setMode(targetDark ? ThemeMode.dark : ThemeMode.light, dur);
+                syncBackdrop(activeBackdrop, targetDark);
+                pacer.setActive(true);
+                invalidate();
+            });
+        themeQueue.setCurrentDark(app.theme.mode == ThemeMode.dark);
         pacer.attach(cast(void*) hwnd);
         ShowWindow(hwnd, SW_SHOWNORMAL);
         UpdateWindow(hwnd);
@@ -382,6 +396,9 @@ final class Win32DemoHost
 
     LRESULT handle(UINT msg, WPARAM wp, LPARAM lp) @trusted
     {
+        if (themeQueue !is null && themeQueue.handleWin32Message(msg, cast(size_t) wp, cast(ptrdiff_t) lp))
+            return 0;
+
         switch (msg)
         {
         case WM_ERASEBKGND:
@@ -396,6 +413,8 @@ final class Win32DemoHost
                 app.frame(0);
                 gdi.target = null;
                 pacer.setActive(app.hasActiveAnimations());
+                if (themeQueue !is null)
+                    themeQueue.updateAnimationState(app.theme.animating);
             }
             return 0;
         case WM_APP_FRAME_TICK:
@@ -404,6 +423,8 @@ final class Win32DemoHost
                 invalidate();
             else
                 pacer.setActive(false);
+            if (themeQueue !is null)
+                themeQueue.updateAnimationState(app.theme.animating);
             return 0;
         case WM_ACTIVATE:
             if (wp != 0)
@@ -437,6 +458,8 @@ final class Win32DemoHost
                 }
                 detectHostBackdropCapabilities(true);
                 syncDisplayProfile(true);
+                if (themeQueue !is null)
+                    themeQueue.handleSystemSettingChange(cast(ptrdiff_t) lp, systemPrefersDark());
                 syncBackdrop(activeBackdrop, app.theme.mode == ThemeMode.dark);
                 invalidate();
             }
@@ -643,6 +666,11 @@ final class Win32DemoHost
             pacer.setActive(app.hasActiveAnimations());
             return 0;
         case WM_DESTROY:
+            if (themeQueue !is null)
+            {
+                themeQueue.detach();
+                themeQueue = null;
+            }
             pacer.stop();
             if (gdi !is null) { gdi.shutdown(); gdi = null; }
             gHosts.remove(hwnd);

@@ -4,6 +4,15 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2026-12-28
 
+=== Cross-stack staggered theme transition queue & 8-tier priority ladder (0.8.5)
+
+* Added `dui.window.theme_queue` (`ThemeTransitionCoordinator`, `ThemeQueuePriority`, `ThemeQueueClientKind`, `ThemeQueueSlot`, `ThemeQueueSharedState`, `defaultThemeQueueNamespace = "ThemeTransitionQueue.v1"`), exported from `dui.window` and `dui`.
+* Uses a fixed 64-byte header + 64-byte C-ABI slot shared-memory layout (`Local\ThemeTransitionQueue.v1`, schema v2) compatible across D, C, Go, Rust, and localhost-bridged JS/web/React/Solid clients (`clientKind`, `wakeHwnd`).
+* Implements an 8-tier spaced `ubyte` OS-to-app priority ladder (`systemCritical = 10`, `hostShell = 20`, `systemOverlay = 30`, `foregroundApp = 50`, `floatingUtility = 70`, `visibleApp = 100`, `desktopSurface = 140`, `backgroundApp = 200`) with `setRolePriority` / `clearRolePriority`, `registeredShellCount`, and adaptive shell intake grace.
+* Enforces strict sequential execution (`maxConcurrent = 1`) with the full ~225 ms color lerp and a benchmark-validated 50 ms inter-window cooldown gap. Visible queued background windows (`floatingUtility..visibleApp`) immediately show a cheap translucent owned popup curtain (`WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE`) and disable input until their turn.
+* Wired `dui-demo` (`demo/source/dui_demo/win32_host.d`) and added `examples/theme_stagger_demo` (interactive 6-window Win32 demo + `--bench` DWM frame-time sweep).
+* Synced `VERSION`, `DUI_VERSION`, and `dub.sdl` to `0.8.5`.
+
 === COM Common Item file/folder dialogs & resource window-icon helper (0.8.4)
 
 * Added `dui.window.file_dialog` (`FileDialogFilter`, `FileDialogOptions`, `parseWin32FilterString`, `openFileDialog`, `openFilesDialog`, `saveFileDialog`, `pickFolderDialog`), exported from `dui.window` and `dui`. On Windows, uses COM `CLSID_FileOpenDialog` / `CLSID_FileSaveDialog` (`IFileOpenDialog`, `IFileSaveDialog`, `FOS_PICKFOLDERS`) so shell-registered dialog interceptors (e.g. RustyFiles) intercept Open, Save, and Folder pickers instead of being bypassed by legacy `GetOpenFileNameW` / `GetSaveFileNameW` / `SHBrowseForFolderW`. Includes macOS (`osascript`) and Linux (`zenity` / `kdialog`) fallbacks plus a non-interactive Windows COM `unittest`.
