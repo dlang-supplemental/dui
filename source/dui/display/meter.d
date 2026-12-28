@@ -9,14 +9,7 @@ import dui.theme_paint : SurfaceRole, hintCustomPaint, hintSurface;
 import std.algorithm : clamp, max, min;
 import std.math : floor;
 
-/// Visual geometry of a `MeterBar`.
-enum MeterStyle : ubyte
-{
-    continuous,
-    continuousSquared,
-    segmentedRounded,
-    segmentedSquared,
-}
+public import dui.theme : MeterCornerStyle, MeterSegmentFillMode, MeterStyle, MeterTrackKind;
 
 /// Semantic fill color mode for a `MeterBar`.
 enum MeterTone : ubyte
@@ -28,17 +21,34 @@ enum MeterTone : ubyte
     autoThreshold,
 }
 
-/// Configuration options for `MeterBar`.
+/// Optional Strategy painter hook letting any design system draw a completely custom meter
+/// visual without subclassing or modifying DUI.
+alias MeterPainterFn = void delegate(
+    ref DisplayList list,
+    const ref ThemeTokens tokens,
+    float x, float y, float w, float h,
+    float value01,
+    ColorRgba fillColor,
+    const ref MeterStyle style
+) @safe;
+
+/// Per-instance configuration overrides for `MeterBar`.
 struct MeterBarOptions
 {
+    /// When `true`, start from `tokens.meter` (curated via `ThemeTokens.meter` / `ThemeController.setMeterStyle`).
+    bool inheritThemeStyle = false;
+    /// Explicit base `MeterStyle` used when `inheritThemeStyle` is `false`.
     MeterStyle style = MeterStyle.continuous;
     MeterTone tone = MeterTone.accent;
-    float height = 14f;
-    size_t segments = 24;
-    float segmentGap = 3.5f;
+    /// Explicit height override (`> 0` overrides base style height).
+    float height = -1f;
+    /// Explicit segment count override (`> 0` overrides base style segments).
+    size_t segments = 0;
+    /// Explicit segment gap override (`>= 0` overrides base style segmentGap).
+    float segmentGap = -1f;
     float warnAt = 0.75f;
     float dangerAt = 0.90f;
-    /// Explicit corner radius override (`< 0` selects the automatic radius for `style`).
+    /// Explicit corner radius override (`>= 0` overrides base style cornerRadius).
     float cornerRadius = -1f;
     /// Fill the boundary segment proportionally when `true`, or round to whole segments when `false`.
     bool partialLastSegment = true;
@@ -49,18 +59,35 @@ struct MeterBarOptions
     bool segmentSeverityHue = false;
     /// How filled segments are drawn (segmented styles only).
     MeterSegmentFillMode segmentFillMode = MeterSegmentFillMode.partialSegments;
-    /// Intensity steps used by `MeterSegmentFillMode.roundedIntensity` (rounding resolution).
-    size_t intensitySteps = 4;
+    /// Intensity steps used by `MeterSegmentFillMode.roundedIntensity` (`> 0` overrides base style).
+    size_t intensitySteps = 0;
+    /// Optional Strategy escape hatch for custom meter rendering.
+    MeterPainterFn customPainter;
 }
 
-/// Fill behavior for segmented meters.
-enum MeterSegmentFillMode : ubyte
+/// Merge per-instance `MeterBarOptions` overrides onto either `tokens.meter` or `cfg.style`.
+MeterStyle resolveMeterStyle(const ref MeterBarOptions cfg, const ref ThemeTokens tokens) @safe @nogc pure nothrow
 {
-    /// Default: whole segments filled, boundary segment filled proportionally (fine-grained percentage).
-    partialSegments,
-    /// Variant: every touched segment is filled entirely; its color strength reflects how full it is,
-    /// rounded to `intensitySteps` levels. Not the default.
-    roundedIntensity,
+    MeterStyle eff = cfg.inheritThemeStyle ? tokens.meter : cfg.style;
+    if (cfg.height > 2f)
+        eff.height = cfg.height;
+    if (cfg.segments > 0)
+        eff.segments = cfg.segments;
+    if (cfg.segmentGap >= 0f)
+        eff.segmentGap = cfg.segmentGap;
+    if (cfg.cornerRadius >= 0f)
+        eff.cornerRadius = cfg.cornerRadius;
+    if (!cfg.partialLastSegment)
+        eff.partialLastSegment = false;
+    if (cfg.showFrame)
+        eff.showFrame = true;
+    if (cfg.segmentSeverityHue)
+        eff.segmentSeverityHue = true;
+    if (cfg.segmentFillMode != MeterSegmentFillMode.partialSegments)
+        eff.segmentFillMode = cfg.segmentFillMode;
+    if (cfg.intensitySteps > 0)
+        eff.intensitySteps = cfg.intensitySteps;
+    return eff;
 }
 
 /// Severity hue for a segment whose center sits at `pos01` along the bar:
@@ -104,6 +131,15 @@ private float clampMeter01(float v) @safe @nogc pure nothrow
     return v;
 }
 
+private float activeThemeMeterHeight() @safe nothrow
+{
+    ThemeTokens tok;
+    ThemeMode m;
+    if (tryGetActiveTheme(tok, m) && tok.meter.height > 2f)
+        return tok.meter.height;
+    return 14f;
+}
+
 /// Resolve the semantic fill color for `value01` under `tone`.
 ColorRgba resolveMeterFillColor(
     float value01,
@@ -133,11 +169,21 @@ ColorRgba resolveMeterFillColor(
     }
 }
 
+/// Render a full-width meter bar inheriting the active design system's `ThemeTokens.meter` style.
+Widget MeterBar(float value01, MeterTone tone = MeterTone.accent) @safe
+{
+    MeterBarOptions opts;
+    opts.inheritThemeStyle = true;
+    opts.tone = tone;
+    return MeterBar(value01, opts);
+}
+
 /// Render a full-width meter bar using explicit `MeterBarOptions`.
-Widget MeterBar(float value01, MeterBarOptions opts = MeterBarOptions.init) @safe
+Widget MeterBar(float value01, MeterBarOptions opts) @safe
 {
     const pct = clampMeter01(value01);
-    const effH = opts.height > 2f ? opts.height : 14f;
+    const float baseH = opts.inheritThemeStyle ? activeThemeMeterHeight() : opts.style.height;
+    const effH = opts.height > 2f ? opts.height : (baseH > 2f ? baseH : 14f);
     const cfg = opts;
 
     auto w = Container()
@@ -151,16 +197,23 @@ Widget MeterBar(float value01, MeterBarOptions opts = MeterBarOptions.init) @saf
             return;
 
         const c = tokens.colors;
+        const eff = resolveMeterStyle(cfg, tokens);
         const fillColor = resolveMeterFillColor(pct, cfg.tone, c, cfg.warnAt, cfg.dangerAt);
+
+        if (cfg.customPainter !is null)
+        {
+            cfg.customPainter(list, tokens, x, y, bw, bh, pct, fillColor, eff);
+            return;
+        }
 
         float ix = x;
         float iy = y;
         float iw = bw;
         float ih = bh;
 
-        if (cfg.showFrame && bw > 8f && bh > 8f)
+        if (eff.showFrame && bw > 8f && bh > 8f)
         {
-            const frameR = (cfg.style == MeterStyle.continuousSquared || cfg.style == MeterStyle.segmentedSquared)
+            const frameR = (eff.corners == MeterCornerStyle.squared)
                 ? 3f
                 : min(bh * 0.45f, 8f);
             list.fillRoundedRect(x, y, bw, bh, frameR, c.mutedBackground);
@@ -171,14 +224,25 @@ Widget MeterBar(float value01, MeterBarOptions opts = MeterBarOptions.init) @saf
             ih -= 6f;
         }
 
-        final switch (cfg.style)
+        final switch (eff.kind)
         {
-        case MeterStyle.continuous:
-        case MeterStyle.continuousSquared:
+        case MeterTrackKind.continuous:
             {
-                const float r = cfg.cornerRadius >= 0f
-                    ? min(cfg.cornerRadius, ih * 0.5f)
-                    : (cfg.style == MeterStyle.continuousSquared ? min(2f, ih * 0.5f) : min(ih * 0.5f, 8f));
+                float r;
+                if (eff.cornerRadius >= 0f)
+                    r = min(eff.cornerRadius, ih * 0.5f);
+                else final switch (eff.corners)
+                {
+                case MeterCornerStyle.squared:
+                    r = min(2f, ih * 0.5f);
+                    break;
+                case MeterCornerStyle.rounded:
+                    r = min(4f, ih * 0.5f);
+                    break;
+                case MeterCornerStyle.pill:
+                    r = min(ih * 0.5f, 8f);
+                    break;
+                }
                 list.fillRoundedRect(ix, iy, iw, ih, r, c.meterTrackBackground);
                 list.strokeRect(ix, iy, iw, ih, c.meterTrackBorder, 1f, r);
                 if (pct > 0f)
@@ -191,11 +255,10 @@ Widget MeterBar(float value01, MeterBarOptions opts = MeterBarOptions.init) @saf
             }
             break;
 
-        case MeterStyle.segmentedRounded:
-        case MeterStyle.segmentedSquared:
+        case MeterTrackKind.segmented:
             {
-                const float gap = cfg.segmentGap >= 0f ? cfg.segmentGap : 3.5f;
-                size_t segCount = max(cast(size_t) 2, cfg.segments);
+                const float gap = eff.segmentGap >= 0f ? eff.segmentGap : 3.5f;
+                size_t segCount = max(cast(size_t) 2, eff.segments);
                 const maxSegs = iw > 4f ? cast(size_t)((iw + gap) / (4f + gap)) : cast(size_t) 2;
                 if (maxSegs >= 2 && segCount > maxSegs)
                     segCount = maxSegs;
@@ -207,33 +270,42 @@ Widget MeterBar(float value01, MeterBarOptions opts = MeterBarOptions.init) @saf
                 if (segW <= 0.5f)
                     return;
 
-                const float segR = cfg.cornerRadius >= 0f
-                    ? min(cfg.cornerRadius, min(segW * 0.5f, ih * 0.5f))
-                    : (cfg.style == MeterStyle.segmentedSquared
-                        ? 0f
-                        : min(5f, min(segW * 0.35f, ih * 0.38f)));
+                float segR;
+                if (eff.cornerRadius >= 0f)
+                    segR = min(eff.cornerRadius, min(segW * 0.5f, ih * 0.5f));
+                else final switch (eff.corners)
+                {
+                case MeterCornerStyle.squared:
+                    segR = 0f;
+                    break;
+                case MeterCornerStyle.pill:
+                    segR = min(segW * 0.5f, ih * 0.5f);
+                    break;
+                case MeterCornerStyle.rounded:
+                    segR = min(5f, min(segW * 0.35f, ih * 0.38f));
+                    break;
+                }
 
                 const float scaled = pct * cast(float) segCount;
-                const size_t fullCount = cfg.partialLastSegment
+                const size_t fullCount = eff.partialLastSegment
                     ? cast(size_t) floor(scaled)
                     : cast(size_t)(scaled + 0.5f);
-                const float frac = cfg.partialLastSegment ? (scaled - floor(scaled)) : 0f;
+                const float frac = eff.partialLastSegment ? (scaled - floor(scaled)) : 0f;
 
-                const bool intensityMode = cfg.segmentFillMode == MeterSegmentFillMode.roundedIntensity;
+                const bool intensityMode = eff.segmentFillMode == MeterSegmentFillMode.roundedIntensity;
                 foreach (i; 0 .. segCount)
                 {
                     const sx = ix + cast(float) i * (segW + gap);
-                    const segColor = cfg.segmentSeverityHue
+                    const segColor = eff.segmentSeverityHue
                         ? meterSeverityColor((cast(float) i + 0.5f) / cast(float) segCount, c)
                         : fillColor;
                     if (intensityMode)
                     {
-                        // Whole-segment fill; strength = rounded fullness of this segment.
                         float segFrac = scaled - cast(float) i;
                         segFrac = segFrac < 0f ? 0f : (segFrac > 1f ? 1f : segFrac);
                         if (segFrac > 0.001f)
                         {
-                            const inten = meterRoundedIntensity(segFrac, cfg.intensitySteps);
+                            const inten = meterRoundedIntensity(segFrac, eff.intensitySteps);
                             list.fillRoundedRect(sx, iy, segW, ih, segR,
                                 meterIntensityColor(segColor, c.meterTrackBackground, inten));
                             list.strokeRect(sx, iy, segW, ih, c.meterTrackBorder, 1f, segR);
@@ -249,7 +321,7 @@ Widget MeterBar(float value01, MeterBarOptions opts = MeterBarOptions.init) @saf
                     {
                         list.fillRoundedRect(sx, iy, segW, ih, segR, segColor);
                     }
-                    else if (cfg.partialLastSegment && i == fullCount && frac > 0.01f)
+                    else if (eff.partialLastSegment && i == fullCount && frac > 0.01f)
                     {
                         list.fillRoundedRect(sx, iy, segW, ih, segR, c.meterTrackBackground);
                         list.strokeRect(sx, iy, segW, ih, c.meterTrackBorder, 1f, segR);
@@ -270,13 +342,13 @@ Widget MeterBar(float value01, MeterBarOptions opts = MeterBarOptions.init) @saf
     });
 }
 
-/// Convenience overload specifying `MeterStyle`, `MeterTone`, height, and segment count directly.
+/// Convenience overload specifying an explicit `MeterStyle`, `MeterTone`, optional height, and segment count.
 Widget MeterBar(
     float value01,
     MeterStyle style,
     MeterTone tone = MeterTone.accent,
-    float barHeight = 16f,
-    size_t segments = 24
+    float barHeight = -1f,
+    size_t segments = 0
 ) @safe
 {
     MeterBarOptions opts;
@@ -287,28 +359,18 @@ Widget MeterBar(
     return MeterBar(value01, opts);
 }
 
-/// Semantic threshold bar (HTML `<meter>`) coloring low/optimum/high ranges.
+/// Semantic ranged threshold bar (HTML `<meter>`) unified onto the design-system `MeterBar` renderer.
 Widget MeterBar(float value, float minVal, float maxVal,
-    float low = 33f, float high = 75f, float barHeight = 8f) @safe
+    float low = 33f, float high = 75f, float barHeight = -1f) @safe
 {
     const span = maxVal > minVal ? (maxVal - minVal) : 1f;
-    const pct = clamp((value - minVal) / span, 0f, 1f);
-    auto track = Container().width(Length.percent(100)).height(barHeight);
-    hintCustomPaint(track, (ref DisplayList list, const ref ThemeTokens tokens, float x, float y, float w, float h) @safe {
-        const c = tokens.colors;
-        const r = h * 0.5f;
-        list.fillRoundedRect(x, y, w, h, r, c.mutedBackground);
-        if (pct > 0.001f)
-        {
-            ColorRgba fillCol = c.success;
-            if (value >= high)
-                fillCol = c.destructive;
-            else if (value >= low)
-                fillCol = c.warning;
-            list.fillRoundedRect(x, y, max(h, w * pct), h, r, fillCol);
-        }
-    });
-    return track;
+    MeterBarOptions opts;
+    opts.inheritThemeStyle = true;
+    opts.tone = MeterTone.autoThreshold;
+    opts.warnAt = clamp((low - minVal) / span, 0f, 1f);
+    opts.dangerAt = clamp((high - minVal) / span, 0f, 1f);
+    opts.height = barHeight;
+    return MeterBar((value - minVal) / span, opts);
 }
 
 /// Determinate progress bar (`value01` clamped to `[0, 1]`).
@@ -335,7 +397,8 @@ Widget IndeterminateBar(float barHeight = 4f) @safe
     hintCustomPaint(track, (ref DisplayList list, const ref ThemeTokens tokens, float x, float y, float w, float h) @safe {
         const c = tokens.colors;
         const r = h * 0.5f;
-        list.fillRoundedRect(x, y, w, h, r, c.mutedBackground);
+        list.fillRoundedRect(x, y, w, h, r, c.meterTrackBackground);
+        list.strokeRect(x, y, w, h, c.meterTrackBorder, 1f, r);
         const segW = max(24f, w * 0.30f);
         const travel = w + segW;
         const sx = x - segW + travel * phase;
@@ -396,7 +459,6 @@ Widget CapacityBar(const(CapacitySegment)[] segments, float height = 12f) @safe
     });
 }
 
-
 unittest
 {
     import dui.app;
@@ -419,7 +481,7 @@ unittest
     assert(resolveMeterFillColor(0.80f, MeterTone.autoThreshold, dark) == dark.warning);
     assert(resolveMeterFillColor(0.95f, MeterTone.autoThreshold, dark) == dark.destructive);
 
-    // All 4 MeterStyles render both empty track segments and filled segments in light & dark themes
+    // All 4 MeterStyle presets render both empty track segments and filled segments in light & dark themes
     foreach (mode; [ThemeMode.light, ThemeMode.dark])
     {
         const expectedColors = mode == ThemeMode.dark ? dark : light;
@@ -470,14 +532,12 @@ unittest
     import dew.backend.software : SoftwareBackend;
     import dui.app : DuiApp;
     auto dark = Theme.dark().tokens.colors;
-    // Left segments are less severe than right segments.
     const left = meterSeverityColor(0.05f, dark);
     const mid = meterSeverityColor(0.5f, dark);
     const right = meterSeverityColor(0.95f, dark);
     assert(left == dark.success || (left.g > left.r));
     assert(right.r > right.g);
     assert(mid.r > left.r && right.r > left.r && right.g < mid.g);
-    // Rounded intensity: monotone steps, never zero for a touched segment.
     assert(meterRoundedIntensity(0f) == 0f);
     assert(meterRoundedIntensity(0.05f) == 0.25f);
     assert(meterRoundedIntensity(0.5f) == 0.5f);
@@ -511,4 +571,64 @@ unittest
         assert(sawGreen, "left segments should be green at critical fill");
         assert(sawRed, "right segments should be red at critical fill");
     }
+}
+
+unittest
+{
+    import dew.backend.software : SoftwareBackend;
+    import dui.app : DuiApp;
+
+    // 1. Design-system inheritance: setMeterStyle drives both 1-arg MeterBar(pct) and ranged MeterBar(v, min, max)
+    MeterStyle sysStyle;
+    sysStyle.kind = MeterTrackKind.segmented;
+    sysStyle.corners = MeterCornerStyle.squared;
+    sysStyle.height = 18f;
+    sysStyle.segments = 12;
+    sysStyle.segmentSeverityHue = true;
+
+    DuiApp app;
+    app.init((ref UiBuilder ui) => VStack(
+        MeterBar(0.63f),
+        MeterBar(63f, 0f, 100f)
+    ).spacing(8).padding(8).width(320).alignItems(AlignItems.Stretch), new SoftwareBackend(340, 80));
+    app.theme.reset(ThemeMode.dark);
+    app.theme.setMeterStyle(sysStyle);
+    app.frame(16f);
+
+    size_t trackRects = 0;
+    bool sawSquared = false;
+    bool sawGreen = false;
+    foreach (ref cmd; app.dew.list.cmds)
+    {
+        if (cmd.op == DrawOp.FillRoundedRect && cmd.color == Theme.dark().tokens.colors.meterTrackBackground)
+        {
+            trackRects++;
+            if (cmd.param == 0f)
+                sawSquared = true;
+        }
+        if (cmd.op == DrawOp.FillRoundedRect && cmd.color.g > cmd.color.r + 40)
+            sawGreen = true;
+    }
+    assert(trackRects >= 8, "Both 1-arg and ranged MeterBar should inherit segmented theme style");
+    assert(sawSquared, "Inherited MeterCornerStyle.squared should emit radius 0");
+    assert(sawGreen, "Inherited segmentSeverityHue should color left segments green");
+
+    // 2. Orthogonal composition + Strategy customPainter escape hatch
+    bool painterCalled = false;
+    MeterBarOptions customOpts;
+    customOpts.style = MeterStyle(MeterTrackKind.segmented, MeterCornerStyle.pill, 20f, 10, 4f);
+    customOpts.customPainter = (ref DisplayList list, const ref ThemeTokens tokens,
+        float x, float y, float w, float h, float val, ColorRgba fill, const ref MeterStyle st) @safe
+    {
+        painterCalled = true;
+        assert(st.kind == MeterTrackKind.segmented);
+        assert(st.corners == MeterCornerStyle.pill);
+        list.fillRect(x, y, w * val, h, fill);
+    };
+    DuiApp customApp;
+    customApp.init((ref UiBuilder ui) => VStack(MeterBar(0.5f, customOpts)).padding(8).width(240),
+        new SoftwareBackend(260, 60));
+    customApp.theme.reset(ThemeMode.light);
+    customApp.frame(16f);
+    assert(painterCalled, "Expected customPainter Strategy hook to be invoked");
 }

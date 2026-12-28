@@ -2,6 +2,16 @@
 
 See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlang-supplemental Docs Hub Changelog].
 
+== 2026-12-28
+
+=== Composable MeterStyle, ThemeTokens.meter & unified meter renderer (0.8.1)
+
+* Replaced the flat `MeterStyle` enum in `dui.display.meter` with a composable pure-data `struct MeterStyle` in `dui.theme` (`MeterTrackKind`, `MeterCornerStyle`, `MeterSegmentFillMode`, `segmentSeverityHue`, `showFrame`, `partialLastSegment`, `intensitySteps`) plus source-compatible presets (`continuous`, `continuousSquared`, `segmentedRounded`, `segmentedSquared`).
+* Added `ThemeTokens.meter` and `ThemeController.setMeterStyle(MeterStyle)` so app design systems curate meter appearance once across light and dark modes (preserved by `applyResolvedDuiUiFont`).
+* Added `MeterBar(float value01, MeterTone tone = MeterTone.accent)` inheriting `tokens.meter`, unified the ranged `MeterBar(value, minVal, maxVal, ...)` overload onto the same renderer, and added an optional `MeterPainterFn` Strategy hook on `MeterBarOptions.customPainter`.
+* Upgraded `IndeterminateBar` to use `meterTrackBackground` and `meterTrackBorder` for consistent empty-track contrast across all bar widgets.
+* Synced `VERSION`, `DUI_VERSION`, and `dub.sdl` to `0.8.1`.
+
 == 2026-12-26
 
 === Edgeless What's new window (0.7.3)

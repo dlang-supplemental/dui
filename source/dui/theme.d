@@ -142,12 +142,67 @@ struct ChromaAccent
     float strength = 0.85f;
 }
 
+/// Track geometry axis for `MeterStyle`.
+enum MeterTrackKind : ubyte
+{
+    continuous,
+    segmented,
+}
+
+/// Corner language axis for `MeterStyle`.
+enum MeterCornerStyle : ubyte
+{
+    pill,
+    rounded,
+    squared,
+}
+
+/// Fill behavior for segmented meters.
+enum MeterSegmentFillMode : ubyte
+{
+    /// Default: whole segments filled, boundary segment filled proportionally (fine-grained percentage).
+    partialSegments,
+    /// Variant: every touched segment is filled entirely; its color strength reflects how full it is,
+    /// rounded to `intensitySteps` levels. Not the default.
+    roundedIntensity,
+}
+
+/// Composable design-system style for `MeterBar` (stored in `ThemeTokens.meter`).
+struct MeterStyle
+{
+    MeterTrackKind kind = MeterTrackKind.continuous;
+    MeterCornerStyle corners = MeterCornerStyle.pill;
+    float height = 14f;
+    size_t segments = 24;
+    float segmentGap = 3.5f;
+    /// Explicit corner radius override (`< 0` derives from `corners` + geometry).
+    float cornerRadius = -1f;
+    /// Fill the boundary segment proportionally when `true`, or round to whole segments when `false`.
+    bool partialLastSegment = true;
+    /// Draw an outer recessed frame housing around the bar/segments.
+    bool showFrame = false;
+    /// Color each segment by its position: left segments are less severe (green),
+    /// right segments more severe (amber, then red), instead of one color for the whole bar.
+    bool segmentSeverityHue = false;
+    /// How filled segments are drawn (segmented styles only).
+    MeterSegmentFillMode segmentFillMode = MeterSegmentFillMode.partialSegments;
+    /// Intensity steps used by `MeterSegmentFillMode.roundedIntensity` (rounding resolution).
+    size_t intensitySteps = 4;
+
+    // Curated presets (source-compatible with prior enum MeterStyle members)
+    static enum MeterStyle continuous = MeterStyle(MeterTrackKind.continuous, MeterCornerStyle.pill, 14f);
+    static enum MeterStyle continuousSquared = MeterStyle(MeterTrackKind.continuous, MeterCornerStyle.squared, 14f);
+    static enum MeterStyle segmentedRounded = MeterStyle(MeterTrackKind.segmented, MeterCornerStyle.rounded, 16f, 24, 3.5f);
+    static enum MeterStyle segmentedSquared = MeterStyle(MeterTrackKind.segmented, MeterCornerStyle.squared, 16f, 24, 3.5f);
+}
+
 struct ThemeTokens
 {
     ThemeColors colors;
     ThemeMetrics metrics;
     CaretStyle caret;
     ChromaAccent chroma;
+    MeterStyle meter = MeterStyle.continuous;
 }
 
 /// Return a copy of `base` with `accent` chroma applied only to the targeted semantic slots.
@@ -345,6 +400,7 @@ ThemeTokens lerpThemeTokens(ThemeTokens from, ThemeTokens to, float t) @safe @no
     out_.metrics = to.metrics;
     out_.caret = to.caret;
     out_.chroma = to.chroma;
+    out_.meter = to.meter;
     return out_;
 }
 
@@ -408,6 +464,23 @@ struct ThemeController
         {
             setTokens(tokensFor(mode), _durationMs);
         }
+    }
+
+    /// Curate the default `MeterStyle` for this design system across both light & dark modes.
+    void setMeterStyle(MeterStyle style) @safe @nogc nothrow
+    {
+        if (!_hasCustomPair)
+        {
+            _customLight = Theme.light().tokens;
+            _customDark = Theme.dark().tokens;
+            _hasCustomPair = true;
+        }
+        _customLight.meter = style;
+        _customDark.meter = style;
+        current.meter = style;
+        _to.meter = style;
+        _initialized = true;
+        registerActiveTheme(current, mode);
     }
 
     /// Clear any custom light/dark token pair and revert to built-in `Theme.light()` / `Theme.dark()`.
@@ -677,4 +750,13 @@ unittest
     ctrl.tick(100f);
     assert(!ctrl.animating);
     assert(ctrl.current.colors.windowBackground.r == 15);
+
+    ctrl.setMeterStyle(MeterStyle.segmentedRounded);
+    assert(ctrl.current.meter == MeterStyle.segmentedRounded);
+    ctrl.setMode(ThemeMode.light, 0f);
+    ctrl.tick(0f);
+    assert(ctrl.current.meter == MeterStyle.segmentedRounded);
+    ctrl.setMode(ThemeMode.dark, 0f);
+    ctrl.tick(0f);
+    assert(ctrl.current.meter == MeterStyle.segmentedRounded);
 }

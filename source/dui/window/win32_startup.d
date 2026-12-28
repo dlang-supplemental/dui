@@ -7,7 +7,7 @@ import dew.render_policy;
 import dew.raster : setRasterVectorSmoothing;
 import dui.app : DuiApp;
 import dui.engine_defaults : loadAndApplyDuiEngineDefaults;
-import dui.theme : Theme;
+import dui.theme : Theme, applyChromaAccent;
 import dui.window.font_defaults : loadDuiDefaultFonts, resolveDuiDefaultFontFamily;
 
 enum int DuiNonAntialiasedQuality = 3;
@@ -32,6 +32,19 @@ void applyResolvedDuiUiFont(ref DuiApp app) @trusted
         face = "Segoe UI";
     auto light = Theme.light().tokens;
     auto dark = Theme.dark().tokens;
+    if (app.theme.initialized())
+    {
+        const prev = app.theme.targetTokens();
+        light.meter = prev.meter;
+        dark.meter = prev.meter;
+        light.caret = prev.caret;
+        dark.caret = prev.caret;
+        if (prev.chroma.enabled)
+        {
+            light = applyChromaAccent(light, prev.chroma);
+            dark = applyChromaAccent(dark, prev.chroma);
+        }
+    }
     light.metrics.fontFamily = face;
     dark.metrics.fontFamily = face;
     app.theme.setThemePair(light, dark, true);
