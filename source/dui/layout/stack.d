@@ -5,7 +5,7 @@ import dew;
 import dew.layout : measureText;
 import dui.display.text : Label;
 import dui.theme : LabelStyle;
-import dui.theme_paint : SurfaceRole, hintSurface;
+import dui.theme_paint : AccentEdge, EdgeAccentStyle, SurfaceRole, hintEdgeAccent, hintSurface;
 import std.algorithm : max, min;
 
 /// Vertical stack that stretches children to full width.
@@ -124,6 +124,94 @@ Widget Card(Widget[] kids...) @safe
     return hintSurface(
         VStack(kids).spacing(10).padding(14).marginTop(4f).marginBottom(4f).width(Length.percent(100)).alignItems(AlignItems.Stretch),
         SurfaceRole.card, true);
+}
+
+/**
+ * Generalized edge-accented card (`left`, `right`, `top`, `bottom`).
+ * Automatically clips the accent bar inside the card's rounded corners when `edgeInset == 0`,
+ * or floats a detached pill at `edgeInset > 0`, and pre-fills an inner content container
+ * with baked-in clearance (`edgeInset + thickness + contentGap`) along the accented edge so
+ * callers can drop content directly inside without manual padding math.
+ */
+Widget EdgeAccentCard(EdgeAccentStyle accent, Widget[] kids...) @safe
+{
+    return EdgeAccentCard(accent, SurfaceRole.card, true, 10f, 12f, 6f, kids);
+}
+
+/// Full overload for `EdgeAccentCard` specifying surface role, border, corner radius, base padding, and spacing.
+Widget EdgeAccentCard(EdgeAccentStyle accent, SurfaceRole role, bool border,
+    float radius, float basePad, float spacingPx, Widget[] kids...) @safe
+{
+    const float accentOffset = accent.contentOffset();
+    const float padL = accent.edge == AccentEdge.left ? max(basePad, accentOffset) : basePad;
+    const float padR = accent.edge == AccentEdge.right ? max(basePad, accentOffset) : basePad;
+    const float padT = accent.edge == AccentEdge.top ? max(basePad, accentOffset) : basePad;
+    const float padB = accent.edge == AccentEdge.bottom ? max(basePad, accentOffset) : basePad;
+
+    // Pre-filled inner content column with asymmetric offsets along the accented edge.
+    // Using explicit Spacer strips for horizontal/vertical offsets guarantees exact layout
+    // clearance regardless of parent margin collapsing rules.
+    auto inner = VStack(kids)
+        .spacing(spacingPx)
+        .padding(0)
+        .flexGrow(1)
+        .minWidth(0)
+        .alignItems(AlignItems.Stretch);
+
+    Widget midRow = HStack(
+        Container().width(padL).height(1),
+        inner,
+        Container().width(padR).height(1)
+    ).spacing(0).width(Length.percent(100)).alignItems(AlignItems.Stretch);
+
+    auto shell = VStack(
+        Container().width(1).height(padT),
+        midRow,
+        Container().width(1).height(padB)
+    ).spacing(0)
+        .padding(0)
+        .width(Length.percent(100))
+        .clipContent(true)
+        .alignItems(AlignItems.Stretch);
+
+    shell = hintSurface(shell, role, border, radius);
+    if (accent.edge != AccentEdge.none)
+        shell = hintEdgeAccent(shell, accent);
+    return shell;
+}
+
+unittest
+{
+    import dew.layout : layoutTree;
+    UiBuilder b;
+    beginUi(b);
+    scope (exit) endUi();
+
+    foreach (edge; [AccentEdge.left, AccentEdge.right, AccentEdge.top, AccentEdge.bottom])
+    {
+        foreach (inset; [0f, 6f])
+        {
+            EdgeAccentStyle st;
+            st.edge = edge;
+            st.edgeInset = inset;
+            st.thickness = 4f;
+            st.contentGap = 12f;
+            auto marker = Label("Hello").height(20).width(Length.percent(100));
+            auto card = EdgeAccentCard(st, SurfaceRole.card, true, 10f, 10f, 4f, marker);
+            layoutTree(b.store, card.id, 300f, 200f);
+            const outer = b.store[card.id];
+            const inner = b.store[marker.id];
+            const expected = inset + 4f + 12f;
+            if (edge == AccentEdge.left)
+                assert(inner.x - outer.x >= expected - 0.1f);
+            else if (edge == AccentEdge.right)
+                assert((outer.x + outer.w) - (inner.x + inner.w) >= expected - 0.1f);
+            else if (edge == AccentEdge.top)
+                assert(inner.y - outer.y >= expected - 0.1f);
+            else if (edge == AccentEdge.bottom)
+                assert((outer.y + outer.h) - (inner.y + inner.h) >= expected - 0.1f);
+        }
+    }
 }
 
 /// Standardized section header holding a consistent vertical slot whether or not an action/badge sits on the right.

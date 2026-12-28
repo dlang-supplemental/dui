@@ -8,6 +8,33 @@ import dui.theme;
 import dui.theme_paint;
 import std.algorithm : clamp;
 
+/// Contract for any control whose drag interaction requires live compositor re-renders.
+interface Resizable
+{
+    bool isResizing() const @safe @nogc nothrow;
+}
+
+private void delegate() @safe @nogc nothrow gLiveResizeNotifier;
+private bool gSplitResizing;
+
+/// Register a callback invoked whenever a `SplitPane` or `ThreePane` divider moves during drag.
+void setLiveResizeNotifier(void delegate() @safe @nogc nothrow cb) @trusted @nogc nothrow
+{
+    gLiveResizeNotifier = cb;
+}
+
+/// True while the user is actively dragging any `SplitPane` or `ThreePane` divider.
+bool isSplitResizing() @trusted @nogc nothrow
+{
+    return gSplitResizing;
+}
+
+private void notifyLiveResize() @trusted @nogc nothrow
+{
+    if (gLiveResizeNotifier !is null)
+        gLiveResizeNotifier();
+}
+
 /// Two-pane horizontal split view with a 1px divider.
 Widget SplitView(Widget left, Widget right) @safe
 {
@@ -70,6 +97,7 @@ Widget SplitPane(string id, Widget firstPane, Widget secondPane, ref State!float
             if (ev.phase == PointerPhase.Down)
             {
                 st.dragging = true;
+                gSplitResizing = true;
                 st.startMouse = coord;
                 st.startSize = sizePtr.value;
             }
@@ -77,13 +105,18 @@ Widget SplitPane(string id, Widget firstPane, Widget secondPane, ref State!float
             {
                 const next = clamp(st.startSize + (coord - st.startMouse), minSize, maxSize);
                 if (next != sizePtr.value)
+                {
                     *sizePtr = next;
+                    notifyLiveResize();
+                }
             }
             else if (ev.phase == PointerPhase.Up || ev.phase == PointerPhase.Cancel)
             {
                 if (st.dragging && onCommitted !is null)
                     onCommitted(sizePtr.value);
                 st.dragging = false;
+                gSplitResizing = false;
+                notifyLiveResize();
             }
         });
 
@@ -188,6 +221,7 @@ Widget ThreePane(string id, Widget left, Widget center, Widget right,
             if (ev.phase == PointerPhase.Down)
             {
                 leftSt.dragging = true;
+                gSplitResizing = true;
                 leftSt.startMouse = ev.x;
                 leftSt.startSize = leftPtr.value;
             }
@@ -195,11 +229,16 @@ Widget ThreePane(string id, Widget left, Widget center, Widget right,
             {
                 const next = clamp(leftSt.startSize + (ev.x - leftSt.startMouse), minLeft, hiLeft);
                 if (next != leftPtr.value)
+                {
                     *leftPtr = next;
+                    notifyLiveResize();
+                }
             }
             else if (ev.phase == PointerPhase.Up || ev.phase == PointerPhase.Cancel)
             {
                 leftSt.dragging = false;
+                gSplitResizing = false;
+                notifyLiveResize();
             }
         });
 
@@ -219,6 +258,7 @@ Widget ThreePane(string id, Widget left, Widget center, Widget right,
             if (ev.phase == PointerPhase.Down)
             {
                 rightSt.dragging = true;
+                gSplitResizing = true;
                 rightSt.startMouse = ev.x;
                 rightSt.startSize = rightPtr.value;
             }
@@ -227,11 +267,16 @@ Widget ThreePane(string id, Widget left, Widget center, Widget right,
                 // Right divider drags opposite: moving left makes the right pane wider.
                 const next = clamp(rightSt.startSize - (ev.x - rightSt.startMouse), minRight, hiRight);
                 if (next != rightPtr.value)
+                {
                     *rightPtr = next;
+                    notifyLiveResize();
+                }
             }
             else if (ev.phase == PointerPhase.Up || ev.phase == PointerPhase.Cancel)
             {
                 rightSt.dragging = false;
+                gSplitResizing = false;
+                notifyLiveResize();
             }
         });
 

@@ -519,7 +519,11 @@ final class Win32DemoHost
             return 0;
         case WM_MOUSEMOVE:
             app.pointer(mouseMove(cast(short) LOWORD(lp) / scale, cast(short) HIWORD(lp) / scale, buttonHeld));
-            invalidate();
+            if (app.needsRebuild || app.isResizing() || app.scrollbars.isDragging())
+                RedrawWindow(hwnd, null, null, RDW_INVALIDATE_ | RDW_UPDATENOW_ | RDW_NOERASE_);
+            else
+                invalidate();
+            pacer.setActive(app.hasActiveAnimations());
             return 0;
         case WM_LBUTTONDOWN:
             SetCapture(hwnd);
@@ -532,6 +536,18 @@ final class Win32DemoHost
             ReleaseCapture();
             buttonHeld = false;
             app.pointer(mouseUp(cast(short) LOWORD(lp) / scale, cast(short) HIWORD(lp) / scale));
+            invalidate();
+            pacer.setActive(app.hasActiveAnimations());
+            return 0;
+        case WM_MBUTTONDOWN:
+            SetCapture(hwnd);
+            app.pointer(mouseDown(cast(short) LOWORD(lp) / scale, cast(short) HIWORD(lp) / scale, PointerButton.Middle));
+            invalidate();
+            pacer.setActive(app.hasActiveAnimations());
+            return 0;
+        case WM_MBUTTONUP:
+            if (!buttonHeld) ReleaseCapture();
+            app.pointer(mouseUp(cast(short) LOWORD(lp) / scale, cast(short) HIWORD(lp) / scale, PointerButton.Middle));
             invalidate();
             pacer.setActive(app.hasActiveAnimations());
             return 0;

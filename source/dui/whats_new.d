@@ -39,6 +39,7 @@ struct WhatsNewActions
 {
     void delegate(string url) @safe onOpenUrl;
     void delegate(string settingTarget) @safe onOpenSetting;
+    void delegate() @safe onOpenInSettings;
     void delegate() @safe onClose;
 }
 
@@ -233,10 +234,28 @@ Widget WhatsNewWindowRoot(string appName, string version_, const(WhatsNewRelease
         .windowDragRegion(true);
 
     auto body = ScrollView(WhatsNewCards(appName, releases, actions).paddingXY(12, 4))
+        .anchorId("whats-new.scroll")
+        .middleClickScroll(true)
         .width(Length.percent(100)).flexGrow(1).clipContent(true);
 
+    Widget[] kids = [header, body];
+    if (actions.onOpenInSettings !is null)
+    {
+        auto openSettingsBtn = StyledButton("Open in Settings", ButtonVariant.bordered, () @safe {
+            if (actions.onOpenInSettings !is null)
+                actions.onOpenInSettings();
+        }).anchorId("whats-new.open-in-settings");
+        kids ~= hintSurface(
+            HStack(
+                Label("Always available under Settings", LabelStyle.caption).margin(0),
+                Spacer(),
+                openSettingsBtn
+            ).spacing(8).paddingXY(14, 8).width(Length.percent(100)).alignItems(AlignItems.Center),
+            SurfaceRole.toolbar, false);
+    }
+
     return hintSurface(
-        VStack(header, body).spacing(0)
+        VStack(kids).spacing(0)
             .width(Length.percent(100)).height(Length.percent(100))
             .alignItems(AlignItems.Stretch),
         SurfaceRole.dialogSurface, true

@@ -6,10 +6,14 @@ import dew.units : JustifyContent;
 import dui.anim : AnimationRegistry;
 import dui.display.badge : Badge, BadgeVariant;
 import dui.display.text : Label, VectorIcon;
+import dui.icons_lucide : lucidePanelLeft;
+import dui.layout.stack : Separator;
 import dui.state;
 import dui.theme : LabelStyle, ThemeTokens;
-import dui.theme_paint : SurfaceRole, hintCustomPaint, hintPostPaint, hintSuppressSelectionPill, hintSurface;
+import dui.theme_paint : SurfaceRole, hintCustomPaint, hintHoverFlyout, hintPostPaint,
+    hintSuppressSelectionPill, hintSurface;
 import std.algorithm : max;
+import std.string : startsWith;
 
 private final class SidebarIndicatorBox
 {
@@ -64,8 +68,8 @@ Widget NavRow(const(IconGlyph)* icon, const(char)[] label, bool selected,
         children ~= VectorIcon(trailingIcon, 13);
 
     auto row = HStack(children)
-        .spacing(8)
-        .paddingXY(10, 6)
+        .spacing(7)
+        .paddingXY(12, 6)
         .height(rowHeight)
         .alignItems(AlignItems.Center)
         .width(Length.percent(100))
@@ -202,6 +206,297 @@ Widget Sidebar(const(SidebarItem)[] items, ref State!size_t activeIndex,
         spacing,
         padding,
     );
+}
+
+// ── Composable collapsible icon-only sidebar (`CollapsibleSidebar` + hover flyout groups) ──
+
+/// Single navigable action entry inside a `CollapsibleSidebar` or `SidebarGroup`.
+struct SidebarActionItem
+{
+    string id;
+    const(IconGlyph)* icon = null;
+    string label;
+    string badgeText;
+    bool selected;
+    ClickHandler onClick;
+    string focusKey;
+}
+
+/// Composable tab-group / section that expands inline when the sidebar is wide,
+/// and collapses to ONE section icon (hovering 0.5s opens its scrollable item overlay).
+struct SidebarGroup
+{
+    string id;
+    string title;
+    const(IconGlyph)* icon = null;
+    SidebarActionItem[] items;
+    Widget footerAction;
+    string emptyText = "None yet";
+
+    bool hasSelectedChild() const @safe pure nothrow
+    {
+        foreach (ref it; items)
+            if (it.selected)
+                return true;
+        return false;
+    }
+}
+
+enum SidebarEntryKind : ubyte
+{
+    item,
+    group,
+    separator,
+}
+
+/// Tagged union entry composing a `CollapsibleSidebar`.
+struct SidebarEntry
+{
+    SidebarEntryKind kind = SidebarEntryKind.item;
+    SidebarActionItem item_;
+    SidebarGroup group_;
+
+    static SidebarEntry item(SidebarActionItem it) @safe
+    {
+        SidebarEntry e;
+        e.kind = SidebarEntryKind.item;
+        e.item_ = it;
+        return e;
+    }
+
+    static SidebarEntry group(SidebarGroup g) @safe
+    {
+        SidebarEntry e;
+        e.kind = SidebarEntryKind.group;
+        e.group_ = g;
+        return e;
+    }
+
+    static SidebarEntry separator() @safe
+    {
+        SidebarEntry e;
+        e.kind = SidebarEntryKind.separator;
+        return e;
+    }
+}
+
+private Widget railIconButton(const(IconGlyph)* icon, bool selected, ClickHandler onClick,
+    string flyoutId, bool isGroup, string label, string focusKeyStr = null) @trusted
+{
+    auto ic = icon !is null ? VectorIcon(icon, 18) : Container().width(18).height(18);
+    auto box = HStack(ic)
+        .width(38)
+        .height(38)
+        .alignItems(AlignItems.Center)
+        .justifyContent(JustifyContent.Center)
+        .focusable(true)
+        .cursor(CursorShape.Pointer);
+    if (focusKeyStr.length)
+        box = box.focusKey(focusKeyStr);
+    if (onClick !is null)
+        box = box.onClick(onClick);
+    box = hintSurface(box, selected ? SurfaceRole.listRowSelected : SurfaceRole.listRow, false, 8f);
+    if (flyoutId.length)
+        box = hintHoverFlyout(box, flyoutId, isGroup, label);
+    return box;
+}
+
+/// Composable sidebar supporting full expanded mode and compact icon-only rail mode.
+/// Groups collapse to a single section icon; static items collapse to their own icons.
+Widget CollapsibleSidebar(const(SidebarEntry)[] entries, bool collapsed,
+    ClickHandler onToggleCollapse, float expandedWidth = 228f, float collapsedWidth = 56f,
+    Widget[] header = null, Widget[] footer = null, string scrollAnchor = "sidebar-nav") @trusted
+{
+    auto toggleIcon = railIconButton(lucidePanelLeft(), false, onToggleCollapse,
+        "item:__toggle__", false, collapsed ? "Expand sidebar" : "Collapse sidebar", "nav:toggle-collapse");
+
+    Widget[] topKids;
+    if (collapsed)
+    {
+        topKids ~= HStack(toggleIcon)
+            .width(Length.percent(100))
+            .justifyContent(JustifyContent.Center)
+            .alignItems(AlignItems.Center);
+    }
+    else
+    {
+        Widget[] rowKids;
+        rowKids ~= header;
+        rowKids ~= Spacer();
+        rowKids ~= toggleIcon;
+        topKids ~= HStack(rowKids)
+            .spacing(6)
+            .paddingXY(8, 2)
+            .width(Length.percent(100))
+            .alignItems(AlignItems.Center);
+    }
+
+    Widget[] body;
+    foreach (ref entry; entries)
+    {
+        final switch (entry.kind)
+        {
+        case SidebarEntryKind.separator:
+            body ~= Separator(false);
+            break;
+        case SidebarEntryKind.item:
+            if (collapsed)
+            {
+                body ~= HStack(railIconButton(entry.item_.icon, entry.item_.selected,
+                    entry.item_.onClick, "item:" ~ entry.item_.id, false,
+                    entry.item_.label, entry.item_.focusKey))
+                    .width(Length.percent(100))
+                    .justifyContent(JustifyContent.Center);
+            }
+            else
+            {
+                body ~= NavRow(entry.item_.icon, entry.item_.label, entry.item_.selected,
+                    entry.item_.onClick, entry.item_.focusKey, null,
+                    entry.item_.badgeText);
+            }
+            break;
+        case SidebarEntryKind.group:
+            if (collapsed)
+            {
+                body ~= HStack(railIconButton(entry.group_.icon, entry.group_.hasSelectedChild(),
+                    null, "group:" ~ entry.group_.id, true, entry.group_.title,
+                    "nav:group:" ~ entry.group_.id))
+                    .width(Length.percent(100))
+                    .justifyContent(JustifyContent.Center);
+            }
+            else
+            {
+                body ~= Label(entry.group_.title, LabelStyle.caption)
+                    .paddingXY(4, 2);
+                if (!entry.group_.items.length)
+                {
+                    body ~= Label(entry.group_.emptyText, LabelStyle.secondary)
+                        .paddingXY(8, 2);
+                }
+                else
+                {
+                    foreach (ref it; entry.group_.items)
+                    {
+                        body ~= NavRow(it.icon, it.label, it.selected, it.onClick,
+                            it.focusKey, null, it.badgeText);
+                    }
+                }
+                if (entry.group_.footerAction.id.valid)
+                    body ~= cast(Widget) entry.group_.footerAction;
+            }
+            break;
+        }
+    }
+
+    auto scroll = ScrollView(
+        VStack(body)
+            .spacing(3)
+            .paddingXY(collapsed ? 0 : 8, 4)
+            .width(Length.percent(100))
+            .alignItems(AlignItems.Stretch)
+    )
+        .anchorId(scrollAnchor)
+        .middleClickScroll(true)
+        .clipContent(true)
+        .flexGrow(1)
+        .width(Length.percent(100))
+        .alignItems(AlignItems.Stretch);
+
+    Widget[] shellKids;
+    shellKids ~= topKids;
+    shellKids ~= scroll;
+    if (footer.length)
+        shellKids ~= footer;
+
+    return hintSurface(
+        VStack(shellKids)
+            .spacing(4)
+            .paddingXY(0, 8)
+            .width(collapsed ? collapsedWidth : expandedWidth)
+            .height(Length.percent(100))
+            .clipContent(true)
+            .alignItems(AlignItems.Stretch),
+        SurfaceRole.sidebar, false);
+}
+
+private ClickHandler wrapDismiss(ClickHandler inner, ClickHandler dismiss) @trusted
+{
+    return () @trusted {
+        if (dismiss !is null)
+            dismiss();
+        if (inner !is null)
+            inner();
+    };
+}
+
+/// Build the anchored hover-flyout content for a collapsed `CollapsibleSidebar` rail icon.
+Widget buildSidebarHoverFlyout(const(SidebarEntry)[] entries, string flyoutId,
+    ClickHandler onDismiss) @trusted
+{
+    if (flyoutId == "item:__toggle__")
+    {
+        return HStack(Label("Expand sidebar", LabelStyle.body).margin(0))
+            .paddingXY(10, 6).height(Length.percent(100)).alignItems(AlignItems.Center);
+    }
+    if (flyoutId.startsWith("item:"))
+    {
+        const targetId = flyoutId["item:".length .. $];
+        foreach (ref e; entries)
+        {
+            if (e.kind == SidebarEntryKind.item && e.item_.id == targetId)
+            {
+                Widget[] kids = [Label(e.item_.label, LabelStyle.body).margin(0)];
+                if (e.item_.badgeText.length)
+                    kids ~= Badge(e.item_.badgeText, BadgeVariant.secondary);
+                return HStack(kids)
+                    .spacing(6).paddingXY(10, 6).height(Length.percent(100))
+                    .alignItems(AlignItems.Center);
+            }
+        }
+    }
+    else if (flyoutId.startsWith("group:"))
+    {
+        const targetId = flyoutId["group:".length .. $];
+        foreach (ref e; entries)
+        {
+            if (e.kind == SidebarEntryKind.group && e.group_.id == targetId)
+            {
+                Widget[] rows;
+                if (!e.group_.items.length)
+                    rows ~= Label(e.group_.emptyText, LabelStyle.secondary).paddingXY(8, 4);
+                else
+                {
+                    foreach (ref it; e.group_.items)
+                    {
+                        rows ~= NavRow(it.icon, it.label, it.selected,
+                            wrapDismiss(it.onClick, onDismiss), it.focusKey, null, it.badgeText);
+                    }
+                }
+                Widget[] kids = [
+                    HStack(
+                        e.group_.icon !is null ? VectorIcon(e.group_.icon, 15) : Container().width(0).height(0),
+                        Label(e.group_.title, LabelStyle.headline).margin(0)
+                    ).spacing(6).paddingXY(6, 4).width(Length.percent(100)).alignItems(AlignItems.Center),
+                    Separator(false),
+                    ScrollView(
+                        VStack(rows).spacing(2).width(Length.percent(100)).alignItems(AlignItems.Stretch)
+                    )
+                        .anchorId("flyout:" ~ targetId)
+                        .middleClickScroll(true)
+                        .clipContent(true)
+                        .flexGrow(1)
+                        .width(Length.percent(100))
+                        .alignItems(AlignItems.Stretch)
+                ];
+                return VStack(kids)
+                    .spacing(2)
+                    .width(Length.percent(100))
+                    .height(Length.percent(100))
+                    .alignItems(AlignItems.Stretch);
+            }
+        }
+    }
+    return Container().width(1).height(1);
 }
 
 unittest

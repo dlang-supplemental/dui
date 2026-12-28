@@ -9,7 +9,7 @@ import dui.overlays.menu : showContextMenu, standardTextContextMenuItems;
 import dui.state;
 import dui.text_edit;
 import dui.theme;
-import dui.theme_paint : SurfaceRole, hintLeadingIcon, hintSurface, hintTextEdit;
+import dui.theme_paint : SurfaceRole, hintLeadingIcon, hintSurface, hintTextEdit, hintTrailingKeyCombo;
 import std.conv : to;
 
 /**
@@ -94,12 +94,17 @@ Widget FieldBox(ref State!string target, const(char)[] placeholder, float height
         SurfaceRole.none, false, 6f);
 }
 
-/// Single-line search input with a leading search icon rendered inside the text box.
+/// Single-line search input with a leading search icon rendered inside the text box,
+/// and an optional right-aligned `KeyCombo` shortcut badge painted inside the box border (e.g. `"Ctrl+F"`).
 Widget SearchField(ref State!string text, const(char)[] placeholder = "Search…",
-    void delegate() @safe onEnter = null, float iconSize = 14f) @trusted
+    void delegate() @safe onEnter = null, float iconSize = 14f,
+    const(char)[] shortcutHint = null, string fieldKey = null) @trusted
 {
-    auto w = boundTextField(text, placeholder, onEnter);
-    return hintLeadingIcon(w, lucideSearch(), iconSize);
+    auto w = boundTextField(text, placeholder, onEnter, null, fieldKey);
+    w = hintLeadingIcon(w, lucideSearch(), iconSize);
+    if (shortcutHint.length)
+        w = hintTrailingKeyCombo(w, shortcutHint);
+    return w;
 }
 
 /**

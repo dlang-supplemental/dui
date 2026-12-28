@@ -156,3 +156,375 @@ unittest
     ctrl.toggleAttachment();
     assert(ctrl.attachment == PanelAttachment.docked && reattachCount == 1);
 }
+
+// ── Reusable detached Settings companion window host ────────────────────────
+
+version (Windows)
+{
+    import core.sys.windows.windows;
+    import dui.app : DuiApp;
+    import dui.theme : ThemeMode, ThemeTokens, tryGetActiveTheme;
+    import dui.window.frame_chrome : syncNativeWindowFrame;
+    import dui.window.frame_pacer : Win32FramePacer, WM_APP_FRAME_TICK;
+    import dui.window.win32_host_backend : DuiWin32DibBackend, initDuiWin32Measure, setDuiWin32MeasureScale;
+    import dui.window.win32_startup : prepareDuiWin32Host;
+    import std.algorithm : max;
+    import std.utf : toUTF16z;
+
+    private extern (Windows) nothrow @nogc UINT GetDpiForWindow(HWND);
+    private enum UINT WM_DPICHANGED_DET_ = 0x02E0;
+    private enum UINT RDW_INVALIDATE_DET_ = 0x0001;
+    private enum UINT RDW_NOERASE_DET_ = 0x0020;
+    private enum UINT RDW_UPDATENOW_DET_ = 0x0100;
+
+    private __gshared DetachedSettingsHost gDetachedSettings;
+
+    private final class DetachedSettingsHost
+    {
+        HWND hwnd;
+        HWND owner;
+        DuiApp app;
+        DuiWin32DibBackend backend;
+        Win32FramePacer pacer;
+        float scale = 1.0f;
+        bool leftHeld;
+        bool middleHeld;
+        string title;
+        Widget delegate(ref UiBuilder ui, float viewW) @safe buildContent;
+        void delegate() @safe onClosed;
+        bool hasExplicitTheme;
+        ThemeTokens explicitTokens;
+        bool explicitDark = true;
+
+        this() @trusted
+        {
+            initDuiWin32Measure();
+            backend = new DuiWin32DibBackend();
+            pacer = new Win32FramePacer();
+        }
+
+        bool open(HWND parent, int logicalW, int logicalH) @trusted
+        {
+            owner = parent;
+            auto hInst = GetModuleHandleW(null);
+            const clsName = "DlangSupplementalDuiDetachedSettings"w;
+            WNDCLASSW wc;
+            wc.lpfnWndProc = &detachedSettingsWndProc;
+            wc.hInstance = hInst;
+            wc.lpszClassName = clsName.ptr;
+            wc.hCursor = LoadCursorW(null, IDC_ARROW);
+            wc.style = CS_HREDRAW | CS_VREDRAW;
+            RegisterClassW(&wc);
+
+            hwnd = CreateWindowExW(
+                0,
+                clsName.ptr,
+                (title.length ? title : "Settings").toUTF16z,
+                WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
+                CW_USEDEFAULT, CW_USEDEFAULT, logicalW, logicalH,
+                owner, null, hInst, null);
+            if (hwnd is null)
+                return false;
+
+            const dpi = GetDpiForWindow(hwnd);
+            scale = dpi > 0 ? cast(float) dpi / 96.0f : 1.0f;
+            setDuiWin32MeasureScale(scale);
+            const px = cast(int)(logicalW * scale + 0.5f);
+            const py = cast(int)(logicalH * scale + 0.5f);
+            int x = 100, y = 80;
+            if (owner !is null)
+            {
+                RECT pr;
+                GetWindowRect(owner, &pr);
+                x = pr.left + 40;
+                y = pr.top + 40;
+            }
+            SetWindowPos(hwnd, HWND_TOP, x, y, px, py, SWP_SHOWWINDOW);
+
+            prepareDuiWin32Host(app);
+            ThemeTokens inheritedTokens;
+            ThemeMode inheritedMode;
+            if (hasExplicitTheme)
+                app.theme.setTokens(explicitTokens, explicitDark ? ThemeMode.dark : ThemeMode.light, 0f);
+            else if (tryGetActiveTheme(inheritedTokens, inheritedMode))
+                app.theme.setTokens(inheritedTokens, inheritedMode, 0f);
+            else
+                app.theme.reset(explicitDark ? ThemeMode.dark : ThemeMode.light);
+
+            app.init((ref UiBuilder ui) @safe {
+                const vw = app.dew.width > 0 ? app.dew.width : cast(float) logicalW;
+                return buildContent !is null ? buildContent(ui, vw) : Container();
+            }, backend);
+            RECT cr;
+            GetClientRect(hwnd, &cr);
+            app.dew.syncFromFramebuffer(max(1, cr.right - cr.left), max(1, cr.bottom - cr.top),
+                ScaleFactor.uniform(scale));
+            app.dew.backend = backend;
+            syncNativeWindowFrame(cast(void*) hwnd, app.theme);
+            pacer.attach(cast(void*) hwnd);
+            ShowWindow(hwnd, SW_SHOWNORMAL);
+            UpdateWindow(hwnd);
+            SetForegroundWindow(hwnd);
+            return true;
+        }
+
+        void syncPacer() @trusted nothrow
+        {
+            if (pacer !is null)
+            {
+                try { pacer.setActive(app.hasActiveAnimations()); } catch (Exception) {}
+            }
+        }
+
+        void invalidate() @trusted nothrow
+        {
+            if (hwnd !is null)
+                InvalidateRect(hwnd, null, FALSE);
+        }
+
+        LRESULT handle(UINT msg, WPARAM wp, LPARAM lp) @trusted
+        {
+            switch (msg)
+            {
+            case WM_ERASEBKGND:
+                return 1;
+            case WM_PAINT:
+                {
+                    PAINTSTRUCT ps;
+                    auto dc = BeginPaint(hwnd, &ps);
+                    scope (exit) EndPaint(hwnd, &ps);
+                    backend.clearColor = app.theme.current.colors.windowBackground;
+                    backend.target = dc;
+                    app.frame(0);
+                    backend.target = null;
+                }
+                return 0;
+            case WM_SIZE:
+                if (wp != SIZE_MINIMIZED)
+                {
+                    RECT rc;
+                    GetClientRect(hwnd, &rc);
+                    app.dew.syncFromFramebuffer(max(1, rc.right - rc.left), max(1, rc.bottom - rc.top),
+                        ScaleFactor.uniform(scale));
+                    app.requestRebuild();
+                    RedrawWindow(hwnd, null, null, RDW_INVALIDATE_DET_ | RDW_UPDATENOW_DET_ | RDW_NOERASE_DET_);
+                }
+                return 0;
+            case WM_DPICHANGED_DET_:
+                scale = HIWORD(wp) / 96.0f;
+                setDuiWin32MeasureScale(scale);
+                invalidate();
+                return 0;
+            case WM_MOUSEMOVE:
+                app.pointer(mouseMove(cast(short) LOWORD(lp) / scale, cast(short) HIWORD(lp) / scale,
+                    leftHeld || middleHeld, middleHeld ? PointerButton.Middle : PointerButton.Left));
+                syncPacer();
+                if (app.needsRebuild || app.isResizing() || app.scrollbars.isDragging())
+                    RedrawWindow(hwnd, null, null, RDW_INVALIDATE_DET_ | RDW_UPDATENOW_DET_ | RDW_NOERASE_DET_);
+                else
+                    invalidate();
+                return 0;
+            case WM_LBUTTONDOWN:
+                SetCapture(hwnd);
+                leftHeld = true;
+                app.pointer(mouseDown(cast(short) LOWORD(lp) / scale, cast(short) HIWORD(lp) / scale));
+                syncPacer();
+                invalidate();
+                return 0;
+            case WM_LBUTTONUP:
+                ReleaseCapture();
+                leftHeld = false;
+                app.pointer(mouseUp(cast(short) LOWORD(lp) / scale, cast(short) HIWORD(lp) / scale));
+                syncPacer();
+                invalidate();
+                return 0;
+            case WM_MBUTTONDOWN:
+                SetCapture(hwnd);
+                middleHeld = true;
+                app.pointer(mouseDown(cast(short) LOWORD(lp) / scale, cast(short) HIWORD(lp) / scale, PointerButton.Middle));
+                syncPacer();
+                invalidate();
+                return 0;
+            case WM_MBUTTONUP:
+                if (!leftHeld) ReleaseCapture();
+                middleHeld = false;
+                app.pointer(mouseUp(cast(short) LOWORD(lp) / scale, cast(short) HIWORD(lp) / scale, PointerButton.Middle));
+                syncPacer();
+                invalidate();
+                return 0;
+            case WM_MOUSEWHEEL:
+                {
+                    const delta = cast(short) HIWORD(wp);
+                    POINT pt = POINT(cast(short) LOWORD(lp), cast(short) HIWORD(lp));
+                    ScreenToClient(hwnd, &pt);
+                    if (app.wheel(wheelEvent(pt.x / scale, pt.y / scale, 0, delta / 120.0f)))
+                    {
+                        syncPacer();
+                        invalidate();
+                    }
+                }
+                return 0;
+            case WM_CHAR:
+                if (wp >= 32)
+                {
+                    import std.utf : encode;
+                    char[4] u8;
+                    const len = encode(u8, cast(dchar) wp);
+                    app.textInput(TextInputEvent(u8[0 .. len].idup));
+                    invalidate();
+                    return 0;
+                }
+                break;
+            case WM_KEYDOWN:
+                {
+                    string kname;
+                    switch (wp)
+                    {
+                    case VK_ESCAPE: kname = "Escape"; break;
+                    case VK_RETURN: kname = "Enter"; break;
+                    case VK_BACK: kname = "Backspace"; break;
+                    case VK_DELETE: kname = "Delete"; break;
+                    case VK_LEFT: kname = "ArrowLeft"; break;
+                    case VK_RIGHT: kname = "ArrowRight"; break;
+                    case VK_TAB: kname = "Tab"; break;
+                    default:
+                        if (wp >= 'A' && wp <= 'Z')
+                            kname = [cast(char) wp].idup;
+                        break;
+                    }
+                    if (kname.length)
+                    {
+                        const bool ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
+                        const bool shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
+                        const bool alt = (GetKeyState(VK_MENU) & 0x8000) != 0;
+                        KeyEvent ev;
+                        ev.phase = KeyPhase.Down;
+                        ev.key = kname;
+                        ev.ctrl = ctrl;
+                        ev.alt = alt;
+                        ev.shift = shift;
+                        app.key(ev);
+                        invalidate();
+                        if (wp == VK_ESCAPE)
+                            return 0;
+                    }
+                }
+                break;
+            case WM_APP_FRAME_TICK:
+                if (pacer !is null) pacer.acknowledgeTick();
+                if (app.tickAnimations())
+                    invalidate();
+                syncPacer();
+                return 0;
+            case WM_CLOSE:
+                DestroyWindow(hwnd);
+                return 0;
+            case WM_DESTROY:
+                if (pacer !is null) pacer.stop();
+                hwnd = null;
+                backend.shutdown();
+                if (gDetachedSettings is this)
+                    gDetachedSettings = null;
+                if (onClosed !is null)
+                {
+                    auto cb = onClosed;
+                    onClosed = null;
+                    cb();
+                }
+                return 0;
+            default:
+                break;
+            }
+            return DefWindowProcW(hwnd, msg, wp, lp);
+        }
+    }
+
+    private extern (Windows) LRESULT detachedSettingsWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) nothrow
+    {
+        try
+        {
+            if (gDetachedSettings !is null && (gDetachedSettings.hwnd is hwnd || gDetachedSettings.hwnd is null))
+            {
+                if (gDetachedSettings.hwnd is null)
+                    gDetachedSettings.hwnd = hwnd;
+                return gDetachedSettings.handle(msg, wp, lp);
+            }
+        }
+        catch (Exception)
+        {
+        }
+        return DefWindowProcW(hwnd, msg, wp, lp);
+    }
+
+    /// Open a reusable detached Settings window inheriting the parent app's active theme.
+    bool showDetachedSettingsWindow(void* parentHwnd, string title,
+        Widget delegate(ref UiBuilder ui, float viewW) @safe buildContent,
+        void delegate() @safe onClosed = null,
+        int logicalW = 920, int logicalH = 680,
+        const(ThemeTokens)* themeTokens = null, bool dark = true) @trusted
+    {
+        closeDetachedSettingsWindow();
+        auto host = new DetachedSettingsHost();
+        host.title = title;
+        host.buildContent = buildContent;
+        host.onClosed = onClosed;
+        host.explicitDark = dark;
+        if (themeTokens !is null)
+        {
+            host.hasExplicitTheme = true;
+            host.explicitTokens = *themeTokens;
+        }
+        gDetachedSettings = host;
+        if (!host.open(parentHwnd is null ? GetActiveWindow() : cast(HWND) parentHwnd, logicalW, logicalH))
+        {
+            gDetachedSettings = null;
+            return false;
+        }
+        return true;
+    }
+
+    void closeDetachedSettingsWindow() @trusted nothrow
+    {
+        if (gDetachedSettings is null)
+            return;
+        auto h = gDetachedSettings;
+        if (h.hwnd !is null)
+        {
+            DestroyWindow(h.hwnd);
+            h.hwnd = null;
+        }
+        if (gDetachedSettings is h)
+            gDetachedSettings = null;
+    }
+
+    void invalidateDetachedSettingsWindow() @trusted nothrow
+    {
+        if (gDetachedSettings !is null && gDetachedSettings.hwnd !is null)
+        {
+            gDetachedSettings.app.requestRebuild();
+            gDetachedSettings.invalidate();
+        }
+    }
+
+    bool isDetachedSettingsWindowOpen() @trusted nothrow
+    {
+        return gDetachedSettings !is null && gDetachedSettings.hwnd !is null;
+    }
+}
+else
+{
+    import dui.theme : ThemeTokens;
+
+    bool showDetachedSettingsWindow(void* parentHwnd, string title,
+        Widget delegate(ref UiBuilder ui, float viewW) @safe buildContent,
+        void delegate() @safe onClosed = null,
+        int logicalW = 920, int logicalH = 680,
+        const(ThemeTokens)* themeTokens = null, bool dark = true) @trusted
+    {
+        return false;
+    }
+
+    void closeDetachedSettingsWindow() @safe nothrow {}
+    void invalidateDetachedSettingsWindow() @safe nothrow {}
+    bool isDetachedSettingsWindowOpen() @safe nothrow { return false; }
+}

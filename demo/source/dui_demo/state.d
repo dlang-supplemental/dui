@@ -185,6 +185,10 @@ struct ShowcaseState
     State!bool dialogOpen = State!bool(false);
     State!bool popupOpen = State!bool(false);
     bool companionDetached = false;
+    bool sidebarCollapsed = false;
+    AccentEdge accentEdgeDemo = AccentEdge.left;
+    bool accentEdgeTouching = false;
+    bool topGlowEnabled = false;
     bool splashCustomMode = true;
     size_t splashShapeIdx = 0;
     size_t splashFinishIdx = 2; /// moltenCrimson

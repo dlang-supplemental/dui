@@ -45,6 +45,39 @@ enum SurfaceRole : ubyte
     windowCloseHover,
 }
 
+/// Card edge hosting a colored accent bar (`EdgeAccentStyle` / `EdgeAccentCard`).
+enum AccentEdge : ubyte
+{
+    none,
+    left,
+    right,
+    top,
+    bottom,
+}
+
+/// Configurable accent stripe painted on any edge of a card or row.
+/// - `edgeInset == 0f`: edge-touching stripe clipped smoothly to the card's rounded corner radius.
+/// - `edgeInset > 0f`: detached floating rounded pill inset from the chosen edge.
+/// `EdgeAccentCard` bakes `edgeInset + thickness + contentGap` into the inner content spacing automatically.
+struct EdgeAccentStyle
+{
+    AccentEdge edge = AccentEdge.left;
+    float edgeInset = 5f;
+    float thickness = 3.5f;
+    float contentGap = 12f;
+    float endInset = 6f;
+    bool hasCustomColor;
+    ColorRgba color;
+
+    /// Total clearance from the outer card edge to the inner content box along the accented edge.
+    float contentOffset() const @safe @nogc pure nothrow
+    {
+        if (edge == AccentEdge.none)
+            return 0f;
+        return max(0f, edgeInset) + max(0f, thickness) + max(0f, contentGap);
+    }
+}
+
 /// Custom display-list painter hook attached to a node during `rebuild()`.
 alias CustomPaintFn = void delegate(ref DisplayList list, const ref ThemeTokens tokens,
     float x, float y, float w, float h) @safe;
@@ -78,6 +111,12 @@ struct NodePaintHint
     CustomPaintFn postPaint;
     string tooltipText;
     ChromaAccent chromaOverride;
+    bool hasEdgeAccent;
+    EdgeAccentStyle edgeAccent;
+    string hoverFlyoutId;
+    bool hoverFlyoutIsGroup;
+    string hoverFlyoutLabel;
+    string trailingKeyCombo;
 }
 
 /// Live pointer/focus state for painting hover, pressed, and keyboard focus rings.
@@ -340,6 +379,160 @@ Widget hintChroma(Widget w, ColorRgba chroma, uint targets = ChromaTarget.border
     return w;
 }
 
+/// Attach a generalized configurable edge accent stripe (`left`, `right`, `top`, `bottom`,
+/// edge-touching clipped to rounded corners when `edgeInset == 0` or detached pill when `> 0`).
+Widget hintEdgeAccent(Widget w, EdgeAccentStyle style) @trusted nothrow
+{
+    if (activeHints !is null && w.id.valid)
+    {
+        ref h = activeHints.getOrCreate(w.id);
+        h.hasEdgeAccent = true;
+        h.edgeAccent = style;
+        h.suppressSelectionPill = true;
+    }
+    return w;
+}
+
+/// Attach a trailing right-aligned keyboard shortcut badge rendered inside a single-line `TextField`.
+Widget hintTrailingKeyCombo(Widget w, const(char)[] combo) @trusted nothrow
+{
+    if (activeHints !is null && w.id.valid && combo.length)
+    {
+        try
+        {
+            ref h = activeHints.getOrCreate(w.id);
+            h.trailingKeyCombo = combo.idup;
+        }
+        catch (Exception)
+        {
+        }
+    }
+    return w;
+}
+
+/// Tag a collapsed sidebar rail icon so hovering for 500ms fades in an anchored overlay flyout.
+Widget hintHoverFlyout(Widget w, string flyoutId, bool isGroup, string label = null) @trusted nothrow
+{
+    if (activeHints !is null && w.id.valid && flyoutId.length)
+    {
+        try
+        {
+            ref h = activeHints.getOrCreate(w.id);
+            h.hoverFlyoutId = flyoutId;
+            h.hoverFlyoutIsGroup = isGroup;
+            h.hoverFlyoutLabel = label.length ? label : null;
+        }
+        catch (Exception)
+        {
+        }
+    }
+    return w;
+}
+
+private void paintEdgeAccent(ref DisplayList list, const ref Node n, const ref NodePaintHint h,
+    const ref ThemeTokens tokens, float cardRad) @safe nothrow
+{
+    if (!h.hasEdgeAccent || h.edgeAccent.edge == AccentEdge.none || n.w <= 2f || n.h <= 2f)
+        return;
+    const st = h.edgeAccent;
+    const float t = max(1f, st.thickness);
+    const float inset = max(0f, st.edgeInset);
+    const effC = effectiveChroma(h, tokens);
+    ColorRgba col;
+    if (st.hasCustomColor)
+        col = st.color;
+    else if (effC.enabled && (effC.targets & (ChromaTarget.focusRing | ChromaTarget.border | ChromaTarget.icon)))
+        col = applyChromaToLuma(ColorRgba.rgb(156, 163, 175), effC.chroma, effC.strength);
+    else
+        col = tokens.colors.focusRing;
+
+    const float r = max(0f, min(cardRad, min(n.w, n.h) * 0.5f));
+    list.clipPush(n.x, n.y, n.w, n.h);
+    scope (exit)
+        list.clipPop();
+
+    if (inset <= 0.5f)
+    {
+        // Edge-touching mode: follow the card's rounded corners smoothly so nothing spills past the edge.
+        final switch (st.edge)
+        {
+        case AccentEdge.none:
+            break;
+        case AccentEdge.left:
+            list.pathBegin();
+            list.pathMoveTo(n.x + r, n.y);
+            list.pathLineTo(n.x + t, n.y);
+            list.pathLineTo(n.x + t, n.y + n.h);
+            list.pathLineTo(n.x + r, n.y + n.h);
+            list.pathQuadTo(n.x, n.y + n.h, n.x, n.y + n.h - r);
+            list.pathLineTo(n.x, n.y + r);
+            list.pathQuadTo(n.x, n.y, n.x + r, n.y);
+            list.pathClose();
+            list.pathFill(col);
+            break;
+        case AccentEdge.right:
+            list.pathBegin();
+            list.pathMoveTo(n.x + n.w - r, n.y);
+            list.pathQuadTo(n.x + n.w, n.y, n.x + n.w, n.y + r);
+            list.pathLineTo(n.x + n.w, n.y + n.h - r);
+            list.pathQuadTo(n.x + n.w, n.y + n.h, n.x + n.w - r, n.y + n.h);
+            list.pathLineTo(n.x + n.w - t, n.y + n.h);
+            list.pathLineTo(n.x + n.w - t, n.y);
+            list.pathClose();
+            list.pathFill(col);
+            break;
+        case AccentEdge.top:
+            list.pathBegin();
+            list.pathMoveTo(n.x, n.y + r);
+            list.pathQuadTo(n.x, n.y, n.x + r, n.y);
+            list.pathLineTo(n.x + n.w - r, n.y);
+            list.pathQuadTo(n.x + n.w, n.y, n.x + n.w, n.y + r);
+            list.pathLineTo(n.x + n.w, n.y + t);
+            list.pathLineTo(n.x, n.y + t);
+            list.pathClose();
+            list.pathFill(col);
+            break;
+        case AccentEdge.bottom:
+            list.pathBegin();
+            list.pathMoveTo(n.x, n.y + n.h - t);
+            list.pathLineTo(n.x + n.w, n.y + n.h - t);
+            list.pathLineTo(n.x + n.w, n.y + n.h - r);
+            list.pathQuadTo(n.x + n.w, n.y + n.h, n.x + n.w - r, n.y + n.h);
+            list.pathLineTo(n.x + r, n.y + n.h);
+            list.pathQuadTo(n.x, n.y + n.h, n.x, n.y + n.h - r);
+            list.pathClose();
+            list.pathFill(col);
+            break;
+        }
+        return;
+    }
+
+    // Detached floating pill mode: inset cleanly from the chosen edge and perpendicular ends.
+    const float endPad = max(0f, st.endInset);
+    const float pillRad = min(t * 0.5f, 4f);
+    final switch (st.edge)
+    {
+    case AccentEdge.none:
+        break;
+    case AccentEdge.left:
+        if (n.h > endPad * 2f + 2f)
+            list.fillRoundedRect(n.x + inset, n.y + endPad, t, n.h - endPad * 2f, pillRad, col);
+        break;
+    case AccentEdge.right:
+        if (n.h > endPad * 2f + 2f)
+            list.fillRoundedRect(n.x + n.w - inset - t, n.y + endPad, t, n.h - endPad * 2f, pillRad, col);
+        break;
+    case AccentEdge.top:
+        if (n.w > endPad * 2f + 2f)
+            list.fillRoundedRect(n.x + endPad, n.y + inset, n.w - endPad * 2f, t, pillRad, col);
+        break;
+    case AccentEdge.bottom:
+        if (n.w > endPad * 2f + 2f)
+            list.fillRoundedRect(n.x + endPad, n.y + n.h - inset - t, n.w - endPad * 2f, t, pillRad, col);
+        break;
+    }
+}
+
 private ChromaAccent effectiveChroma(const ref NodePaintHint h, const ref ThemeTokens tokens) @safe @nogc pure nothrow
 {
     return h.chromaOverride.enabled ? h.chromaOverride : tokens.chroma;
@@ -454,7 +647,7 @@ private void paintSurfaceRole(ref DisplayList list, ref Node n, const ref NodePa
                 : c.focusRing;
             list.fillRoundedRect(n.x, n.y, n.w, n.h, r, selBg);
             // Inset 3px left indicator bar with clean breathing room from border — zero layout box shift
-            if (!h.suppressSelectionPill && n.h >= 16f && n.w >= 16f)
+            if (!h.suppressSelectionPill && !h.hasEdgeAccent && n.h >= 16f && n.w >= 16f)
                 list.fillRoundedRect(n.x + 5f, n.y + 6f, 3f, n.h - 12f, 1.5f, pillCol);
         }
         break;
@@ -548,6 +741,14 @@ private void paintSurfaceRole(ref DisplayList list, ref Node n, const ref NodePa
             }
         }
         break;
+    }
+
+    if (h.hasEdgeAccent && h.edgeAccent.edge != AccentEdge.none)
+    {
+        const float accentRad = h.radiusOverride >= 0
+            ? h.radiusOverride
+            : (h.surfaceRole == SurfaceRole.card ? m.radiusGroup : r);
+        paintEdgeAccent(list, n, h, tokens, accentRad);
     }
 }
 
@@ -1040,12 +1241,69 @@ private void paintTextField(ref DisplayList list, ref Node n, const ref NodePain
             h.leadingIconSize, h.leadingIconSize, pal);
     }
 
+    float trailingComboReserve = 0.0f;
+    if (h.trailingKeyCombo.length && !n.multiline)
+    {
+        import std.string : strip;
+        const raw = h.trailingKeyCombo.strip;
+        const(char)[][] parts;
+        size_t s0 = 0;
+        foreach (i, char ch; raw)
+        {
+            if (ch == '+' && i > s0)
+            {
+                const seg = raw[s0 .. i].strip;
+                if (seg.length) parts ~= seg;
+                s0 = i + 1;
+            }
+        }
+        if (s0 < raw.length)
+        {
+            const tail = raw[s0 .. $].strip;
+            if (tail.length) parts ~= tail;
+        }
+        if (!parts.length && raw.length) parts ~= raw;
+
+        const float capFs = 10.0f;
+        const float capH = min(19.0f, max(14.0f, n.h - 10.0f));
+        const float capPadX = 5.0f;
+        const float capGap = 3.0f;
+        float totalW = 0f;
+        float[8] widths;
+        const size_t cnt = min(parts.length, widths.length);
+        foreach (idx; 0 .. cnt)
+        {
+            const tw = measureText(parts[idx], capFs, false, fam);
+            widths[idx] = max(16.0f, tw + capPadX * 2.0f);
+            totalW += widths[idx] + (idx > 0 ? capGap : 0f);
+        }
+        const float rightEdge = n.x + n.w - 7.0f;
+        const float startX = rightEdge - totalW;
+        if (startX > n.x + n.padX + leadingInset + 36.0f)
+        {
+            const float capY = n.y + (n.h - capH) * 0.5f;
+            float cx = startX;
+            foreach (idx; 0 .. cnt)
+            {
+                const cw = widths[idx];
+                list.fillRoundedRect(cx, capY, cw, capH, 4.0f, c.mutedBackground);
+                list.strokeRoundedRect(cx, capY, cw, capH, 4.0f, c.controlBorder, 1.0f);
+                const tw = measureText(parts[idx], capFs, false, fam);
+                const tx = cx + (cw - tw) * 0.5f;
+                const ty = capY + capH * 0.5f + capFs * 0.35f;
+                list.textRun(tx, ty, capFs, false, parts[idx], c.tertiaryLabel, fam);
+                cx += cw + capGap;
+            }
+            trailingComboReserve = totalW + 10.0f;
+        }
+    }
+
     const innerX = n.x + n.padX + 6 + leadingInset;
     const innerY = n.y + n.padY + 2;
-    const innerW = max(4.0f, n.w - n.padX * 2 - 12 - leadingInset);
+    const innerW = max(4.0f, n.w - n.padX * 2 - 12 - leadingInset - trailingComboReserve);
     const innerH = max(4.0f, n.h - n.padY * 2 - 4);
     const clipX = leadingInset > 0 ? max(n.x + 2, innerX - 2) : (n.x + 2);
-    const clipW = max(2.0f, (n.x + n.w - 2) - clipX);
+    const clipW = max(2.0f, (n.x + n.w - 2 - trailingComboReserve) - clipX);
     list.clipPush(clipX, n.y + 1, clipW, max(2.0f, n.h - 2));
     scope (exit)
         list.clipPop();

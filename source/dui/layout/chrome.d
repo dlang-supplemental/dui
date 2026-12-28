@@ -114,6 +114,32 @@ Widget StatusBar(Widget left, Widget right) @safe
         SurfaceRole.toolbar, true);
 }
 
+/// Windows 11-metric native-style window caption buttons (minimize, maximize/restore, close)
+/// for seamless extended title bar hosts (`HTMINBUTTON` / `HTMAXBUTTON` / `HTCLOSE` hit-test roles).
+Widget WindowCaptionButtons(bool isMaximized, ClickHandler onMinimize,
+    ClickHandler onMaximizeRestore, ClickHandler onClose,
+    float btnW = 46f, float btnH = 32f) @safe
+{
+    auto minBtn = VectorIconButton(&iconWinMinimize, onMinimize, ButtonVariant.plain,
+        false, btnW, 12, SurfaceRole.listRow, "Minimize")
+        .width(btnW).height(btnH).margin(0)
+        .hitTestRole(HitTestRole.minimizeButton);
+    auto maxBtn = VectorIconButton(isMaximized ? &iconWinRestore : &iconWinMaximize,
+        onMaximizeRestore, ButtonVariant.plain, false, btnW, 12, SurfaceRole.listRow,
+        isMaximized ? "Restore" : "Maximize")
+        .width(btnW).height(btnH).margin(0)
+        .hitTestRole(HitTestRole.maximizeButton);
+    auto closeBtn = VectorIconButton(&iconWinClose, onClose, ButtonVariant.plain,
+        false, btnW, 12, SurfaceRole.windowCloseHover, "Close")
+        .width(btnW).height(btnH).margin(0)
+        .hitTestRole(HitTestRole.closeButton);
+    return HStack(minBtn, maxBtn, closeBtn)
+        .spacing(0)
+        .height(btnH)
+        .alignItems(AlignItems.Start)
+        .margin(0);
+}
+
 
 unittest
 {

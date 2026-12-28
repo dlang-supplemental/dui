@@ -63,35 +63,83 @@ private const(IconGlyph)* sectionIcon(DemoSection s) @safe
     }
 }
 
+private ClickHandler makeDemoNavClick(DemoAppState st, DemoSection sec) @safe
+{
+    return () @safe { st.goSection(sec); };
+}
+
 /// Build the full Pure Stock DUI Showcase (sidebar + breadcrumbs + active section body).
 Widget buildDemoShell(ref DuiApp app, DemoAppState st) @trusted
 {
-    SidebarItem[] navItems;
-    navItems.length = demoSectionLabels.length;
+    void rebuild() @safe
+    {
+        if (st.onRequestRebuild !is null)
+            st.onRequestRebuild();
+    }
+
+    SidebarActionItem[] coreItems;
+    SidebarActionItem[] layoutItems;
+    SidebarActionItem[] systemItems;
     foreach (i, lbl; demoSectionLabels)
     {
         auto sec = cast(DemoSection) i;
-        navItems[i] = SidebarItem(sectionIcon(sec), lbl, "", null, "demo.nav." ~ demoSectionIds[i]);
+        auto it = SidebarActionItem(demoSectionIds[i], sectionIcon(sec), lbl, "",
+            st.currentSection() == sec,
+            makeDemoNavClick(st, sec),
+            "demo.nav." ~ demoSectionIds[i]);
+        if (i <= 4)
+            coreItems ~= it;
+        else if (i <= 8)
+            layoutItems ~= it;
+        else
+            systemItems ~= it;
     }
+
+    SidebarEntry[] entries = [
+        SidebarEntry.item(coreItems[0]),
+        SidebarEntry.separator(),
+        SidebarEntry.group(SidebarGroup("controls", "Controls & Display", lucideSlidersHorizontal(), coreItems[1 .. $])),
+        SidebarEntry.group(SidebarGroup("surfaces", "Layout & Motion", lucideLayoutGrid(), layoutItems)),
+        SidebarEntry.separator(),
+        SidebarEntry.item(systemItems[0]),
+    ];
+
+    auto appPtr = &app;
+    app.buildHoverFlyout = (ref UiBuilder ui, float, float) @trusted {
+        return buildSidebarHoverFlyout(entries, appPtr.hoverFlyouts.activeId, () @safe {
+            appPtr.hoverFlyouts.dismissImmediate();
+        });
+    };
 
     Widget[] sidebarHeader = [
         VStack(
             Label("Pure Stock DUI", LabelStyle.headline).margin(0),
             Label("v" ~ duiVersion ~ " · No custom CSS/mods", LabelStyle.caption).wrap(true).margin(0)
-        ).spacing(2).paddingXY(4, 6).width(Length.percent(100))
+        ).spacing(2).paddingXY(4, 2).flexGrow(1).minWidth(0)
     ];
-    Widget[] sidebarFooter = [
-        VStack(
-            Separator(false),
-            IconLabelButton(lucideWrench(), "Open DUI Designer", () @safe {
+    Widget[] sidebarFooter = st.showcase.sidebarCollapsed
+        ? [HStack(VectorIconButton(lucideWrench(), () @safe {
                 if (st.onOpenDesigner !is null) st.onOpenDesigner();
-            }, ButtonVariant.bordered).width(Length.percent(100)).anchorId("demo.open_designer")
-        ).spacing(6).width(Length.percent(100))
-    ];
+            }, ButtonVariant.bordered, false, 36, 16, SurfaceRole.listRow, "Open DUI Designer"))
+            .width(Length.percent(100)).justifyContent(JustifyContent.Center)]
+        : [
+            VStack(
+                Separator(false),
+                IconLabelButton(lucideWrench(), "Open DUI Designer", () @safe {
+                    if (st.onOpenDesigner !is null) st.onOpenDesigner();
+                }, ButtonVariant.bordered).width(Length.percent(100)).anchorId("demo.open_designer")
+            ).spacing(6).paddingXY(8, 0).width(Length.percent(100))
+        ];
 
-    auto sidebar = Sidebar(navItems, cast(size_t) st.currentSection(), (size_t idx) @safe {
-        st.goSection(cast(DemoSection) idx);
-    }, 224f, sidebarHeader, sidebarFooter, 32f, 4f, 10f, &app.anims, "demo.sidebar.pill");
+    auto sidebar = CollapsibleSidebar(
+        entries,
+        st.showcase.sidebarCollapsed,
+        () @safe {
+            st.showcase.sidebarCollapsed = !st.showcase.sidebarCollapsed;
+            rebuild();
+        },
+        224f, 56f, sidebarHeader, sidebarFooter, "demo.sidebar.scroll"
+    );
 
     const cur = st.currentSection();
     if (cur == DemoSection.settings)
@@ -300,7 +348,13 @@ private Widget buildInputs(DemoAppState st) @trusted
             SectionHeader("Text Inputs"),
             formRow("TextField", boundTextField(sh.textInput, "Type text…").width(Length.percent(100))),
             formRow("FieldBox", FieldBox(sh.fieldBoxText, "Single-line box input…").width(Length.percent(100))),
-            formRow("SearchField", SearchField(sh.searchText, "Filter widgets…").width(Length.percent(100))),
+            formRow("SearchField (with KeyCombo)", SearchField(sh.searchText, "Filter widgets…", null, 14f, "Ctrl+F").width(Length.percent(100))),
+            HStack(
+                Label("Standalone KeyCombo:", LabelStyle.caption),
+                KeyCombo("Ctrl+F"),
+                KeyCombo("Ctrl+Shift+F"),
+                KeyCombo("Esc")
+            ).spacing(8).alignItems(AlignItems.Center),
             formRow("TextArea", TextArea(sh.areaText, "Multi-line content…", 96f).width(Length.percent(100))),
             Separator(false),
             HStack(
@@ -682,8 +736,39 @@ private Widget buildLayout(DemoAppState st) @trusted
         AccordionSection("Second Section", Label("Click headers to switch open section smoothly.", LabelStyle.secondary).wrap(true)),
     ];
 
+    EdgeAccentStyle demoAccent;
+    demoAccent.edge = sh.accentEdgeDemo;
+    demoAccent.edgeInset = sh.accentEdgeTouching ? 0f : 6f;
+    demoAccent.thickness = 4f;
+    demoAccent.contentGap = 12f;
+
     return VStack(
-        PageHeader("Layout & Containers", "Cards, GroupBox, SplitPane, Expander, Accordion, Toolbar, and StatusBar."),
+        PageHeader("Layout & Containers", "Cards, EdgeAccentCard, GroupBox, SplitPane, Expander, Accordion, Toolbar, and StatusBar."),
+        Card(
+            CardHeader("EdgeAccentCard", "Configurable accent stripe on any edge — flush (clipped to rounded corners) or detached, with baked-in inner spacing."),
+            HStack(
+                StyledButton("Left", sh.accentEdgeDemo == AccentEdge.left ? ButtonVariant.accent : ButtonVariant.bordered, () @safe {
+                    sh.accentEdgeDemo = AccentEdge.left; if (st.onRequestRebuild !is null) st.onRequestRebuild();
+                }),
+                StyledButton("Right", sh.accentEdgeDemo == AccentEdge.right ? ButtonVariant.accent : ButtonVariant.bordered, () @safe {
+                    sh.accentEdgeDemo = AccentEdge.right; if (st.onRequestRebuild !is null) st.onRequestRebuild();
+                }),
+                StyledButton("Top", sh.accentEdgeDemo == AccentEdge.top ? ButtonVariant.accent : ButtonVariant.bordered, () @safe {
+                    sh.accentEdgeDemo = AccentEdge.top; if (st.onRequestRebuild !is null) st.onRequestRebuild();
+                }),
+                StyledButton("Bottom", sh.accentEdgeDemo == AccentEdge.bottom ? ButtonVariant.accent : ButtonVariant.bordered, () @safe {
+                    sh.accentEdgeDemo = AccentEdge.bottom; if (st.onRequestRebuild !is null) st.onRequestRebuild();
+                }),
+                Spacer(),
+                StyledButton(sh.accentEdgeTouching ? "Mode: Touching (0px)" : "Mode: Detached (6px)", ButtonVariant.secondary, () @safe {
+                    sh.accentEdgeTouching = !sh.accentEdgeTouching; if (st.onRequestRebuild !is null) st.onRequestRebuild();
+                })
+            ).spacing(6).flexWrap(FlexWrap.Wrap).width(Length.percent(100)),
+            EdgeAccentCard(demoAccent, SurfaceRole.listRowSelected, true, 10f, 12f, 6f,
+                Label("Edge-accented card content", LabelStyle.headline),
+                Label("Inner clearance adjusts automatically for the chosen edge, bar thickness, and inset offset.", LabelStyle.secondary).wrap(true).width(Length.percent(100))
+            )
+        ),
         Card(
             CardHeader("Card + CardHeader", "Standard stock Card container with padding(14) and spacing(10)."),
             GroupBox("GroupBox",
@@ -899,6 +984,10 @@ WhatsNewActions demoWhatsNewActions(DemoAppState st) @trusted
             : target == "whats-new" || target == "settings.whats-new" ? "whats-new"
             : "updates";
         st.deepLinkToSetting(cat, target);
+    };
+    acts.onOpenInSettings = () @safe {
+        st.whatsNewOpen = false;
+        st.deepLinkToSetting("whats-new", "settings.whats-new");
     };
     return acts;
 }
@@ -1126,8 +1215,24 @@ private Widget buildGlassAndMotion(ref DuiApp app, DemoAppState st) @trusted
         ).spacing(10).width(Length.percent(100))
     );
 
+    auto appPtr = &app;
+    auto glowCard = Card(
+        CardHeader("Top Oval Radial Tint Glow",
+            "Faint tint-colored oval gradient anchored above the top window edge. Stretches with window width while keeping a fixed vertical blend height."),
+        HStack(
+            StyledButton(st.showcase.topGlowEnabled ? "Top Glow: On" : "Top Glow: Off",
+                st.showcase.topGlowEnabled ? ButtonVariant.accent : ButtonVariant.bordered,
+                () @safe {
+                    st.showcase.topGlowEnabled = !st.showcase.topGlowEnabled;
+                    appPtr.topTintGlow.enabled = st.showcase.topGlowEnabled;
+                    if (st.onRequestRebuild !is null) st.onRequestRebuild();
+                })
+        ).spacing(8)
+    );
+
     return VStack(
-        PageHeader("Glass & Motion", "Windows 11 backdrops, capped in-app frosted glass, reusable icon motion, native Lottie playback, and WinUI transitions."),
+        PageHeader("Glass & Motion", "Windows 11 backdrops, top oval tint glow, capped in-app frosted glass, reusable icon motion, native Lottie playback, and WinUI transitions."),
+        glowCard,
         backdropCard,
         glassCard,
         colorMgmtCard,

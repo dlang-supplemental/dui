@@ -9,6 +9,38 @@ alias ChangelogRelease = WhatsNewRelease;
 
 static immutable ChangelogRelease[] demoChangelogReleases = [
     ChangelogRelease(
+        "0.8.0",
+        "Adds EdgeAccentCard, KeyCombo search hints, collapsible icon-only sidebars with 0.5s hover flyouts, top oval tint glow, live split-pane drag updates, and improved What's new popups.",
+        "GitHub",
+        "https://github.com/dlang-supplemental/dui/releases/tag/v0.8.0",
+        [
+            ChangelogHighlight(
+                "layers",
+                "EdgeAccentCard with configurable edge offset",
+                "Place an accent bar on any edge (left, right, top, or bottom), flush against rounded corners or detached, with automatic inner content clearance.",
+                "",
+                "",
+                "edgeaccentcard-with-configurable-edge-offset"
+            ),
+            ChangelogHighlight(
+                "layout",
+                "Collapsible icon-only sidebar with hover flyouts",
+                "Collapse navigation groups to single icons. Hovering for half a second fades in a scrollable section overlay or item label.",
+                "",
+                "",
+                "collapsible-icon-only-sidebar-with-hover-flyouts"
+            ),
+            ChangelogHighlight(
+                "sparkles",
+                "What's new inherits theme and scrolls with middle-click",
+                "Standalone What's new windows automatically inherit the active theme and tint, support middle-click autoscroll, and include an Open in Settings button.",
+                "settings.updates",
+                "Open this setting",
+                "whats-new-inherits-theme-and-scrolls-with-middle-click"
+            ),
+        ]
+    ),
+    ChangelogRelease(
         "0.7.3",
         "The launch What's new view now opens in its own edgeless rounded window, and each highlight card jumps to that item in the full release notes.",
         "GitHub",

@@ -26,9 +26,11 @@ Widget StyledButton(const(char)[] label, ButtonVariant variant = ButtonVariant.a
     ClickHandler onClick = null, bool disabled = false, bool selected = false) @safe
 {
     const isBold = variant == ButtonVariant.accent || variant == ButtonVariant.destructive;
-    // dew Button auto width is text + padX*2 + 16. Reserve the bold measure of the
-    // current label so accent/bordered and selected paint cannot change the box.
-    const minW = ceil(max(measureText(label, 13, false), measureText(label, 13, true))) + 24 + 16;
+    // Match dew's Button auto-width contract (`text + padX*2 + 16`) so containers never under-allocate.
+    const float textW = isBold
+        ? max(measureText(label, 13, false), measureText(label, 13, true))
+        : measureText(label, 13, false);
+    const minW = ceil(textW) + 24 + 16;
     auto w = Button(label)
         .fontSize(13)
         .bold(isBold)
@@ -124,13 +126,15 @@ Widget IconLabelButton(const(IconGlyph)* glyph, const(char)[] label, ClickHandle
         : Icon(glyph, iconSz).width(iconSz).height(iconSz);
     if (variant == ButtonVariant.accent)
         ic = hintSurface(ic, SurfaceRole.badgeAccent);
-    const minW = ceil(max(measureText(label, 13, false), measureText(label, 13, true))) + iconSz + 6 + 20 + 4;
+    // IconLabelButton renders non-bold LabelStyle.body; match exact label width with symmetric 10px padding.
+    const minW = ceil(measureText(label, 13, false)) + iconSz + 6 + 20;
     auto row = HStack(ic, lbl)
         .spacing(6)
         .paddingXY(10, 5)
         .height(30)
         .minWidth(minW)
-        .alignItems(AlignItems.Center);
+        .alignItems(AlignItems.Center)
+        .justifyContent(JustifyContent.Center);
     ClickHandler effClick = onClick;
     if (!disabled && iconMotion != IconMotionKind.none && iconMotion != IconMotionKind.spinContinuous
         && anims !is null && motionKey.length)

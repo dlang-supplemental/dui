@@ -9,6 +9,7 @@ import dui.layout.disclosure : componentAnims, revealAnimating;
 import dui.overlays.manager;
 import dui.overlays.tooltip;
 import dui.layout.scroll;
+import dui.layout.split : isSplitResizing;
 import dui.state;
 import dui.theme;
 import dui.theme_paint;
@@ -16,12 +17,87 @@ import dui.theme_paint;
 alias RootBuilder = Widget delegate(ref UiBuilder ui) @safe;
 alias OverlayBuilder = Widget delegate(ref UiBuilder ui, float w, float h) @safe;
 
+/// Faint oval radial tint glow drawn along the top edge of the window (stretches horizontally
+/// with window width, vertical center above `y = 0`, fixed vertical blend height independent of window height).
+struct TopTintGlowConfig
+{
+    bool enabled = false;
+    /// Fixed vertical blend distance in logical px (does NOT grow on window height resize).
+    float blendHeightPx = 175f;
+    /// How far above the window top edge (`y = 0`) the oval center sits, as a fraction of `blendHeightPx`.
+    float vCenterOffsetRatio = 0.40f;
+    /// Peak subtle opacity at `(width/2, 0)` for dark and light modes.
+    float darkAlpha = 0.17f;
+    float lightAlpha = 0.18f;
+    bool hasCustomColor;
+    ColorRgba color;
+
+    private ubyte[] _cachedPixels;
+    private uint _cachedKey;
+    private bool _cacheValid;
+    private float _cachedRatio = -1f;
+
+    const(ubyte)[] pixelsFor(const ref ThemeTokens tokens, ThemeMode mode) @trusted nothrow
+    {
+        import std.algorithm : clamp;
+        import std.math : sqrt;
+
+        ColorRgba base = hasCustomColor
+            ? color
+            : (tokens.chroma.enabled ? tokens.chroma.chroma : tokens.colors.accent);
+        const float peakA = clamp(mode == ThemeMode.dark ? darkAlpha : lightAlpha, 0f, 0.5f);
+        const ubyte aByte = cast(ubyte)(peakA * 255f + 0.5f);
+        const uint key = (cast(uint) base.r << 24) | (cast(uint) base.g << 16)
+            | (cast(uint) base.b << 8) | aByte;
+        const float ratio = max(0f, vCenterOffsetRatio);
+        if (_cacheValid && _cachedKey == key && _cachedRatio == ratio && _cachedPixels.length == 128 * 64 * 4)
+            return _cachedPixels;
+
+        enum int gw = 128;
+        enum int gh = 64;
+        if (_cachedPixels.length != gw * gh * 4)
+            _cachedPixels.length = gw * gh * 4;
+        const float denom = 1.0f + ratio;
+        size_t p = 0;
+        foreach (int y; 0 .. gh)
+        {
+            const float v = (cast(float) y + 0.5f) / cast(float) gh;
+            const float dy = (v + ratio) / denom;
+            foreach (int x; 0 .. gw)
+            {
+                const float u = (cast(float) x + 0.5f) / cast(float) gw;
+                const float dx = (u - 0.5f) * 2.0f;
+                const float dist = sqrt(dx * dx + dy * dy);
+                float t = 1.0f - dist;
+                if (t < 0f) t = 0f;
+                else if (t > 1f) t = 1f;
+                const float smooth = t * t * (3.0f - 2.0f * t);
+                const ubyte pxA = cast(ubyte)(smooth * aByte + 0.5f);
+                _cachedPixels[p++] = base.r;
+                _cachedPixels[p++] = base.g;
+                _cachedPixels[p++] = base.b;
+                _cachedPixels[p++] = pxA;
+            }
+        }
+        _cachedKey = key;
+        _cachedRatio = ratio;
+        _cacheValid = true;
+        return _cachedPixels;
+    }
+
+    private static float max(float a, float b) @safe @nogc pure nothrow
+    {
+        return a > b ? a : b;
+    }
+}
+
 /// Opinionated host: rebuild root when any bound `State` dirties.
 struct DuiApp
 {
     App dew;
     RootBuilder buildRoot;
     OverlayBuilder buildOverlay;
+    OverlayBuilder buildHoverFlyout;
     bool needsRebuild = true;
     private bool skipNextLayout;
     private float _lastPaintedScaleX = -1f;
@@ -32,8 +108,10 @@ struct DuiApp
     ThemePaintHints paintHints;
     AnimationRegistry anims;
     OverlayManager overlays;
+    HoverFlyoutController hoverFlyouts;
     TooltipController tooltips;
     ScrollbarController scrollbars;
+    TopTintGlowConfig topTintGlow;
     NodeId hoveredNode;
     NodeId pressedNode;
     float lastPointerX = -1;
@@ -47,6 +125,8 @@ struct DuiApp
         buildRoot = builder;
         if (!theme.initialized)
             theme.reset(ThemeMode.light);
+        const activeTok = theme.targetTokens();
+        registerActiveTheme(activeTok, theme.mode);
         anims.reducedMotion = systemPrefersReducedMotion();
         dew.windowBackground = theme.current.colors.windowBackground;
         if (backend !is null)
@@ -104,8 +184,15 @@ struct DuiApp
             || scrollbars.hasActiveAnimations() || scrollbars.isAutoScrolling()
             || scrollbars.hasPendingScrollTo()
             || tooltips.hasActiveTimer()
+            || hoverFlyouts.hasActiveTimer()
             || paintHints.hasLiveAnimations
             || hasActiveCaretAnimation() || revealAnimating();
+    }
+
+    /// True while dragging any split-pane divider or resizable overlay.
+    bool isResizing() const @safe @nogc nothrow
+    {
+        return overlays.isResizing() || isSplitResizing();
     }
 
     /// Snap all active theme/spring/motion animations immediately to their destinations.
@@ -133,6 +220,8 @@ struct DuiApp
             changed = true;
         }
         if (tooltips.tick())
+            changed = true;
+        if (hoverFlyouts.tick())
             changed = true;
         if (scrollbars.hasActiveAnimations())
         {
@@ -201,7 +290,15 @@ struct DuiApp
         dew.list.hasClearColor = true;
         auto interaction = PaintInteractionState(dew.focused, hoveredNode, pressedNode, dew.focusVisible);
         paintThemedTree(dew.ui.store, dew.root, dew.list, theme.current, paintHints, interaction);
+        if (topTintGlow.enabled && dew.width > 1f && topTintGlow.blendHeightPx > 1f)
+        {
+            const glowPx = topTintGlow.pixelsFor(theme.current, theme.mode);
+            dew.list.imageBlit(0f, 0f, dew.width, topTintGlow.blendHeightPx,
+                128, 64, glowPx, 1.0f, ImageFit.stretch);
+        }
         scrollbars.paint(dew.ui.store, dew.list, theme.current.colors, lastPointerX, lastPointerY);
+        if (hoverFlyouts.isVisible() && buildHoverFlyout !is null)
+            hoverFlyouts.render(buildHoverFlyout, dew.width, dew.height, dew.list, theme.current, interaction);
         if (overlays.isOpen() && buildOverlay !is null)
             overlays.renderOverlay(buildOverlay, dew.width, dew.height, dew.list, theme.current, interaction);
         tooltips.paint(dew.list, theme.current, dew.width, dew.height);
@@ -223,6 +320,12 @@ struct DuiApp
         if (overlays.isOpen() && overlays.handlePointer(dew.pointers, ev))
         {
             tooltips.dismiss();
+            hoverFlyouts.dismissImmediate();
+            return true;
+        }
+        if (hoverFlyouts.isVisible() && hoverFlyouts.handlePointer(dew.pointers, ev))
+        {
+            tooltips.dismiss();
             return true;
         }
         if (scrollbars.handlePointer(dew.ui.store, ev))
@@ -237,10 +340,12 @@ struct DuiApp
         {
             hoveredNode = hitId;
             tooltips.onPointerMove(dew.ui.store, dew.root, paintHints, ev.x, ev.y);
+            hoverFlyouts.onPointerMove(dew.ui.store, dew.root, paintHints, ev.x, ev.y);
         }
         else if (ev.phase == PointerPhase.Down)
         {
             tooltips.dismiss();
+            hoverFlyouts.dismissImmediate();
             hoveredNode = hitId;
             if (ev.kind != PointerKind.Mouse || ev.button == PointerButton.Left
                 || ev.button == PointerButton.Contact)
@@ -249,11 +354,17 @@ struct DuiApp
         else if (ev.phase == PointerPhase.Up || ev.phase == PointerPhase.Cancel)
         {
             if (ev.phase == PointerPhase.Cancel)
+            {
                 tooltips.dismiss();
+                hoverFlyouts.dismissImmediate();
+            }
             pressedNode = NodeId.init;
             hoveredNode = ev.phase == PointerPhase.Up ? hitId : NodeId.init;
         }
-        return dew.pointer(ev);
+        const bool consumed = dew.pointer(ev);
+        if (ev.phase == PointerPhase.Move && isSplitResizing())
+            requestRebuild();
+        return consumed;
     }
 
     bool key(KeyEvent ev) @safe
@@ -266,6 +377,11 @@ struct DuiApp
         }
         if (overlays.isOpen() && overlays.handleKey(dew.pointers, ev))
             return true;
+        if (hoverFlyouts.isVisible() && ev.phase == KeyPhase.Down && ev.key == "Escape")
+        {
+            hoverFlyouts.dismissImmediate();
+            return true;
+        }
         return dew.key(ev);
     }
 
@@ -284,6 +400,8 @@ struct DuiApp
         if (scrollbars.isAutoScrolling())
             scrollbars.cancelAutoScroll();
         if (overlays.isOpen() && overlays.handleWheel(ev))
+            return true;
+        if (hoverFlyouts.isVisible() && hoverFlyouts.handleWheel(ev))
             return true;
         if (dew.wheel(ev))
             return true;
@@ -493,4 +611,43 @@ unittest
     assert(app.theme.current.chroma.enabled);
     assert(app.theme.current.chroma.chroma == ColorRgba.rgb(224, 36, 154));
     assert(app.dew.windowBackground == tintedDark.colors.windowBackground);
+}
+
+unittest
+{
+    DuiApp app;
+    app.topTintGlow.enabled = true;
+    app.topTintGlow.blendHeightPx = 175f;
+    app.init((ref UiBuilder ui) => Container().width(Length.percent(100)).height(Length.percent(100)),
+        new SoftwareBackend(800, 600));
+    app.dew.resize(800, 600);
+    app.frame();
+
+    bool foundGlow;
+    foreach (ref cmd; app.dew.list.cmds)
+    {
+        if (cmd.op == DrawOp.ImageBlit)
+        {
+            assert(cmd.x == 0f && cmd.y == 0f);
+            assert(cmd.w == 800f);
+            assert(cmd.h == 175f);
+            foundGlow = true;
+        }
+    }
+    assert(foundGlow);
+
+    // Resizing window stretches glow width, keeps vertical blend height fixed!
+    app.dew.resize(1200, 960);
+    app.frame();
+    foundGlow = false;
+    foreach (ref cmd; app.dew.list.cmds)
+    {
+        if (cmd.op == DrawOp.ImageBlit)
+        {
+            assert(cmd.w == 1200f);
+            assert(cmd.h == 175f);
+            foundGlow = true;
+        }
+    }
+    assert(foundGlow);
 }

@@ -380,6 +380,7 @@ struct ThemeController
         _progress = 1f;
         _hasWallClock = false;
         _initialized = true;
+        registerActiveTheme(current, mode);
     }
 
     /// Final destination tokens (returns `_to` while animating, `current` once settled).
@@ -401,6 +402,7 @@ struct ThemeController
             animating = false;
             _progress = 1f;
             _hasWallClock = false;
+            registerActiveTheme(current, mode);
         }
         else
         {
@@ -425,6 +427,7 @@ struct ThemeController
             animating = false;
             _progress = 1f;
             _hasWallClock = false;
+            registerActiveTheme(current, mode);
             return;
         }
         _from = current;
@@ -434,6 +437,7 @@ struct ThemeController
         _startTime = MonoTime.currTime;
         _hasWallClock = true;
         animating = true;
+        registerActiveTheme(_to, mode);
     }
 
     /// Update both `mode` and tokens (snap when `durationMs <= 0`, else animate).
@@ -456,6 +460,7 @@ struct ThemeController
         _startTime = MonoTime.currTime;
         _hasWallClock = true;
         animating = true;
+        registerActiveTheme(_to, mode);
     }
 
     /// Advance using wall-clock elapsed time since `setMode` (so transitions never stall at mid-grey).
@@ -625,6 +630,37 @@ private ThemeTokens darkTokens() @safe @nogc pure nothrow
     t.colors.waveformPlayed = ColorRgba.rgb(240, 240, 246);
     t.colors.waveformGrid = ColorRgba.rgb(48, 48, 58);
     return t;
+}
+
+private __gshared bool gHasActiveTheme;
+private __gshared ThemeTokens gActiveThemeTokens;
+private __gshared ThemeMode gActiveThemeMode = ThemeMode.light;
+
+/// Record the process's active theme tokens & mode so spawned child windows
+/// (such as What's New or detached Settings) automatically inherit preset and chroma tint.
+void registerActiveTheme(const ref ThemeTokens tokens, ThemeMode mode) @trusted @nogc nothrow
+{
+    gActiveThemeTokens = tokens;
+    gActiveThemeMode = mode;
+    gHasActiveTheme = true;
+}
+
+/// Read the last registered active theme tokens & mode if any `DuiApp` has initialized.
+bool tryGetActiveTheme(out ThemeTokens tokens, out ThemeMode mode) @trusted @nogc nothrow
+{
+    if (!gHasActiveTheme)
+        return false;
+    tokens = gActiveThemeTokens;
+    mode = gActiveThemeMode;
+    return true;
+}
+
+/// Clear the process-level active theme cache (useful in isolated tests).
+void clearActiveTheme() @trusted @nogc nothrow
+{
+    gHasActiveTheme = false;
+    gActiveThemeTokens = ThemeTokens.init;
+    gActiveThemeMode = ThemeMode.light;
 }
 
 unittest

@@ -11,9 +11,10 @@ version (Windows)
     import dew.backend.win32_text : drawWin32SmoothTextW, Win32GdiVariableFontSmoothCutoffPx;
     import dew.raster;
     import dui.app : DuiApp;
-    import dui.theme : ThemeMode;
+    import dui.theme : ThemeMode, ThemeTokens, tryGetActiveTheme;
     import dui.window.font_defaults : loadDuiDefaultFonts, resolveDuiDefaultFontFamily;
     import dui.window.frame_chrome : syncNativeWindowFrame;
+    import dui.window.frame_pacer : Win32FramePacer, WM_APP_FRAME_TICK;
     import dui.window.win32_startup : applyDuiRasterPolicy, duiGdiFontQuality, prepareDuiWin32Host;
     import std.algorithm : max, min;
     import std.math : ceil;
@@ -354,19 +355,24 @@ version (Windows)
         HWND owner;
         DuiApp app;
         WhatsNewGdiBackend gdi;
+        Win32FramePacer pacer;
         float scale = 1.0f;
         bool buttonHeld;
+        bool middleHeld;
         string appName;
         string version_;
         WhatsNewRelease[] releases;
         WhatsNewActions actions;
         bool dark;
+        bool hasExplicitTheme;
+        ThemeTokens explicitTokens;
         bool closing;
 
         this() @trusted
         {
             initGdiMeasure();
             gdi = new WhatsNewGdiBackend();
+            pacer = new Win32FramePacer();
         }
 
         Widget buildRoot(ref UiBuilder ui) @safe
@@ -444,7 +450,21 @@ version (Windows)
             SetWindowPos(hwnd, HWND_TOP, x, y, px, py, SWP_SHOWWINDOW);
 
             prepareDuiWin32Host(app);
-            app.theme.reset(dark ? ThemeMode.dark : ThemeMode.light);
+            ThemeTokens inheritedTokens;
+            ThemeMode inheritedMode;
+            if (hasExplicitTheme)
+            {
+                app.theme.setTokens(explicitTokens, dark ? ThemeMode.dark : ThemeMode.light, 0f);
+            }
+            else if (tryGetActiveTheme(inheritedTokens, inheritedMode))
+            {
+                dark = (inheritedMode == ThemeMode.dark);
+                app.theme.setTokens(inheritedTokens, inheritedMode, 0f);
+            }
+            else
+            {
+                app.theme.reset(dark ? ThemeMode.dark : ThemeMode.light);
+            }
             app.init((ref UiBuilder ui) @safe => buildRoot(ui), gdi);
             RECT cr;
             GetClientRect(hwnd, &cr);
@@ -453,10 +473,19 @@ version (Windows)
             app.dew.backend = gdi;
             gdi.clearColor = app.theme.targetTokens().colors.windowBackground;
             applyRoundedChrome();
+            pacer.attach(cast(void*) hwnd);
             ShowWindow(hwnd, SW_SHOWNORMAL);
             UpdateWindow(hwnd);
             SetForegroundWindow(hwnd);
             return true;
+        }
+
+        void syncPacer() @trusted nothrow
+        {
+            if (pacer !is null)
+            {
+                try { pacer.setActive(app.hasActiveAnimations()); } catch (Exception) {}
+            }
         }
 
         void invalidate() @trusted nothrow
@@ -518,20 +547,70 @@ version (Windows)
                     return HTCLIENT;
                 }
             case WM_MOUSEMOVE:
-                app.pointer(mouseMove(cast(short) LOWORD(lp) / scale, cast(short) HIWORD(lp) / scale, buttonHeld));
+                app.pointer(mouseMove(cast(short) LOWORD(lp) / scale, cast(short) HIWORD(lp) / scale,
+                    buttonHeld || middleHeld,
+                    middleHeld ? PointerButton.Middle : PointerButton.Left));
+                syncPacer();
                 invalidate();
                 return 0;
             case WM_LBUTTONDOWN:
                 SetCapture(hwnd);
                 buttonHeld = true;
                 app.pointer(mouseDown(cast(short) LOWORD(lp) / scale, cast(short) HIWORD(lp) / scale));
+                syncPacer();
                 invalidate();
                 return 0;
             case WM_LBUTTONUP:
                 ReleaseCapture();
                 buttonHeld = false;
                 app.pointer(mouseUp(cast(short) LOWORD(lp) / scale, cast(short) HIWORD(lp) / scale));
+                syncPacer();
                 invalidate();
+                return 0;
+            case WM_MBUTTONDOWN:
+                SetCapture(hwnd);
+                middleHeld = true;
+                app.pointer(mouseDown(cast(short) LOWORD(lp) / scale, cast(short) HIWORD(lp) / scale,
+                    PointerButton.Middle));
+                syncPacer();
+                invalidate();
+                return 0;
+            case WM_MBUTTONUP:
+                if (!buttonHeld)
+                    ReleaseCapture();
+                middleHeld = false;
+                app.pointer(mouseUp(cast(short) LOWORD(lp) / scale, cast(short) HIWORD(lp) / scale,
+                    PointerButton.Middle));
+                syncPacer();
+                invalidate();
+                return 0;
+            case WM_SETCURSOR:
+                if (LOWORD(lp) == HTCLIENT)
+                {
+                    POINT pt;
+                    GetCursorPos(&pt);
+                    ScreenToClient(hwnd, &pt);
+                    const cs = app.hoveredCursor(pt.x / scale, pt.y / scale);
+                    LPCWSTR cur = IDC_ARROW;
+                    switch (cs)
+                    {
+                    case CursorShape.Pointer: cur = IDC_HAND; break;
+                    case CursorShape.IBeam: cur = IDC_IBEAM; break;
+                    case CursorShape.ScrollNS: cur = IDC_SIZENS; break;
+                    case CursorShape.ScrollN: cur = IDC_SIZENS; break;
+                    case CursorShape.ScrollS: cur = IDC_SIZENS; break;
+                    default: cur = IDC_ARROW; break;
+                    }
+                    SetCursor(LoadCursorW(null, cur));
+                    return 1;
+                }
+                break;
+            case WM_APP_FRAME_TICK:
+                if (pacer !is null)
+                    pacer.acknowledgeTick();
+                if (app.tickAnimations())
+                    invalidate();
+                syncPacer();
                 return 0;
             case WM_MOUSEWHEEL:
                 {
@@ -539,12 +618,22 @@ version (Windows)
                     POINT pt = POINT(cast(short) LOWORD(lp), cast(short) HIWORD(lp));
                     ScreenToClient(hwnd, &pt);
                     if (app.wheel(wheelEvent(pt.x / scale, pt.y / scale, 0, delta / 120.0f)))
+                    {
+                        syncPacer();
                         invalidate();
+                    }
                 }
                 return 0;
             case WM_KEYDOWN:
                 if (wp == VK_ESCAPE)
                 {
+                    if (app.scrollbars.isAutoScrolling())
+                    {
+                        app.scrollbars.cancelAutoScroll();
+                        syncPacer();
+                        invalidate();
+                        return 0;
+                    }
                     requestClose();
                     return 0;
                 }
@@ -554,6 +643,8 @@ version (Windows)
                 DestroyWindow(hwnd);
                 return 0;
             case WM_DESTROY:
+                if (pacer !is null)
+                    pacer.stop();
                 hwnd = null;
                 gdi.shutdown();
                 if (gPopup is this)
@@ -583,15 +674,22 @@ version (Windows)
         return DefWindowProcW(hwnd, msg, wp, lp);
     }
 
-    /// Show the edgeless What's new window. Safe to call again; replaces any open popup.
+    /// Show the edgeless What's new window. Automatically inherits the parent app's active
+    /// theme (including preset & chroma tint) unless `themeTokens` is explicitly supplied.
     bool showWhatsNewWindow(void* parentHwnd, string appName, string version_,
-        const(WhatsNewRelease)[] releases, WhatsNewActions actions, bool dark) @trusted
+        const(WhatsNewRelease)[] releases, WhatsNewActions actions, bool dark,
+        const(ThemeTokens)* themeTokens = null) @trusted
     {
         auto popup = new WhatsNewPopup();
         popup.appName = appName;
         popup.version_ = version_;
         popup.releases = releases.dup;
         popup.dark = dark;
+        if (themeTokens !is null)
+        {
+            popup.hasExplicitTheme = true;
+            popup.explicitTokens = *themeTokens;
+        }
         popup.actions = actions;
         auto innerClose = actions.onClose;
         popup.actions.onClose = () @safe {
@@ -605,6 +703,14 @@ version (Windows)
             if (innerSetting !is null)
                 innerSetting(target);
         };
+        auto innerOpenInSettings = actions.onOpenInSettings;
+        if (innerOpenInSettings !is null)
+        {
+            popup.actions.onOpenInSettings = () @safe {
+                closeWhatsNewWindow();
+                innerOpenInSettings();
+            };
+        }
         closeWhatsNewWindow();
         gPopup = popup;
         HWND parent = parentHwnd is null ? GetActiveWindow() : cast(HWND) parentHwnd;
@@ -637,8 +743,11 @@ version (Windows)
 }
 else
 {
+    import dui.theme : ThemeTokens;
+
     bool showWhatsNewWindow(void* parentHwnd, string appName, string version_,
-        const(WhatsNewRelease)[] releases, WhatsNewActions actions, bool dark) @trusted
+        const(WhatsNewRelease)[] releases, WhatsNewActions actions, bool dark,
+        const(ThemeTokens)* themeTokens = null) @trusted
     {
         return false;
     }

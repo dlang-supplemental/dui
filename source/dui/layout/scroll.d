@@ -521,9 +521,20 @@ struct ScrollbarController
         return true;
     }
 
-    /// Before a rebuild: remember offsets of anchored scroll views driven by sigmoid scrolls.
+    /// Before a rebuild: remember offsets of ALL anchored scroll views (both active sigmoid
+    /// scrolls and user-scrolled containers) so rebuilds never reset scroll positions to 0.
     void retainAnchoredScrolls(ref NodeStore store) @trusted
     {
+        foreach (i, ref n; store.nodes)
+        {
+            if (n.kind == NodeKind.ScrollView && n.anchorId.length)
+            {
+                if (n.scrollY > 0.01f)
+                    _retainedScroll[n.anchorId.idup] = n.scrollY;
+                else
+                    _retainedScroll.remove(n.anchorId.idup);
+            }
+        }
         foreach (ref a; _smoothScrolls)
         {
             if (a.sigmoid && a.scrollAnchor.length && a.scrollNode.valid && a.scrollNode.index < store.length)
@@ -539,7 +550,13 @@ struct ScrollbarController
         {
             auto sv = findNodeByAnchor(store, root, anchor);
             if (sv.valid && store[sv].kind == NodeKind.ScrollView)
-                applyScrollY(store, sv, clamp(y, 0f, maxScrollYFor(store, sv)));
+            {
+                const maxS = maxScrollYFor(store, sv);
+                const clamped = clamp(y, 0f, maxS);
+                applyScrollY(store, sv, clamped);
+                if (clamped != y && y > maxS)
+                    _retainedScroll[anchor] = clamped;
+            }
         }
         foreach (ref a; _smoothScrolls)
         {
@@ -552,15 +569,6 @@ struct ScrollbarController
                 a.scrollNode = sv;
                 a.active = true;
             }
-        }
-        if (_retainedScroll.length)
-        {
-            bool anyActive = false;
-            foreach (ref a; _smoothScrolls)
-                if (a.active && a.sigmoid)
-                    anyActive = true;
-            if (!anyActive)
-                _retainedScroll.clear();
         }
     }
 

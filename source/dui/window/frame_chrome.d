@@ -10,11 +10,38 @@ uint colorRefBgr(ColorRgba c) @safe @nogc pure nothrow
     return cast(uint) c.r | (cast(uint) c.g << 8) | (cast(uint) c.b << 16);
 }
 
+/// Title bar integration mode for DUI desktop windows.
+/// On Windows 10/11, `extendedSeamless` extends client rendering to `y = 0` via
+/// `WM_NCCALCSIZE` + `DwmExtendFrameIntoClientArea(0,0,1,0)` so top gradients, tall
+/// icons, and custom controls blend seamlessly across the caption while preserving
+/// real OS rounded corners, drop shadow, Aero Snap, system menu, and Win11 Snap
+/// Layouts (via `HTMAXBUTTON`). Note: DWM does not auto-paint native min/max/close
+/// glyphs over an extended top client frame, so hosts pair it with `WindowCaptionButtons`.
+/// On platforms without extended-frame support, hosts fall back to `standardNative`.
+enum TitleBarMode : ubyte
+{
+    standardNative,
+    extendedSeamless,
+}
+
+/// Geometry options for a seamless extended title bar.
+struct ExtendedTitleBarConfig
+{
+    TitleBarMode mode = TitleBarMode.standardNative;
+    float heightPx = 46f;
+    float captionButtonsWidthPx = 138f; // 3 * 46px exact Win11 caption button cluster
+    float topResizeBorderPx = 6f;
+}
+
 version (Windows)
 {
-    import core.sys.windows.windows : BOOL, DWORD, FALSE, GetProcAddress, HMODULE, HRESULT, HWND,
-        LoadLibraryW, SetWindowPos, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-        SWP_NOZORDER, TRUE;
+    import core.sys.windows.windows : BOOL, DWORD, FALSE, GetClientRect, GetSystemMetrics,
+        GetWindowRect, GetProcAddress, HMODULE, HRESULT, HWND, IsZoomed, LPARAM, LRESULT,
+        LoadLibraryW, NCCALCSIZE_PARAMS, POINT, RECT, ScreenToClient, SetWindowPos,
+        SM_CXFRAME, SM_CYFRAME, SWP_FRAMECHANGED, SWP_NOACTIVATE,
+        SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, TRUE, WPARAM,
+        HTBOTTOM, HTBOTTOMLEFT, HTBOTTOMRIGHT, HTCAPTION, HTCLIENT, HTCLOSE,
+        HTLEFT, HTMAXBUTTON, HTMINBUTTON, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT;
 
     private struct DwmMargins { int cxLeftWidth, cxRightWidth, cyTopHeight, cyBottomHeight; }
     private alias DwmSetAttrFn = extern (Windows) HRESULT function(
@@ -227,4 +254,115 @@ unittest
     assert(resolvedFrameColors(ctrl).windowBackground == Theme.light().tokens.colors.windowBackground);
     assert(resolvedFrameColors(ctrl).windowBackground.r > 200);
     assert(resolvedFrameColors(ctrl).label == Theme.light().tokens.colors.label);
+}
+
+/// Extend DWM's 1px top frame glass border into the client area so a seamless custom
+/// title bar retains native Windows 11 rounded corners and drop shadow.
+bool applyExtendedTitleBarFrame(void* nativeWindowHandle) @trusted nothrow
+{
+    if (nativeWindowHandle is null)
+        return false;
+    version (Windows)
+    {
+        ensureDwm();
+        if (gDwmExtend is null)
+            return false;
+        HWND hwnd = cast(HWND) nativeWindowHandle;
+        DwmMargins mg = DwmMargins(0, 0, 1, 0);
+        gDwmExtend(hwnd, &mg);
+        if (gDwmSetAttr !is null)
+        {
+            enum DWORD DWMWA_WINDOW_CORNER_PREFERENCE = 33;
+            enum DWORD DWMWCP_ROUND = 2;
+            DWORD corner = DWMWCP_ROUND;
+            gDwmSetAttr(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &corner, DWORD.sizeof);
+        }
+        SetWindowPos(hwnd, null, 0, 0, 0, 0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        return true;
+    }
+    else
+    {
+        return false;
+    }
+}
+
+version (Windows)
+{
+    /// Handle `WM_NCCALCSIZE` for a seamless extended title bar. Keeps `top` at the window
+    /// edge so client content starts at `y = 0`, while preserving native resize borders and
+    /// compensating for Windows's maximized-window overhang.
+    LRESULT handleExtendedTitleBarNcCalcSize(HWND hwnd, WPARAM wParam, LPARAM lParam) @trusted nothrow
+    {
+        if (wParam == 0)
+            return 0;
+        auto params = cast(NCCALCSIZE_PARAMS*) lParam;
+        if (params is null)
+            return 0;
+        enum int SM_CXPADDEDBORDER_ = 92;
+        const int padX = GetSystemMetrics(SM_CXFRAME) + GetSystemMetrics(SM_CXPADDEDBORDER_);
+        const int padY = GetSystemMetrics(SM_CYFRAME) + GetSystemMetrics(SM_CXPADDEDBORDER_);
+        if (IsZoomed(hwnd))
+        {
+            params.rgrc[0].left += padX;
+            params.rgrc[0].right -= padX;
+            params.rgrc[0].top += padY;
+            params.rgrc[0].bottom -= padY;
+        }
+        else
+        {
+            params.rgrc[0].left += padX;
+            params.rgrc[0].right -= padX;
+            params.rgrc[0].bottom -= padY;
+        }
+        return 0;
+    }
+
+    /// Perform non-client hit-testing for a seamless extended title bar host, returning
+    /// native resize border hits, `HTCAPTION` for dragging, and `HTMINBUTTON` / `HTMAXBUTTON`
+    /// (enabling Windows 11 Snap Layouts!) / `HTCLOSE` when over caption buttons.
+    /// Pass `isOverInteractiveControl = true` when the pointer is over a normal client widget
+    /// inside the title bar (such as Search or `+ New Email`).
+    LRESULT hitTestExtendedTitleBar(HWND hwnd, int screenX, int screenY, float scale,
+        float barHeightLogical, bool isOverInteractiveControl,
+        float captionBtnW = 46f, float captionBtnH = 32f,
+        float resizeBorderPx = 6f) @trusted nothrow
+    {
+        RECT wr;
+        GetWindowRect(hwnd, &wr);
+        const int bw = cast(int)(resizeBorderPx * (scale > 0f ? scale : 1f) + 0.5f);
+        if (!IsZoomed(hwnd))
+        {
+            const bool onL = screenX < wr.left + bw;
+            const bool onR = screenX >= wr.right - bw;
+            const bool onT = screenY < wr.top + bw;
+            const bool onB = screenY >= wr.bottom - bw;
+            if (onT && onL) return HTTOPLEFT;
+            if (onT && onR) return HTTOPRIGHT;
+            if (onB && onL) return HTBOTTOMLEFT;
+            if (onB && onR) return HTBOTTOMRIGHT;
+            if (onT) return HTTOP;
+            if (onB) return HTBOTTOM;
+            if (onL) return HTLEFT;
+            if (onR) return HTRIGHT;
+        }
+        POINT pt = POINT(screenX, screenY);
+        ScreenToClient(hwnd, &pt);
+        RECT cr;
+        GetClientRect(hwnd, &cr);
+        const float lx = pt.x / (scale > 0f ? scale : 1f);
+        const float ly = pt.y / (scale > 0f ? scale : 1f);
+        const float cw = (cr.right - cr.left) / (scale > 0f ? scale : 1f);
+
+        if (ly >= 0f && ly < captionBtnH && lx >= cw - captionBtnW * 3f && lx <= cw)
+        {
+            const float rel = lx - (cw - captionBtnW * 3f);
+            if (rel < captionBtnW) return HTMINBUTTON;
+            if (rel < captionBtnW * 2f) return HTMAXBUTTON;
+            return HTCLOSE;
+        }
+        if (ly >= 0f && ly < barHeightLogical && !isOverInteractiveControl)
+            return HTCAPTION;
+        return HTCLIENT;
+    }
 }
