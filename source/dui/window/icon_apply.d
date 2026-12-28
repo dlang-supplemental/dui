@@ -311,6 +311,77 @@ version (Windows)
         }
     }
 
+    /// Apply DPI-matched big/small icons from an embedded Win32 PE icon resource (`resourceId`),
+    /// falling back to `fallbackIcoPath` when the resource is absent.
+    bool applyWindowIconFromResource(void* hwndPtr, ushort resourceId = 1,
+        string fallbackIcoPath = null) @trusted nothrow
+    {
+        auto hwnd = cast(HWND) hwndPtr;
+        if (hwnd is null)
+            return false;
+        try
+        {
+            auto hInst = GetModuleHandleW(null);
+            int bigW, bigH, smallW, smallH;
+            queryIconMetrics(hwnd, bigW, bigH, smallW, smallH);
+
+            auto resName = cast(LPCWSTR) cast(size_t) resourceId;
+            auto bigIcon = cast(HICON) LoadImageW(hInst, resName, IMAGE_ICON_, bigW, bigH, 0);
+            auto smallIcon = cast(HICON) LoadImageW(hInst, resName, IMAGE_ICON_, smallW, smallH, 0);
+            if (bigIcon is null && smallIcon is null)
+            {
+                if (fallbackIcoPath.length)
+                    return applyWindowIconFromIco(hwndPtr, fallbackIcoPath);
+                return false;
+            }
+
+            if (bigIcon !is null)
+            {
+                SendMessageW(hwnd, WM_SETICON_, ICON_BIG_, cast(LPARAM) bigIcon);
+                static if (size_t.sizeof == 8)
+                    SetClassLongPtrW(hwnd, GCLP_HICON_, cast(ptrdiff_t) bigIcon);
+                else
+                    SetClassLongW(hwnd, GCLP_HICON_, cast(int) bigIcon);
+            }
+            if (smallIcon !is null)
+            {
+                SendMessageW(hwnd, WM_SETICON_, ICON_SMALL_, cast(LPARAM) smallIcon);
+                SendMessageW(hwnd, WM_SETICON_, ICON_SMALL2_, cast(LPARAM) smallIcon);
+                static if (size_t.sizeof == 8)
+                    SetClassLongPtrW(hwnd, GCLP_HICONSM_, cast(ptrdiff_t) smallIcon);
+                else
+                    SetClassLongW(hwnd, GCLP_HICONSM_, cast(int) smallIcon);
+            }
+
+            OwnedIconPair prev;
+            if (gIconMutex !is null)
+            {
+                synchronized (gIconMutex)
+                {
+                    const key = cast(size_t) hwnd;
+                    if (auto p = key in gOwnedWindowIcons)
+                        prev = *p;
+                    gOwnedWindowIcons[key] = OwnedIconPair(bigIcon, smallIcon);
+                }
+            }
+            if (prev.bigIcon !is null && prev.bigIcon !is bigIcon)
+                DestroyIcon(prev.bigIcon);
+            if (prev.smallIcon !is null && prev.smallIcon !is smallIcon)
+                DestroyIcon(prev.smallIcon);
+
+            if (fallbackIcoPath.length && exists(fallbackIcoPath))
+                setWindowRelaunchIconResource(hwnd, normalizeIcoPath(fallbackIcoPath));
+            SetWindowPos(hwnd, null, 0, 0, 0, 0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+            DrawMenuBar(hwnd);
+            return true;
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
     private struct ComApartmentScope
     {
         bool needUninit;
@@ -666,6 +737,7 @@ version (Windows)
 else
 {
     bool applyWindowIconFromIco(void*, string) @safe @nogc nothrow { return false; }
+    bool applyWindowIconFromResource(void*, ushort = 1, string = null) @safe @nogc nothrow { return false; }
     bool updateShortcutFileIcon(string, string, int = 0) @safe @nogc nothrow { return false; }
     ShortcutIconUpdateResult updateAppShortcutIcons(const(string)[], string, int = 0, string = null) @safe nothrow
     {

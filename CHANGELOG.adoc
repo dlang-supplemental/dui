@@ -4,6 +4,17 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2026-12-28
 
+=== COM Common Item file/folder dialogs & resource window-icon helper (0.8.4)
+
+* Added `dui.window.file_dialog` (`FileDialogFilter`, `FileDialogOptions`, `parseWin32FilterString`, `openFileDialog`, `openFilesDialog`, `saveFileDialog`, `pickFolderDialog`), exported from `dui.window` and `dui`. On Windows, uses COM `CLSID_FileOpenDialog` / `CLSID_FileSaveDialog` (`IFileOpenDialog`, `IFileSaveDialog`, `FOS_PICKFOLDERS`) so shell-registered dialog interceptors (e.g. RustyFiles) intercept Open, Save, and Folder pickers instead of being bypassed by legacy `GetOpenFileNameW` / `GetSaveFileNameW` / `SHBrowseForFolderW`. Includes macOS (`osascript`) and Linux (`zenity` / `kdialog`) fallbacks plus a non-interactive Windows COM `unittest`.
+* Added `applyWindowIconFromResource(void* hwndPtr, ushort resourceId = 1, string fallbackIcoPath = null)` in `dui.window.icon_apply` to load DPI-matched big/small title-bar and class icons from embedded PE icon resources (with `.ico` fallback and `PKEY_AppUserModel_RelaunchIconResource` update).
+* Migrated `dui-demo` (`demo/source/dui_demo/win32_host.d`) from legacy `GetOpenFileNameW` / `GetSaveFileNameW` (`comdlg32`) to `dui.window.file_dialog`.
+* Synced `VERSION`, `DUI_VERSION`, and `dub.sdl` to `0.8.4`.
+
+=== Default arrow cursor on window caption buttons (0.8.3)
+
+* Set `CursorShape.Default` on minimize/maximize/restore/close caption buttons in `WindowTitleBar`, `WindowCaptionButtons`, `WhatsNewWindowRoot`, and `DuiApp.hoveredCursor`.
+
 === Fix COM crash & upgrade live Windows icon switching (0.8.2)
 
 * Fixed a fatal `0xc0000005` access violation in `dui.window.icon_apply` caused by a custom `IUnknown_` interface missing D's true COM vtable (`core.sys.windows.unknwn.IUnknown`). `IShellLinkW`, `IPersistFile`, and `IPropertyStore_` now use real druntime COM interfaces.

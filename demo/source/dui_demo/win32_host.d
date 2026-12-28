@@ -1,6 +1,6 @@
 /// Native Win32 ClearType DIB/GDI host for DUI Demo (zero external DLL dependencies).
 /// Supports resource icon `1` + `.ico` fallback, DWM dark frame sync, `Win32FramePacer`,
-/// `GetOpenFileNameW`/`GetSaveFileNameW`, `WM_APP_POST` thread marshaling for live RPC edits,
+/// COM Common Item Dialogs (`dui.window.file_dialog`), `WM_APP_POST` thread marshaling for live RPC edits,
 /// mouse Back/Forward nav, `Ctrl++`/`-`/`0`/wheel zoom, `Ctrl+S`/`Z`/`Y`/`F12`, and PNG dumps.
 module dui_demo.win32_host;
 
@@ -14,6 +14,7 @@ import dui.window.backdrop : BackdropMaterial, BackdropSettings, detectHostBackd
 import dui.window.color_profile : DisplayColorProfile, monitorHandleForWindow, probeWindowDisplayColorProfile;
 import dui.window.backdrop_preview : openBackdropExampleWindow;
 import dui.window.busy_overlay : beginBusyOverlay, endBusyOverlay;
+import dui.window.file_dialog : FileDialogFilter, openFileDialog, saveFileDialog;
 import dui.window.font_defaults : resolveDuiDefaultFontFamily;
 import dui.window.frame_chrome : applyWindowBackdrop, syncNativeWindowFrame;
 import dui.window.frame_pacer : Win32FramePacer, WM_APP_FRAME_TICK;
@@ -38,44 +39,12 @@ private enum int ANTIALIASED_QUALITY_ = 4;
 private enum UINT RDW_INVALIDATE_ = 0x0001;
 private enum UINT RDW_NOERASE_ = 0x0020;
 private enum UINT RDW_UPDATENOW_ = 0x0100;
-private enum uint OFN_PATHMUSTEXIST_ = 0x00000800;
-private enum uint OFN_FILEMUSTEXIST_ = 0x00001000;
-private enum uint OFN_OVERWRITEPROMPT_ = 0x00000002;
-private enum uint OFN_NOCHANGEDIR_ = 0x00000008;
-
-private struct OPENFILENAMEW_
-{
-    DWORD lStructSize;
-    HWND hwndOwner;
-    HINSTANCE hInstance;
-    LPCWSTR lpstrFilter;
-    LPWSTR lpstrCustomFilter;
-    DWORD nMaxCustFilter;
-    DWORD nFilterIndex;
-    LPWSTR lpstrFile;
-    DWORD nMaxFile;
-    LPWSTR lpstrFileTitle;
-    DWORD nMaxFileTitle;
-    LPCWSTR lpstrInitialDir;
-    LPCWSTR lpstrTitle;
-    DWORD Flags;
-    WORD nFileOffset;
-    WORD nFileExtension;
-    LPCWSTR lpstrDefExt;
-    LPARAM lCustData;
-    void* lpfnHook;
-    LPCWSTR lpTemplateName;
-    void* pvReserved;
-    DWORD dwReserved;
-    DWORD FlagsEx;
-}
 
 pragma(lib, "user32");
 pragma(lib, "gdi32");
 pragma(lib, "advapi32");
 pragma(lib, "shell32");
 pragma(lib, "ole32");
-pragma(lib, "comdlg32");
 pragma(lib, "dwmapi");
 
 private extern (Windows) nothrow @nogc
@@ -84,8 +53,6 @@ private extern (Windows) nothrow @nogc
     UINT GetDpiForWindow(HWND);
     BOOL SetProcessDpiAwarenessContext(void*);
     BOOL RedrawWindow(HWND, const(RECT)*, HRGN, UINT);
-    BOOL GetOpenFileNameW(OPENFILENAMEW_*);
-    BOOL GetSaveFileNameW(OPENFILENAMEW_*);
 }
 
 /// Attach to parent console when invoked with CLI args from a terminal (never opens a console window).
@@ -290,47 +257,22 @@ final class Win32DemoHost
 
     string openFileDialog(string title = "Open DUI Design or Source") @trusted
     {
-        wchar[1024] buf = 0;
-        const filter = "DUI Designs & D Source (*.dui.kdl;*.kdl;*.json;*.d)\0*.dui.kdl;*.kdl;*.json;*.d\0All Files (*.*)\0*.*\0\0"w;
-        OPENFILENAMEW_ ofn;
-        ofn.lStructSize = OPENFILENAMEW_.sizeof;
-        ofn.hwndOwner = hwnd;
-        ofn.lpstrFilter = filter.ptr;
-        ofn.lpstrFile = buf.ptr;
-        ofn.nMaxFile = cast(DWORD) buf.length;
-        ofn.lpstrTitle = title.toUTF16z;
-        ofn.Flags = OFN_PATHMUSTEXIST_ | OFN_FILEMUSTEXIST_ | OFN_NOCHANGEDIR_;
-        if (!GetOpenFileNameW(&ofn))
-            return "";
-        size_t len = 0;
-        while (len < buf.length && buf[len] != 0)
-            len++;
-        import std.utf : toUTF8;
-        return toUTF8(buf[0 .. len]);
+        static immutable FileDialogFilter[] filters = [
+            FileDialogFilter("DUI Designs & D Source", "*.dui.kdl;*.kdl;*.json;*.d"),
+            FileDialogFilter("All Files", "*.*"),
+        ];
+        return dui.window.file_dialog.openFileDialog(cast(void*) hwnd, title, filters);
     }
 
     string saveFileDialog(string defaultName = "design.dui.kdl", string title = "Save DUI Design") @trusted
     {
-        wchar[1024] buf = 0;
-        const n = duiUtf8ToUtf16(defaultName, buf[0 .. $ - 1]);
-        buf[n] = 0;
-        const filter = "DUI KDL (*.dui.kdl)\0*.dui.kdl\0Pure D Source (*.d)\0*.d\0JSON Node Map (*.json)\0*.json\0All Files (*.*)\0*.*\0\0"w;
-        OPENFILENAMEW_ ofn;
-        ofn.lStructSize = OPENFILENAMEW_.sizeof;
-        ofn.hwndOwner = hwnd;
-        ofn.lpstrFilter = filter.ptr;
-        ofn.lpstrFile = buf.ptr;
-        ofn.nMaxFile = cast(DWORD) buf.length;
-        ofn.lpstrTitle = title.toUTF16z;
-        ofn.lpstrDefExt = "kdl"w.ptr;
-        ofn.Flags = OFN_PATHMUSTEXIST_ | OFN_OVERWRITEPROMPT_ | OFN_NOCHANGEDIR_;
-        if (!GetSaveFileNameW(&ofn))
-            return "";
-        size_t len = 0;
-        while (len < buf.length && buf[len] != 0)
-            len++;
-        import std.utf : toUTF8;
-        return toUTF8(buf[0 .. len]);
+        static immutable FileDialogFilter[] filters = [
+            FileDialogFilter("DUI KDL", "*.dui.kdl"),
+            FileDialogFilter("Pure D Source", "*.d"),
+            FileDialogFilter("JSON Node Map", "*.json"),
+            FileDialogFilter("All Files", "*.*"),
+        ];
+        return dui.window.file_dialog.saveFileDialog(cast(void*) hwnd, title, defaultName, filters, "kdl");
     }
 
     void post(void delegate() @trusted fn) @trusted nothrow
