@@ -51,18 +51,20 @@ Widget WindowTitleBar(WindowChromeMode chromeMode, Widget[] leftKids, Widget[] c
         row ~= Container().width(6).height(1);
         row ~= VectorIconButton(&iconWinMinimize, winActions.onMinimize, ButtonVariant.plain,
             winActions.onMinimize is null, 32, 14, SurfaceRole.listRow, "Minimize")
+            .cursor(CursorShape.Default)
             .hitTestRole(HitTestRole.minimizeButton);
         row ~= VectorIconButton(winActions.isMaximized ? &iconWinRestore : &iconWinMaximize,
             winActions.onMaximizeRestore, ButtonVariant.plain,
             winActions.onMaximizeRestore is null, 32, 14, SurfaceRole.listRow,
             winActions.isMaximized ? "Restore" : "Maximize")
+            .cursor(CursorShape.Default)
             .hitTestRole(HitTestRole.maximizeButton);
         Widget closeBtn = winActions.softClose
             ? SoftCloseButton(winActions.onClose, winActions.anims, winActions.closeHovered,
                 28f, 14f, winActions.closeAnimKey, "Close")
             : VectorIconButton(&iconWinClose, winActions.onClose, ButtonVariant.plain,
                 winActions.onClose is null, 34, 14, SurfaceRole.windowCloseHover, "Close");
-        closeBtn = closeBtn.hitTestRole(HitTestRole.closeButton);
+        closeBtn = closeBtn.cursor(CursorShape.Default).hitTestRole(HitTestRole.closeButton);
         if (winActions.closeNodeIdOut !is null)
             *winActions.closeNodeIdOut = closeBtn.id;
         row ~= closeBtn;
@@ -123,15 +125,18 @@ Widget WindowCaptionButtons(bool isMaximized, ClickHandler onMinimize,
     auto minBtn = VectorIconButton(&iconWinMinimize, onMinimize, ButtonVariant.plain,
         false, btnW, 12, SurfaceRole.listRow, "Minimize")
         .width(btnW).height(btnH).margin(0)
+        .cursor(CursorShape.Default)
         .hitTestRole(HitTestRole.minimizeButton);
     auto maxBtn = VectorIconButton(isMaximized ? &iconWinRestore : &iconWinMaximize,
         onMaximizeRestore, ButtonVariant.plain, false, btnW, 12, SurfaceRole.listRow,
         isMaximized ? "Restore" : "Maximize")
         .width(btnW).height(btnH).margin(0)
+        .cursor(CursorShape.Default)
         .hitTestRole(HitTestRole.maximizeButton);
     auto closeBtn = VectorIconButton(&iconWinClose, onClose, ButtonVariant.plain,
         false, btnW, 12, SurfaceRole.windowCloseHover, "Close")
         .width(btnW).height(btnH).margin(0)
+        .cursor(CursorShape.Default)
         .hitTestRole(HitTestRole.closeButton);
     return HStack(minBtn, maxBtn, closeBtn)
         .spacing(0)
@@ -223,4 +228,70 @@ unittest
         else if (tip == "Installed version") sawBadge = true;
     }
     assert(sawRefresh && sawTheme && sawMin && sawMax && sawClose && sawBadge);
+}
+
+unittest
+{
+    import dui.app;
+    import dui.controls.button : ThemeToggleButton;
+    import dui.display.text : Label;
+    import dui.icons_lucide : lucideRefreshCw;
+
+    // WindowTitleBar rimless caption buttons use Default arrow cursor; regular toolbar buttons keep Pointer.
+    DuiApp barApp;
+    barApp.init((ref UiBuilder ui) @trusted {
+        WindowControlActions wa;
+        wa.onMinimize = () @safe {};
+        wa.onMaximizeRestore = () @safe {};
+        wa.onClose = () @safe {};
+        return WindowTitleBar(
+            WindowChromeMode.rimless,
+            [Label("App", LabelStyle.title3)],
+            [
+                VectorIconButton(lucideRefreshCw(), () @safe {}, ButtonVariant.plain, false,
+                    StandardControlHeight, 16f, SurfaceRole.listRow, "Refresh"),
+                ThemeToggleButton(true, () @safe {}),
+            ],
+            wa
+        );
+    }, new SoftwareBackend(800, 80));
+    barApp.dew.resize(800, 80);
+    barApp.frame();
+    const bar = barApp.dew.ui.store[barApp.dew.root];
+    size_t checkedCaption = 0, checkedToolbar = 0;
+    for (NodeId c = bar.firstChild; c.valid; c = barApp.dew.ui.store[c].nextSibling)
+    {
+        const n = barApp.dew.ui.store[c];
+        const tip = barApp.paintHints.lookup(c).tooltipText;
+        const cx = n.x + n.w * 0.5f;
+        const cy = n.y + n.h * 0.5f;
+        if (tip == "Minimize" || tip == "Maximize" || tip == "Close")
+        {
+            assert(barApp.hoveredCursor(cx, cy) == CursorShape.Default);
+            checkedCaption++;
+        }
+        else if (tip == "Refresh" || tip == "Switch to light theme")
+        {
+            assert(barApp.hoveredCursor(cx, cy) == CursorShape.Pointer);
+            checkedToolbar++;
+        }
+    }
+    assert(checkedCaption == 3 && checkedToolbar == 2);
+
+    // WindowCaptionButtons also use Default arrow cursor for Minimize, Maximize/Restore, and Close.
+    DuiApp capApp;
+    capApp.init((ref UiBuilder ui) @trusted {
+        return WindowCaptionButtons(false, () @safe {}, () @safe {}, () @safe {});
+    }, new SoftwareBackend(200, 48));
+    capApp.dew.resize(200, 48);
+    capApp.frame();
+    const capRoot = capApp.dew.ui.store[capApp.dew.root];
+    size_t capCount = 0;
+    for (NodeId c = capRoot.firstChild; c.valid; c = capApp.dew.ui.store[c].nextSibling)
+    {
+        const n = capApp.dew.ui.store[c];
+        assert(capApp.hoveredCursor(n.x + n.w * 0.5f, n.y + n.h * 0.5f) == CursorShape.Default);
+        capCount++;
+    }
+    assert(capCount == 3);
 }

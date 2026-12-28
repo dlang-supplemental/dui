@@ -440,11 +440,33 @@ struct DuiApp
         return dew.pointers.dispatchContextMenu(dew.ui.store, dew.root, x, y);
     }
 
+    private static bool isWindowCaptionRoleAt(ref NodeStore store, NodeId id, float x, float y) @safe
+    {
+        if (!id.valid || id.index >= store.length)
+            return false;
+        ref Node n = store[id];
+        float lx = x, ly = y;
+        n.transform.inversePoint(lx, ly, n.x, n.y, n.w, n.h);
+        if (lx < n.x || lx >= n.x + n.w || ly < n.y || ly >= n.y + n.h)
+            return false;
+        if (n.hitRole == HitTestRole.minimizeButton || n.hitRole == HitTestRole.maximizeButton
+            || n.hitRole == HitTestRole.closeButton)
+            return true;
+        for (auto c = n.firstChild; c.valid; c = store[c].nextSibling)
+        {
+            if (isWindowCaptionRoleAt(store, c, lx, ly))
+                return true;
+        }
+        return false;
+    }
+
     CursorShape hoveredCursor(float x, float y) @safe
     {
         const sbCur = scrollbars.cursorAt(x, y);
         if (sbCur != CursorShape.Default)
             return sbCur;
+        if (isWindowCaptionRoleAt(dew.ui.store, dew.root, x, y))
+            return CursorShape.Default;
         return dew.pointers.hoveredCursor(dew.ui.store, dew.root, x, y);
     }
 
@@ -650,4 +672,28 @@ unittest
         }
     }
     assert(foundGlow);
+}
+
+unittest
+{
+    import dui.controls.button : StyledButton;
+
+    DuiApp app;
+    app.init((ref UiBuilder ui) @trusted {
+        auto closeLike = StyledButton("X", ButtonVariant.plain, () @safe {})
+            .width(46).height(32).hitTestRole(HitTestRole.closeButton);
+        auto normalBtn = StyledButton("OK", ButtonVariant.accent, () @safe {})
+            .width(80).height(32);
+        return HStack(closeLike, normalBtn).spacing(8).width(200).height(40);
+    }, new SoftwareBackend(200, 40));
+    app.dew.resize(200, 40);
+    app.frame();
+
+    const root = app.dew.ui.store[app.dew.root];
+    const closeNode = app.dew.ui.store[root.firstChild];
+    const okNode = app.dew.ui.store[closeNode.nextSibling];
+    assert(app.hoveredCursor(closeNode.x + closeNode.w * 0.5f, closeNode.y + closeNode.h * 0.5f)
+        == CursorShape.Default);
+    assert(app.hoveredCursor(okNode.x + okNode.w * 0.5f, okNode.y + okNode.h * 0.5f)
+        == CursorShape.Pointer);
 }

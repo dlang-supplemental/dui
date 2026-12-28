@@ -221,7 +221,7 @@ Widget WhatsNewWindowRoot(string appName, string version_, const(WhatsNewRelease
     auto closeBtn = SoftCloseButton(() @safe {
         if (actions.onClose !is null)
             actions.onClose();
-    }).hitTestRole(HitTestRole.closeButton).anchorId("whats-new.close");
+    }).cursor(CursorShape.Default).hitTestRole(HitTestRole.closeButton).anchorId("whats-new.close");
 
     auto header = HStack(
         HStack(
