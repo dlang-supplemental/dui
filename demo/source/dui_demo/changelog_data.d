@@ -9,6 +9,38 @@ alias ChangelogRelease = WhatsNewRelease;
 
 static immutable ChangelogRelease[] demoChangelogReleases = [
     ChangelogRelease(
+        "0.8.6",
+        "Adds perceptual OKLCH color math, animated state layers with radial InkRipple and procedural InkSparkle, native radial top tint glow, spring SwitchControl and SegmentedControl, rounded clipping, blurred elevation shadows, and the DuiThemePack catalog.",
+        "GitHub",
+        "https://github.com/dlang-supplemental/dui/releases/tag/v0.8.6",
+        [
+            ChangelogHighlight(
+                "sparkles",
+                "InkSparkle, InkRipple, and animated state layers",
+                "Buttons and interactive rows now support smooth hover/press state layers and clipped expanding radial ripples or procedural golden-angle sparkle bursts via dui.ink.",
+                "",
+                "",
+                "inksparkle-inkripple-and-animated-state-layers"
+            ),
+            ChangelogHighlight(
+                "palette",
+                "OKLCH color math and DuiThemePack catalog",
+                "Built-in perceptual OKLCH tonal stops and the global DuiThemePack registry let external theme packages like dui-material plug directly into ThemeController.",
+                "",
+                "",
+                "oklch-color-math-and-duithmepack-catalog"
+            ),
+            ChangelogHighlight(
+                "layers",
+                "Rounded clips, radial glow, and spring controls",
+                "TopTintGlowConfig now renders natively with radial gradients, SwitchControl and SegmentedControl glide on closed-form springs, and rounded containers clip children smoothly.",
+                "",
+                "",
+                "rounded-clips-radial-glow-and-spring-controls"
+            ),
+        ]
+    ),
+    ChangelogRelease(
         "0.8.0",
         "Adds EdgeAccentCard, KeyCombo search hints, collapsible icon-only sidebars with 0.5s hover flyouts, top oval tint glow, live split-pane drag updates, and improved What's new popups.",
         "GitHub",

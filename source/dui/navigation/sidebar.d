@@ -322,7 +322,8 @@ Widget CollapsibleSidebar(const(SidebarEntry)[] entries, bool collapsed,
     {
         Widget[] rowKids;
         rowKids ~= header;
-        rowKids ~= Spacer();
+        if (!header.length)
+            rowKids ~= Spacer();
         rowKids ~= toggleIcon;
         topKids ~= HStack(rowKids)
             .spacing(6)
@@ -399,6 +400,7 @@ Widget CollapsibleSidebar(const(SidebarEntry)[] entries, bool collapsed,
         .middleClickScroll(true)
         .clipContent(true)
         .flexGrow(1)
+        .minHeight(0)
         .width(Length.percent(100))
         .alignItems(AlignItems.Stretch);
 

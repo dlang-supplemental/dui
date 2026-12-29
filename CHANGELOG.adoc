@@ -4,6 +4,15 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2026-12-28
 
+=== OKLCH color math, InkSparkle/state layers, spring controls, radial glow, and DuiThemePack catalog (0.8.6)
+
+* **`dui.color`:** Added `@safe @nogc pure nothrow` OKLCH conversions (`Oklch`, `rgbToOklch`, `oklchToRgb`), `wcagLuminance`, `contrastRatio`, `oklchTonalStop`, and `applyPerceptualTint`.
+* **`dui.ink`:** Added leaf-core interaction feedback engine (`InkEffectKind`, `InteractionStyle`, `InkController` with animated hover/press state layers, radial `InkRipple`, procedural `InkSparkle`, reduced-motion support) plus `dew 0.1.27` compatibility wrappers.
+* **`dui.theme` & `dui.theme_paint`:** Added `InteractionStyle` to `ThemeTokens`, the `DuiThemePack` catalog/registry (`registerDuiThemePack`, `registeredDuiThemePacks`, `findDuiThemePack`) pre-populated with `"neutral"` and `"neutral-tinted"`, `ThemeController.useThemePack(...)`, immediate snapping on `setMode(..., 0f)`, rounded clips (`emitRoundedClipPush`), pill buttons, and blurred elevation shadows.
+* **`dui.app` & `dui.window.win32_host_backend`:** Wired `InkController` into pointer/animation lifecycles, replaced `TopTintGlowConfig`'s CPU pixel loop with `dew.list.fillRadialRect` (guarded fallback for `dew 0.1.27`), and dispatched rounded clips, radial fills, and blurred shadows via `dew.raster`.
+* **`dui.controls`:** Added spring-animated thumb glide & morph on `SwitchControl` and a `RectSpring`-gliding active pill indicator on `SegmentedControl`.
+* Synced `VERSION`, `DUI_VERSION`, `dub.sdl`, and `demo/dub.sdl` to `0.8.6`.
+
 === Cross-stack staggered theme transition queue & 8-tier priority ladder (0.8.5)
 
 * Added `dui.window.theme_queue` (`ThemeTransitionCoordinator`, `ThemeQueuePriority`, `ThemeQueueClientKind`, `ThemeQueueSlot`, `ThemeQueueSharedState`, `defaultThemeQueueNamespace = "ThemeTransitionQueue.v1"`), exported from `dui.window` and `dui`.

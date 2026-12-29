@@ -64,3 +64,5 @@ examples/**/dui-hello.exe
 !/.gitattributes
 examples/**/dui-gallery
 examples/**/dui-gallery.exe
+examples/**/*.ttf
+examples/**/OFL.txt
