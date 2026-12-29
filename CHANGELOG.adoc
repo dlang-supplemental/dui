@@ -2,6 +2,14 @@
 
 See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlang-supplemental Docs Hub Changelog].
 
+== 2026-12-29
+
+=== Fix `WM_SETICON(ICON_SMALL2)` overwriting `ICON_BIG` (0.8.7)
+
+* Fixed `applyWindowIconFromIco` and `applyWindowIconFromResource` in `dui.window.icon_apply` passing `ICON_SMALL2` (`2`) to `WM_SETICON`. On Win32, `ICON_SMALL2` is only valid for `WM_GETICON`, and `DefWindowProcW` treats any `WM_SETICON` `wParam != ICON_SMALL` as `ICON_BIG`, overwriting the DPI-matched 32×32/48×48 taskbar/Alt+Tab icon with the 16×16 small icon.
+* Added an assertion in the `icon_apply` Windows unit test verifying `WM_GETICON(ICON_BIG)` and `WM_GETICON(ICON_SMALL)` return distinct non-null handles.
+* Synced `VERSION`, `DUI_VERSION`, and `dub.sdl` to `0.8.7`.
+
 == 2026-12-28
 
 === OKLCH color math, InkSparkle/state layers, spring controls, radial glow, and DuiThemePack catalog (0.8.6)

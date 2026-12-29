@@ -49,7 +49,6 @@ version (Windows)
     private enum UINT WM_SETICON_ = 0x0080;
     private enum WPARAM ICON_SMALL_ = 0;
     private enum WPARAM ICON_BIG_ = 1;
-    private enum WPARAM ICON_SMALL2_ = 2;
     private enum int GCLP_HICON_ = -14;
     private enum int GCLP_HICONSM_ = -34;
     private enum int SM_CXICON_ = 11;
@@ -275,7 +274,6 @@ version (Windows)
             if (smallIcon !is null)
             {
                 SendMessageW(hwnd, WM_SETICON_, ICON_SMALL_, cast(LPARAM) smallIcon);
-                SendMessageW(hwnd, WM_SETICON_, ICON_SMALL2_, cast(LPARAM) smallIcon);
                 static if (size_t.sizeof == 8)
                     SetClassLongPtrW(hwnd, GCLP_HICONSM_, cast(ptrdiff_t) smallIcon);
                 else
@@ -346,7 +344,6 @@ version (Windows)
             if (smallIcon !is null)
             {
                 SendMessageW(hwnd, WM_SETICON_, ICON_SMALL_, cast(LPARAM) smallIcon);
-                SendMessageW(hwnd, WM_SETICON_, ICON_SMALL2_, cast(LPARAM) smallIcon);
                 static if (size_t.sizeof == 8)
                     SetClassLongPtrW(hwnd, GCLP_HICONSM_, cast(ptrdiff_t) smallIcon);
                 else
@@ -730,8 +727,10 @@ version (Windows)
 
         assert(applyWindowIconFromIco(hwnd, icoPath));
         assert(applyWindowIconFromIco(hwnd, icoPath));
-        assert(SendMessageW(hwnd, WM_GETICON_, ICON_BIG_, 0) != 0);
-        assert(SendMessageW(hwnd, WM_GETICON_, ICON_SMALL_, 0) != 0);
+        const gotBig = SendMessageW(hwnd, WM_GETICON_, ICON_BIG_, 0);
+        const gotSmall = SendMessageW(hwnd, WM_GETICON_, ICON_SMALL_, 0);
+        assert(gotBig != 0 && gotSmall != 0 && gotBig != gotSmall,
+            "ICON_BIG must remain distinct from ICON_SMALL");
     }
 }
 else
