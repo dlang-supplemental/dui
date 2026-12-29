@@ -22,6 +22,7 @@ public import dui.gesture;
 public import dui.hybrid;
 public import dui.icons_lucide;
 public import dui.ink;
+public import dui.load_catalog;
 public import dui.load_flight_recorder;
 public import dui.load_introspect;
 public import dui.load_metrics;

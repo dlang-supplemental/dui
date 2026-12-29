@@ -14,6 +14,7 @@ import dui.display.meter : IndeterminateBar;
 import dui.display.status : StatusIcon, UiStatus;
 import dui.display.text : Label, VectorIcon;
 import dui.icons_lucide;
+import dui.load_catalog;
 import dui.load_metrics;
 import dui.theme;
 import dui.theme_paint;
@@ -372,6 +373,236 @@ Widget LoadIncidentReportCard(
     );
 }
 
+/// Callbacks driving the local trace-daemon report catalog interface (`LoadReportCatalogView`).
+struct LoadReportCatalogActions
+{
+    void delegate(string reportId) @safe onApproveScreenshot;
+    void delegate(string reportId) @safe onRejectScreenshot;
+    void delegate(string reportId, string path) @safe onPreviewScreenshot;
+    void delegate(string reportId) @safe onAugmentReport;
+    void delegate(string reportId) @safe onAssociateAccount;
+    void delegate(string url) @safe onOpenIssueUrl;
+    void delegate() @safe onResyncAccounts;
+    void delegate() @safe onOpenPerfalyzer;
+}
+
+private string attributionBadgeLabel(FaultAttribution a) @safe pure nothrow
+{
+    final switch (a)
+    {
+    case FaultAttribution.appSpecific:            return "App regression";
+    case FaultAttribution.likelyHardwareOrDriver: return "Hardware/Driver shift";
+    case FaultAttribution.systemUnderPressure:    return "System pressure";
+    case FaultAttribution.inconclusive:           return "Inconclusive";
+    }
+}
+
+/// Local trace-daemon UI showing dual machine identity (`installId` + `hardwareProfileHash`),
+/// connected forge accounts for cross-reinstall resync, cached reports, privacy-gated
+/// post-load screenshot approvals, and Perfalyzer handoff on cross-app hardware regressions.
+Widget LoadReportCatalogView(
+    in MachineIdentity identity,
+    in ReportCatalog catalog,
+    LoadReportCatalogActions actions = LoadReportCatalogActions.init
+) @trusted
+{
+    const instShort = identity.installId.length > 12 ? identity.installId[0 .. 12] : identity.installId;
+    const hwShort = identity.currentHardware.profileHash.length > 12
+        ? identity.currentHardware.profileHash[0 .. 12]
+        : identity.currentHardware.profileHash;
+
+    Widget[] idBadges = [
+        Badge("install: " ~ (instShort.length ? instShort : "unset"), BadgeVariant.outline),
+        Badge("hw: " ~ (hwShort.length ? hwShort : "unset"), BadgeVariant.secondary),
+    ];
+    if (identity.changedFields.length)
+        idBadges ~= Badge("hardware changed", BadgeVariant.destructive);
+
+    Widget[] kids = [
+        HStack(
+            VStack(
+                Label("Local Performance Report Catalog", LabelStyle.title2).margin(0),
+                HStack(idBadges).spacing(6).flexWrap(FlexWrap.Wrap).alignItems(AlignItems.Center)
+            ).spacing(4).flexGrow(1).minWidth(0),
+            StyledButton("Resync From Account", ButtonVariant.bordered, actions.onResyncAccounts,
+                actions.onResyncAccounts is null).anchorId("catalog.resync")
+        ).spacing(10).width(Length.percent(100)).alignItems(AlignItems.Center),
+    ];
+
+    if (catalog.hasHardwareRegressionAlert() || (identity.changedFields.length && actions.onOpenPerfalyzer !is null))
+    {
+        string changedTxt = "Hardware/driver profile changed";
+        if (identity.changedFields.length)
+        {
+            changedTxt ~= ": ";
+            foreach (i, f; identity.changedFields)
+            {
+                if (i > 0) changedTxt ~= ", ";
+                changedTxt ~= f;
+            }
+        }
+        changedTxt ~= ". Run Perfalyzer diagnostics to check WHEA-Logger, display/overlay, and driver regressions.";
+        kids ~= hintSurface(
+            VStack(
+                HStack(
+                    StatusIcon(UiStatus.warning, 16f),
+                    Label("Possible Hardware or Driver Regression", LabelStyle.headline).margin(0)
+                ).spacing(6).alignItems(AlignItems.Center),
+                Label(changedTxt, LabelStyle.caption).wrap(true).width(Length.percent(100)).margin(0),
+                HStack(
+                    StyledButton("Run Perfalyzer Diagnostics", ButtonVariant.secondary,
+                        actions.onOpenPerfalyzer, actions.onOpenPerfalyzer is null)
+                        .anchorId("catalog.perfalyzer")
+                ).width(Length.percent(100))
+            ).spacing(6).padding(12).width(Length.percent(100)).alignItems(AlignItems.Stretch),
+            SurfaceRole.alertWarning, true, 8f
+        );
+    }
+
+    // Connected forge accounts strip (GitHub, GitLab, Bitbucket, Codeberg/Forgejo, SourceHut)
+    Widget[] accBadges;
+    if (catalog.accounts.length)
+    {
+        foreach (ref a; catalog.accounts)
+        {
+            const lbl = a.provider ~ (a.handle.length ? (" @" ~ a.handle) : "")
+                ~ (a.connected ? " (connected)" : "");
+            accBadges ~= Badge(lbl, a.connected ? BadgeVariant.accent : BadgeVariant.outline);
+        }
+    }
+    else
+    {
+        accBadges ~= Label("No forge account linked yet. Connect gh/glab or paste a provider handle to restore reports across reinstalls (GitHub, GitLab, Bitbucket, Codeberg/Forgejo, SourceHut).",
+            LabelStyle.caption).wrap(true).width(Length.percent(100));
+    }
+    kids ~= hintSurface(
+        VStack(
+            Label("Connected VCS Accounts & Cross-Reinstall Sync", LabelStyle.headline).margin(0),
+            HStack(accBadges).spacing(6).flexWrap(FlexWrap.Wrap).alignItems(AlignItems.Center).width(Length.percent(100))
+        ).spacing(6).padding(12).width(Length.percent(100)).alignItems(AlignItems.Stretch),
+        SurfaceRole.card, true, 8f
+    );
+
+    if (!catalog.entries.length)
+    {
+        kids ~= hintSurface(
+            Label("No cached performance reports on this machine yet.", LabelStyle.secondary)
+                .wrap(true).padding(14).width(Length.percent(100)),
+            SurfaceRole.muted, false, 8f
+        );
+    }
+    else
+    {
+        foreach (ref e; catalog.entries)
+        {
+            const rid = e.reportId;
+            const issueUrl = e.publishedIssueUrl;
+            const shotPath = e.screenshotPath;
+
+            Widget[] tags = [
+                Label(e.title.length ? e.title : e.zoneId, LabelStyle.headline).margin(0),
+                Badge(anomalyBadgeText(e.anomalyKind), BadgeVariant.destructive),
+                Badge(attributionBadgeLabel(e.attribution),
+                    e.attribution == FaultAttribution.likelyHardwareOrDriver ? BadgeVariant.destructive : BadgeVariant.outline),
+                Badge(e.submissionStatus, BadgeVariant.secondary),
+            ];
+            if (e.forgeProvider.length && e.forgeProvider != "none")
+                tags ~= Badge(e.forgeProvider, BadgeVariant.outline);
+
+            Widget[] rKids = [
+                HStack(tags).spacing(6).flexWrap(FlexWrap.Wrap).alignItems(AlignItems.Center),
+                Label("App: " ~ (e.appName.length ? e.appName : "unknown")
+                    ~ " · Elapsed: " ~ formatLoadElapsed(e.totalMs)
+                    ~ (e.linkedAccountHandle.length ? (" · Account: @" ~ e.linkedAccountHandle) : ""),
+                    LabelStyle.caption).wrap(true).width(Length.percent(100)),
+            ];
+            if (e.summary.length)
+                rKids ~= Label(e.summary, LabelStyle.secondary).wrap(true).width(Length.percent(100));
+
+            if (issueUrl.length)
+            {
+                const openCb = actions.onOpenIssueUrl;
+                rKids ~= HStack(
+                    VectorIcon(lucideExternalLink(), 12f),
+                    Hyperlink("Open published issue", () @safe {
+                        if (openCb !is null) openCb(issueUrl);
+                    }, LabelStyle.caption, true)
+                ).spacing(5).alignItems(AlignItems.Center);
+            }
+
+            if (e.screenshotState == ScreenshotApprovalState.pendingApproval)
+            {
+                const appCb = actions.onApproveScreenshot;
+                const rejCb = actions.onRejectScreenshot;
+                const prvCb = actions.onPreviewScreenshot;
+                Widget[] shotBtns = [
+                    StyledButton("Approve & Attach Screenshot", ButtonVariant.accent, () @safe {
+                        if (appCb !is null) appCb(rid);
+                    }, appCb is null).anchorId("catalog.approve." ~ rid),
+                    StyledButton("Discard Screenshot", ButtonVariant.destructive, () @safe {
+                        if (rejCb !is null) rejCb(rid);
+                    }, rejCb is null).anchorId("catalog.reject." ~ rid),
+                ];
+                if (prvCb !is null && shotPath.length)
+                {
+                    shotBtns ~= StyledButton("Preview", ButtonVariant.bordered, () @safe {
+                        prvCb(rid, shotPath);
+                    }).anchorId("catalog.preview." ~ rid);
+                }
+                rKids ~= hintSurface(
+                    VStack(
+                        Label("Quarantined post-load screenshot", LabelStyle.headline).margin(0),
+                        Label("Captured after the loading screen disappeared. Not uploaded until approved.",
+                            LabelStyle.caption).wrap(true).width(Length.percent(100)).margin(0),
+                        HStack(shotBtns).spacing(6).flexWrap(FlexWrap.Wrap).width(Length.percent(100))
+                    ).spacing(6).padding(10).width(Length.percent(100)).alignItems(AlignItems.Stretch),
+                    SurfaceRole.alertInfo, true, 8f
+                );
+            }
+            else if (e.screenshotState == ScreenshotApprovalState.approved)
+            {
+                rKids ~= Badge("Screenshot approved for upload", BadgeVariant.accent);
+            }
+
+            if (e.userNotes.length)
+            {
+                Widget[] notes;
+                foreach (n; e.userNotes)
+                    notes ~= Label("Note: " ~ n, LabelStyle.caption).wrap(true).width(Length.percent(100));
+                rKids ~= hintSurface(
+                    VStack(notes).spacing(2).paddingXY(8, 6).width(Length.percent(100)).alignItems(AlignItems.Stretch),
+                    SurfaceRole.muted, false, 6f
+                );
+            }
+
+            Widget[] actRow;
+            if (actions.onAugmentReport !is null)
+            {
+                const augCb = actions.onAugmentReport;
+                actRow ~= StyledButton("Add Feedback", ButtonVariant.bordered, () @safe {
+                    augCb(rid);
+                }).anchorId("catalog.augment." ~ rid);
+            }
+            if (actions.onAssociateAccount !is null)
+            {
+                const assocCb = actions.onAssociateAccount;
+                actRow ~= StyledButton("Associate With Account", ButtonVariant.plain, () @safe {
+                    assocCb(rid);
+                }).anchorId("catalog.associate." ~ rid);
+            }
+            if (actRow.length)
+                rKids ~= HStack(actRow).spacing(6).flexWrap(FlexWrap.Wrap).width(Length.percent(100));
+
+            kids ~= hintSurface(
+                VStack(rKids).spacing(6).padding(14).width(Length.percent(100)).alignItems(AlignItems.Stretch),
+                SurfaceRole.card, true, 10f
+            );
+        }
+    }
+
+    return VStack(kids).spacing(12).padding(14).width(Length.percent(100)).alignItems(AlignItems.Stretch);
+}
+
 // ---------------------------------------------------------------------------
 // Unit tests
 // ---------------------------------------------------------------------------
@@ -490,6 +721,69 @@ unittest
             app.tap(n.x + n.w * 0.5f, n.y + n.h * 0.5f);
     }
     assert(reported && copied && dismissed);
+
+    app.theme.reset(ThemeMode.dark);
+    app.frame();
+    auto issues = auditLayout(app.dew.ui.store, app.dew.root, app.dew.list);
+    foreach (ref iss; issues)
+        assert(iss.kind != LayoutIssueKind.textOverflowRight, iss.detail);
+}
+
+unittest
+{
+    import dew.inspect : auditLayout, LayoutIssueKind;
+    import dui.app : DuiApp;
+
+    MachineIdentity id;
+    id.installId = "12345678-1234-4123-8123-1234567890ab";
+    id.currentHardware.profileHash = "abcdef0123456789";
+    id.changedFields = ["gpu_driver"];
+
+    ReportCatalog cat;
+    cat.accounts ~= ForgeAccountLink("github", "github.com", "amdphreak", "gh-cli", true);
+
+    CachedReportEntry r;
+    r.reportId = "rpt-1";
+    r.appName = "sec-ui";
+    r.zoneId = "history";
+    r.title = "Protection History";
+    r.anomalyKind = AnomalyKind.uiHang;
+    r.attribution = FaultAttribution.likelyHardwareOrDriver;
+    r.submissionStatus = "submitted";
+    r.forgeProvider = "github";
+    r.publishedIssueUrl = "https://github.com/acme/sec-ui/issues/42";
+    r.totalMs = 4500;
+    r.screenshotPath = "quarantine/history.png";
+    r.screenshotState = ScreenshotApprovalState.pendingApproval;
+    r.summary = "Stalled 4.5s after driver update.";
+    cat.upsert(r);
+
+    bool approved, rejected, resynced, openedPerf, openedIssue, augmented;
+    LoadReportCatalogActions acts;
+    acts.onApproveScreenshot = (string) @safe { approved = true; };
+    acts.onRejectScreenshot = (string) @safe { rejected = true; };
+    acts.onResyncAccounts = () @safe { resynced = true; };
+    acts.onOpenPerfalyzer = () @safe { openedPerf = true; };
+    acts.onOpenIssueUrl = (string) @safe { openedIssue = true; };
+    acts.onAugmentReport = (string) @safe { augmented = true; };
+
+    DuiApp app;
+    app.init((ref UiBuilder ui) => LoadReportCatalogView(id, cat, acts),
+        new SoftwareBackend(820, 720));
+    app.dew.resize(820, 720);
+    app.frame();
+
+    foreach (ref n; app.dew.ui.store.nodes)
+    {
+        if (n.kind != NodeKind.Button) continue;
+        if (n.text == "Approve & Attach Screenshot") app.tap(n.x + n.w * 0.5f, n.y + n.h * 0.5f);
+        else if (n.text == "Discard Screenshot") app.tap(n.x + n.w * 0.5f, n.y + n.h * 0.5f);
+        else if (n.text == "Resync From Account") app.tap(n.x + n.w * 0.5f, n.y + n.h * 0.5f);
+        else if (n.text == "Run Perfalyzer Diagnostics") app.tap(n.x + n.w * 0.5f, n.y + n.h * 0.5f);
+        else if (n.text == "Open published issue") app.tap(n.x + n.w * 0.5f, n.y + n.h * 0.5f);
+        else if (n.text == "Add Feedback") app.tap(n.x + n.w * 0.5f, n.y + n.h * 0.5f);
+    }
+    assert(approved && rejected && resynced && openedPerf && openedIssue && augmented);
 
     app.theme.reset(ThemeMode.dark);
     app.frame();

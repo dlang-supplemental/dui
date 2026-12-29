@@ -814,12 +814,37 @@ ProjectLoadAnalysisResult analyzeProjectLoadMetrics(
     res.metricsPath = buildPath(projectRoot, ".dui", "load-metrics.kdl");
     res.advisoryPath = buildPath(projectRoot, ".dui", "load-advisory.kdl");
 
-    // 1. Read VCS metadata if allowed
+    // 1. Read VCS metadata if allowed (Git, Jujutsu, Mercurial)
     const gitCfgPath = buildPath(projectRoot, ".git", "config");
+    const jjGitCfgPath = buildPath(projectRoot, ".jj", "repo", "store", "git", "config");
+    const hgRcPath = buildPath(projectRoot, ".hg", "hgrc");
     if (allowVcsMetadata && exists(gitCfgPath))
     {
         try
             res.vcs = parseGitConfigVcsMetadata(readText(gitCfgPath), true);
+        catch (Exception)
+        {
+        }
+    }
+    else if (allowVcsMetadata && exists(jjGitCfgPath))
+    {
+        try
+        {
+            res.vcs = parseGitConfigVcsMetadata(readText(jjGitCfgPath), true);
+            if (res.vcs.repoUrl.length)
+            {
+                res.vcs.vcsKind = VcsKind.jujutsu;
+                res.vcs.source = "jj-git-config";
+            }
+        }
+        catch (Exception)
+        {
+        }
+    }
+    else if (allowVcsMetadata && exists(hgRcPath))
+    {
+        try
+            res.vcs = parseMercurialHgrcVcsMetadata(readText(hgRcPath), true);
         catch (Exception)
         {
         }
@@ -1061,4 +1086,30 @@ int parseXml() {
     assert(g1.length == 3);
     assert(computeSubtreeFingerprint("history", g1) == computeSubtreeFingerprint("history", gC));
     assert(computeSubtreeFingerprint("history", g1) != computeSubtreeFingerprint("history", g2));
+}
+
+unittest
+{
+    // Multi-VCS discovery: Mercurial `.hg/hgrc` with Bitbucket remote
+    import std.exception : collectException;
+    import std.file : rmdirRecurse, tempDir;
+    import std.process : thisProcessID;
+    import std.conv : to;
+
+    const root = buildPath(tempDir, "dui_hg_test_" ~ to!string(thisProcessID));
+    scope (exit)
+    {
+        if (exists(root))
+            collectException(rmdirRecurse(root));
+    }
+    mkdirRecurse(buildPath(root, ".hg"));
+    mkdirRecurse(buildPath(root, "source"));
+    write(buildPath(root, ".hg", "hgrc"), "[paths]\ndefault = ssh://hg@bitbucket.org/acme/hg-app\n");
+    write(buildPath(root, "source", "app.d"), "@dataZone(\"home\", \"Home\")\nvoid loadHome() {}\n");
+
+    auto res = analyzeProjectLoadMetrics(root, "source", true, false);
+    assert(res.vcs.vcsKind == VcsKind.mercurial);
+    assert(res.vcs.hostKind == "bitbucket");
+    assert(res.vcs.repoUrl == "https://bitbucket.org/acme/hg-app");
+    assert(res.vcs.issuesUrl == "https://bitbucket.org/acme/hg-app/issues");
 }

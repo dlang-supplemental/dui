@@ -89,6 +89,92 @@ enum LoadingScope : ubyte
     componentSlot,
 }
 
+/// Supported local Version Control Systems for repository metadata discovery.
+enum VcsKind : ubyte
+{
+    none,
+    git,
+    mercurial,
+    jujutsu,
+    subversion,
+    fossil,
+}
+
+/// Human-readable VCS kind string.
+string vcsKindName(VcsKind k) @safe pure nothrow
+{
+    final switch (k)
+    {
+    case VcsKind.none:       return "none";
+    case VcsKind.git:        return "git";
+    case VcsKind.mercurial:  return "mercurial";
+    case VcsKind.jujutsu:    return "jujutsu";
+    case VcsKind.subversion: return "subversion";
+    case VcsKind.fossil:     return "fossil";
+    }
+}
+
+/// Parse a `VcsKind` string from KDL/JSON.
+VcsKind parseVcsKind(string s) @safe pure nothrow
+{
+    switch (asciiLower(s.strip))
+    {
+    case "git":        return VcsKind.git;
+    case "mercurial":
+    case "hg":         return VcsKind.mercurial;
+    case "jujutsu":
+    case "jj":         return VcsKind.jujutsu;
+    case "subversion":
+    case "svn":        return VcsKind.subversion;
+    case "fossil":     return VcsKind.fossil;
+    default:           return VcsKind.none;
+    }
+}
+
+/// How slow-load feedback reports are submitted (always respects user privacy toggles).
+enum FeedbackSubmissionMode : ubyte
+{
+    /// Prompt the user before sending any report.
+    promptUser,
+    /// Developer opts into automatic submission of redacted telemetry (screenshots remain strictly quarantined!).
+    autoSubmitWithAugment,
+}
+
+/// Privacy approval lifecycle for a locally captured post-load screenshot.
+enum ScreenshotApprovalState : ubyte
+{
+    none,
+    pendingApproval,
+    approved,
+    rejected,
+}
+
+/// Human-readable screenshot approval state string.
+string screenshotApprovalName(ScreenshotApprovalState s) @safe pure nothrow
+{
+    final switch (s)
+    {
+    case ScreenshotApprovalState.none:            return "none";
+    case ScreenshotApprovalState.pendingApproval: return "pending-approval";
+    case ScreenshotApprovalState.approved:        return "approved";
+    case ScreenshotApprovalState.rejected:        return "rejected";
+    }
+}
+
+/// Parse a `ScreenshotApprovalState` string from KDL/JSON.
+ScreenshotApprovalState parseScreenshotApproval(string s) @safe pure nothrow
+{
+    switch (asciiLower(s.strip))
+    {
+    case "pending-approval":
+    case "pendingapproval":
+    case "pending":  return ScreenshotApprovalState.pendingApproval;
+    case "approved": return ScreenshotApprovalState.approved;
+    case "rejected": return ScreenshotApprovalState.rejected;
+    default:         return ScreenshotApprovalState.none;
+    }
+}
+
 /// One concise step line displayed inside a contextual loading screen.
 struct LoadStep
 {
@@ -197,6 +283,10 @@ struct SlowLoadPolicy
     bool autoInsertWhenUnaddressed = true;
     /// Allow compile-time/runtime embedding of sanitized VCS repository URLs (no credentials/tokens).
     bool allowVcsMetadata = true;
+    /// Submission mode (even in `autoSubmitWithAugment`, screenshots are NEVER uploaded without explicit approval).
+    FeedbackSubmissionMode submissionMode = FeedbackSubmissionMode.promptUser;
+    /// Capture an in-app framebuffer PNG strictly AFTER the loading overlay disappears (quarantined locally).
+    bool capturePostLoadScreenshot = true;
     /// Rolling window size stored per zone.
     uint maxRecentSamples = 20;
     /// Maximum concise step lines shown simultaneously inside the loading screen.
@@ -208,9 +298,10 @@ struct VcsRepoMetadata
 {
     string repoUrl;
     string issuesUrl;
-    string hostKind = "none"; /// "github" | "gitlab" | "codeberg" | "generic" | "none"
-    string source = "none";   /// "git-config" | "dub-metadata" | "override" | "disabled" | "none"
+    string hostKind = "none"; /// "github" | "gitlab" | "bitbucket" | "codeberg" | "gitea" | "forgejo" | "sourcehut" | "azure-devops" | "generic" | "none"
+    string source = "none";   /// "git-config" | "hg-hgrc" | "jj-git-config" | "dub-metadata" | "override" | "disabled" | "none"
     bool allowed = true;
+    VcsKind vcsKind = VcsKind.none;
 }
 
 /// Result of reconciling historical metrics against a new call/dependency graph.
@@ -864,6 +955,8 @@ string sanitizeVcsRepoUrl(string rawUrl) @safe pure nothrow
         pathPart = pathPart[0 .. $ - 1];
     if (pathPart.length > 4 && asciiLower(pathPart[$ - 4 .. $]) == ".git")
         pathPart = pathPart[0 .. $ - 4];
+    else if (pathPart.length > 3 && asciiLower(pathPart[$ - 3 .. $]) == ".hg")
+        pathPart = pathPart[0 .. $ - 3];
     while (pathPart.length && pathPart[$ - 1] == '/')
         pathPart = pathPart[0 .. $ - 1];
     if (pathPart.length <= 1)
@@ -872,7 +965,8 @@ string sanitizeVcsRepoUrl(string rawUrl) @safe pure nothrow
     return u[0 .. postScheme] ~ "://" ~ hostPart ~ pathPart;
 }
 
-/// Classify a sanitized VCS host (`github`, `gitlab`, `codeberg`, `generic`, or `none`).
+/// Classify a sanitized VCS host (`github`, `gitlab`, `bitbucket`, `codeberg`, `gitea`,
+/// `forgejo`, `sourcehut`, `azure-devops`, `generic`, or `none`).
 string classifyVcsHost(string cleanRepoUrl) @safe pure nothrow
 {
     if (!cleanRepoUrl.length)
@@ -887,21 +981,44 @@ string classifyVcsHost(string cleanRepoUrl) @safe pure nothrow
         return "github";
     if (host == "gitlab.com" || host.startsWith("gitlab."))
         return "gitlab";
+    if (host == "bitbucket.org" || host.startsWith("bitbucket."))
+        return "bitbucket";
     if (host == "codeberg.org")
         return "codeberg";
+    if (host.startsWith("gitea.") || host.indexOf(".gitea.") >= 0)
+        return "gitea";
+    if (host.startsWith("forgejo.") || host.indexOf(".forgejo.") >= 0)
+        return "forgejo";
+    if (host == "git.sr.ht" || host == "hg.sr.ht" || host == "todo.sr.ht" || host.startsWith("sr.ht"))
+        return "sourcehut";
+    if (host == "dev.azure.com" || host.indexOf("visualstudio.com") >= 0)
+        return "azure-devops";
     return "generic";
 }
 
-/// Derive a direct issue-reporting URL from a sanitized repository URL.
+/// Derive a direct issue-reporting URL from a sanitized repository URL across major & minor forges.
 string deriveIssueReportUrl(string cleanRepoUrl) @safe pure nothrow
 {
     if (!cleanRepoUrl.length)
         return "";
     const kind = classifyVcsHost(cleanRepoUrl);
-    if (kind == "github" || kind == "codeberg")
+    if (kind == "github" || kind == "bitbucket" || kind == "codeberg" || kind == "gitea" || kind == "forgejo")
         return cleanRepoUrl ~ "/issues";
     if (kind == "gitlab")
         return cleanRepoUrl ~ "/-/issues";
+    if (kind == "sourcehut")
+    {
+        // Rewrite https://git.sr.ht/~user/repo or https://hg.sr.ht/~user/repo -> https://todo.sr.ht/~user/repo
+        const s = cleanRepoUrl.indexOf("://");
+        if (s >= 0)
+        {
+            const rest = cleanRepoUrl[s + 3 .. $];
+            const sl = rest.indexOf('/');
+            if (sl > 0)
+                return cleanRepoUrl[0 .. s] ~ "://todo.sr.ht" ~ rest[sl .. $];
+        }
+        return cleanRepoUrl;
+    }
     return cleanRepoUrl;
 }
 
@@ -950,6 +1067,7 @@ VcsRepoMetadata parseGitConfigVcsMetadata(string gitConfigText, bool allow = tru
                 meta.issuesUrl = deriveIssueReportUrl(clean);
                 meta.hostKind = classifyVcsHost(clean);
                 meta.source = "git-config";
+                meta.vcsKind = VcsKind.git;
                 return meta;
             }
             fallbackUrl = clean;
@@ -962,8 +1080,119 @@ VcsRepoMetadata parseGitConfigVcsMetadata(string gitConfigText, bool allow = tru
         meta.issuesUrl = deriveIssueReportUrl(fallbackUrl);
         meta.hostKind = classifyVcsHost(fallbackUrl);
         meta.source = "git-config";
+        meta.vcsKind = VcsKind.git;
     }
     return meta;
+}
+
+/// Parse Mercurial `.hg/hgrc` text (runtime or CTFE) and extract sanitized VCS metadata.
+VcsRepoMetadata parseMercurialHgrcVcsMetadata(string hgrcText, bool allow = true,
+    string pathKey = "default") @safe pure nothrow
+{
+    VcsRepoMetadata meta;
+    meta.allowed = allow;
+    if (!allow)
+    {
+        meta.source = "disabled";
+        return meta;
+    }
+
+    bool inPaths = false;
+    string fallbackUrl;
+    foreach (rawLine; hgrcText.splitLines)
+    {
+        auto line = rawLine.strip;
+        if (!line.length || line[0] == '#' || line[0] == ';')
+            continue;
+        if (line[0] == '[')
+        {
+            inPaths = (asciiLower(line) == "[paths]");
+            continue;
+        }
+        if (!inPaths)
+            continue;
+        const eq = line.indexOf('=');
+        if (eq <= 0)
+            continue;
+        const key = asciiLower(line[0 .. eq].strip);
+        const clean = sanitizeVcsRepoUrl(line[eq + 1 .. $]);
+        if (!clean.length)
+            continue;
+        if (key == asciiLower(pathKey))
+        {
+            meta.repoUrl = clean;
+            meta.issuesUrl = deriveIssueReportUrl(clean);
+            meta.hostKind = classifyVcsHost(clean);
+            meta.source = "hg-hgrc";
+            meta.vcsKind = VcsKind.mercurial;
+            return meta;
+        }
+        if ((key == "default-push" || key == "default" || !fallbackUrl.length))
+            fallbackUrl = clean;
+    }
+
+    if (fallbackUrl.length)
+    {
+        meta.repoUrl = fallbackUrl;
+        meta.issuesUrl = deriveIssueReportUrl(fallbackUrl);
+        meta.hostKind = classifyVcsHost(fallbackUrl);
+        meta.source = "hg-hgrc";
+        meta.vcsKind = VcsKind.mercurial;
+    }
+    return meta;
+}
+
+/// Parsed non-PII telemetry marker embedded in published forge issue bodies/comments.
+struct ParsedTelemetryMarker
+{
+    bool valid;
+    string reportId;
+    string installShort;
+    string hwShort;
+}
+
+/// Format a compact, non-PII HTML comment marker linking a forge issue back to a local report
+/// so cross-reinstall account resync can restore and associate reports accurately.
+string formatTelemetryIssueMarker(string reportId, string installId, string hardwareProfileHash) @safe pure nothrow
+{
+    const instShort = installId.length > 12 ? installId[0 .. 12] : installId;
+    const hwShort = hardwareProfileHash.length > 12 ? hardwareProfileHash[0 .. 12] : hardwareProfileHash;
+    return "<!-- dui-telemetry: report=" ~ reportId
+        ~ " install=" ~ instShort
+        ~ " hw=" ~ hwShort ~ " -->";
+}
+
+private string extractMarkerField(string slice, string key) @safe pure nothrow
+{
+    const pat = key ~ "=";
+    const idx = slice.indexOf(pat);
+    if (idx < 0)
+        return "";
+    const start = idx + pat.length;
+    size_t end = start;
+    while (end < slice.length && slice[end] != ' ' && slice[end] != '\t' && slice[end] != '\r' && slice[end] != '\n')
+        end++;
+    return slice[start .. end];
+}
+
+/// Parse a `<!-- dui-telemetry: ... -->` marker from a remote forge issue body or comment.
+ParsedTelemetryMarker parseTelemetryIssueMarker(string text) @safe pure nothrow
+{
+    ParsedTelemetryMarker m;
+    const startTag = "<!-- dui-telemetry:";
+    const s = text.indexOf(startTag);
+    if (s < 0)
+        return m;
+    const bodyStart = s + startTag.length;
+    const e = text[bodyStart .. $].indexOf("-->");
+    if (e < 0)
+        return m;
+    const inner = text[bodyStart .. bodyStart + e].strip;
+    m.reportId = extractMarkerField(inner, "report");
+    m.installShort = extractMarkerField(inner, "install");
+    m.hwShort = extractMarkerField(inner, "hw");
+    m.valid = m.reportId.length > 0;
+    return m;
 }
 
 // ---------------------------------------------------------------------------
@@ -1178,6 +1407,8 @@ string formatLoadMetricsKdl(const ref LoadMetricsStore store) @safe pure nothrow
             o ~= "    host-kind \"" ~ escapeKdlString(store.vcs.hostKind) ~ "\"\n";
         if (store.vcs.source.length)
             o ~= "    source \"" ~ escapeKdlString(store.vcs.source) ~ "\"\n";
+        if (store.vcs.vcsKind != VcsKind.none)
+            o ~= "    vcs-kind \"" ~ vcsKindName(store.vcs.vcsKind) ~ "\"\n";
         o ~= "}\n";
     }
     foreach (ref st; store.stats)
@@ -1340,6 +1571,7 @@ void parseLoadMetricsKdl(string text, ref LoadMetricsStore store) @safe pure not
             else if (key == "issues-url") store.vcs.issuesUrl = sanitizeVcsRepoUrl(unescapeKdlString(val));
             else if (key == "host-kind") store.vcs.hostKind = unescapeKdlString(val);
             else if (key == "source") store.vcs.source = unescapeKdlString(val);
+            else if (key == "vcs-kind") store.vcs.vcsKind = parseVcsKind(unescapeKdlString(val));
             break;
         case Section.zone:
             if (curIdx >= store.stats.length)
@@ -1569,10 +1801,12 @@ string buildPrefilledIssueUrl(const ref SlowLoadIncident inc) @safe pure nothrow
     }
 
     const host = inc.vcs.hostKind.length ? inc.vcs.hostKind : classifyVcsHost(inc.vcs.repoUrl);
-    if (host == "github" || host == "codeberg")
+    if (host == "github" || host == "codeberg" || host == "gitea" || host == "forgejo")
         return base ~ "/new?title=" ~ percentEncodeQuery(title) ~ "&body=" ~ percentEncodeQuery(body_);
     if (host == "gitlab")
         return base ~ "/new?issue[title]=" ~ percentEncodeQuery(title) ~ "&issue[description]=" ~ percentEncodeQuery(body_);
+    if (host == "bitbucket")
+        return base ~ "/new?title=" ~ percentEncodeQuery(title) ~ "&content=" ~ percentEncodeQuery(body_);
     return base;
 }
 
@@ -2417,4 +2651,39 @@ unittest
     assert(formatLoadElapsed(420) == "420ms");
     assert(formatLoadElapsed(2400) == "2.4s");
     assert(formatLoadElapsed(67000) == "1m 07s");
+}
+
+unittest
+{
+    // Multi-VCS (Mercurial .hg/hgrc, Jujutsu) & multi-forge (Bitbucket, SourceHut, Gitea, Forgejo, Azure DevOps)
+    assert(sanitizeVcsRepoUrl("hg@bitbucket.org:team/my-app.hg") == "https://bitbucket.org/team/my-app");
+    assert(sanitizeVcsRepoUrl("ssh://hg@bitbucket.org/team/my-app") == "https://bitbucket.org/team/my-app");
+    assert(sanitizeVcsRepoUrl("ssh://git@git.sr.ht/~alice/tool") == "https://git.sr.ht/~alice/tool");
+    assert(classifyVcsHost("https://bitbucket.org/team/my-app") == "bitbucket");
+    assert(classifyVcsHost("https://git.sr.ht/~alice/tool") == "sourcehut");
+    assert(classifyVcsHost("https://hg.sr.ht/~alice/tool") == "sourcehut");
+    assert(classifyVcsHost("https://gitea.example.com/org/repo") == "gitea");
+    assert(classifyVcsHost("https://forgejo.example.org/org/repo") == "forgejo");
+    assert(classifyVcsHost("https://dev.azure.com/org/proj/_git/repo") == "azure-devops");
+
+    assert(deriveIssueReportUrl("https://bitbucket.org/team/my-app") == "https://bitbucket.org/team/my-app/issues");
+    assert(deriveIssueReportUrl("https://git.sr.ht/~alice/tool") == "https://todo.sr.ht/~alice/tool");
+    assert(deriveIssueReportUrl("https://hg.sr.ht/~alice/tool") == "https://todo.sr.ht/~alice/tool");
+
+    enum hgrc = `[paths]
+default = ssh://hg@bitbucket.org/acme/security-hg
+`;
+    enum ctHg = parseMercurialHgrcVcsMetadata(hgrc, true);
+    static assert(ctHg.vcsKind == VcsKind.mercurial);
+    static assert(ctHg.hostKind == "bitbucket");
+    static assert(ctHg.repoUrl == "https://bitbucket.org/acme/security-hg");
+    static assert(ctHg.issuesUrl == "https://bitbucket.org/acme/security-hg/issues");
+
+    // Telemetry marker round-trip (non-PII cross-reinstall association)
+    const marker = formatTelemetryIssueMarker("rpt-42", "inst-1234567890abcdef", "hw-deadbeef998877");
+    const parsed = parseTelemetryIssueMarker("Some issue description\n" ~ marker ~ "\nMore text");
+    assert(parsed.valid);
+    assert(parsed.reportId == "rpt-42");
+    assert(parsed.installShort == "inst-1234567");
+    assert(parsed.hwShort == "hw-deadbeef9");
 }

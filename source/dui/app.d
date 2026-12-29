@@ -4,6 +4,7 @@ module dui.app;
 import dew;
 import dew.layout;
 import dew.inspect;
+import dew.screenshot : encodeRgbaToPng, ScreenshotBackend;
 import dui.anim;
 import dui.ink;
 import dui.layout.disclosure : componentAnims, revealAnimating;
@@ -133,7 +134,20 @@ struct DuiApp
     void delegate(string url) @safe onOpenLoadReportUrl;
     /// Optional per-process mmap flight recorder; when attached, `themedFrame()` pulses its UI heartbeat.
     LiveFlightRecorder* liveRecorder;
+    /// Optional callback invoked with an encoded PNG of the app's own framebuffer strictly
+    /// *after* the loading overlay disappears (quarantined locally pending user approval).
+    void delegate(string zoneId, ubyte[] pngBytes, uint w, uint h) @safe onPostLoadScreenshot;
+    private string _pendingShotZone;
+    private uint _pendingShotFrames;
     private float _autoReportX, _autoReportY, _autoReportW, _autoReportH;
+
+    /// Arm a one-shot post-load screenshot capture that waits until all automatic loading
+    /// overlays clear and `delayCleanFrames` clean frames have rendered.
+    void armPostLoadScreenshot(string zoneId, uint delayCleanFrames = 1) @safe @nogc nothrow
+    {
+        _pendingShotZone = zoneId;
+        _pendingShotFrames = delayCleanFrames > 0 ? delayCleanFrames : 1;
+    }
     private string _autoReportUrl;
 
     /// Set the non-static data-zone rectangle used to center automatic contextual loading overlays.
@@ -371,6 +385,28 @@ struct DuiApp
         dew.list.applyContentScale(dew.effectiveScale);
         if (dew.backend !is null)
             dew.backend.present(dew.list, cast(uint) dew.physicalWidth, cast(uint) dew.physicalHeight);
+
+        if (_pendingShotFrames > 0 && onPostLoadScreenshot !is null
+            && !loadRegistry.hasActiveAutoOverlay())
+        {
+            _pendingShotFrames--;
+            if (_pendingShotFrames == 0)
+            {
+                const shotZone = _pendingShotZone;
+                _pendingShotZone = null;
+                if (auto sb = cast(ScreenshotBackend) dew.backend)
+                {
+                    ubyte[] rgba;
+                    uint sw, sh;
+                    if (sb.captureRgba(rgba, sw, sh) && rgba.length)
+                    {
+                        auto png = encodeRgbaToPng(rgba, sw, sh);
+                        if (png.length)
+                            onPostLoadScreenshot(shotZone, png, sw, sh);
+                    }
+                }
+            }
+        }
     }
 
     private void paintAutoLoadOverlay() @safe
@@ -999,4 +1035,44 @@ unittest
         if (cmd.op == DrawOp.TextRun && cmd.text == "Performance notice — automatic loading screen")
             sawWarnAfterFinish = true;
     assert(!sawWarnAfterFinish);
+}
+
+unittest
+{
+    // Post-clear screenshot waits until automatic loading overlay disappears before capturing PNG.
+    ubyte[] capturedPng;
+    string capturedZone;
+    uint capturedW, capturedH;
+
+    DuiApp app;
+    app.loadRegistry.policy.delayShowMs = 100;
+    app.loadRegistry.policy.slowThresholdMs = 1000;
+    app.loadRegistry.policy.minSamples = 3;
+    foreach (_; 0 .. 3)
+        app.loadRegistry.recordMeasured("history", 5000, null, false, "Protection History");
+
+    app.onPostLoadScreenshot = (string zoneId, ubyte[] png, uint w, uint h) @safe {
+        capturedZone = zoneId;
+        capturedPng = png;
+        capturedW = w;
+        capturedH = h;
+    };
+
+    app.init((ref UiBuilder ui) => Text("Loaded Content"), new SoftwareBackend(160, 120));
+    app.dew.resize(160, 120);
+    app.loadRegistry.beginTrace("history", "Protection History", LoadingScope.dataZone, false);
+    app.loadRegistry.setTraceElapsedForTest("history", 1500);
+    app.armPostLoadScreenshot("history", 1);
+
+    // Frame while overlay is active MUST NOT capture the loading screen!
+    app.frame();
+    assert(capturedPng.length == 0);
+
+    // Once trace finishes and overlay clears, the next clean frame captures a valid PNG!
+    app.loadRegistry.finishTrace("history");
+    app.frame();
+    assert(capturedZone == "history");
+    assert(capturedW == 160 && capturedH == 120);
+    assert(capturedPng.length > 32);
+    assert(capturedPng[0 .. 8] == [0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A]);
 }

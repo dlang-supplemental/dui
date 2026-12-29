@@ -1,38 +1,55 @@
 /// Standalone local stats & hang/crash flight-recorder daemon prototype for DUI apps.
 ///
 /// Usage:
-///   dui-statsd [--live-dir=<dir>] [--out-dir=<dir>] [--hang-ms=3000]
-///              [--slow-ms=1000] [--cooldown-sec=300] [--interval-ms=500]
-///              [--format=zip|tar.zst] [--notify-cmd=<cmd>] [--once]
+///   dui-statsd [--live-dir=<dir>] [--out-dir=<dir>] [--catalog=<path>] [--identity=<path>]
+///              [--hang-ms=3000] [--slow-ms=1000] [--cooldown-sec=300] [--interval-ms=500]
+///              [--format=zip|tar.zst] [--auto-submit] [--screenshot=<path>] [--ambient-stress]
+///              [--notify-cmd=<cmd>] [--once]
+///              [--catalog-list] [--approve-screenshot=<id>] [--reject-screenshot=<id>]
+///              [--augment=<id>:<note>] [--resync-gh]
+///              [--associate-gh=<id>:<handle>] [--associate-glab=<id>:<handle>]
 ///
-/// Watches per-process `.ring` memory-mapped flight recorders without requiring RPC from
-/// a frozen app and without debugger/ptrace attachment:
-/// - Dead PID + active traces  -> `crashWhileLoading` incident + redacted bundle + cleanup
-/// - Live PID + stalled UI heartbeat -> `uiHang` incident (cooldown-gated) + redacted bundle
-/// - Completed slow trace -> `chronicSlow` incident + immutable JSONL log + redacted bundle
+/// Clean ecosystem boundary:
+/// - `dui-statsd`: app-semantic traces, quarantined post-clear screenshots, dual machine
+///   identity (`installId` + `hardwareProfileHash`), local report catalog, and forge sync.
+/// - `win-perf-sentinel`: ambient OS-wide lag / disk / commit pressure (`--ambient-stress`).
+/// - `perfalyzer`: deep display/GPU/WHEA hardware forensics (recommended on cross-app shifts).
 module dui_statsd;
 
 import core.thread : Thread;
 import core.time : msecs;
+import dui.load_catalog;
 import dui.load_flight_recorder;
 import dui.load_metrics;
 import std.conv : to;
 import std.file : dirEntries, exists, isDir, mkdirRecurse, remove, SpanMode;
 import std.path : baseName, buildPath;
-import std.process : Config, execute, spawnProcess;
+import std.process : Config, execute;
 import std.stdio : writeln;
-import std.string : endsWith, startsWith;
+import std.string : endsWith, indexOf, startsWith;
 
 private struct StatsdConfig
 {
     string liveDir;
     string outDir;
+    string catalogPath;
+    string identityPath;
+    string screenshotPath;
     uint hangMs = 3000;
     uint slowMs = 1000;
     uint cooldownSec = 300;
     uint intervalMs = 500;
     bool once;
     bool preferZstd;
+    bool autoSubmit;
+    bool ambientStress;
+    bool catalogList;
+    string approveShotId;
+    string rejectShotId;
+    string augmentArg;
+    bool resyncGh;
+    string assocGhArg;
+    string assocGlabArg;
     string notifyCmd;
 }
 
@@ -53,6 +70,8 @@ private void notifyIncident(const ref StatsdConfig cfg, const ref SlowLoadIncide
 private void emitAndBundle(
     const ref StatsdConfig cfg,
     const ref LiveRingSnapshot snap,
+    const ref MachineIdentity identity,
+    ref ReportCatalog catalog,
     SlowLoadIncident inc,
     ref ulong[string] lastEmitSec,
     ulong nowSec)
@@ -88,15 +107,71 @@ private void emitAndBundle(
     const outBase = buildPath(cfg.outDir, "bundles", slug);
     auto exp = exportLoadIncidentBundle(inc, store, outBase, cfg.preferZstd, &snap);
 
+    const attribution = attributeIncidentFault(inc, identity, catalog.entries, cfg.ambientStress);
+
+    CachedReportEntry entry;
+    entry.reportId = slug;
+    entry.appName = inc.appName;
+    entry.zoneId = inc.zoneId;
+    entry.title = inc.title;
+    entry.subtreeHash = inc.subtreeHash;
+    entry.anomalyKind = inc.anomalyKind;
+    entry.totalMs = inc.totalMs;
+    entry.baselineMedianMs = inc.baselineMedianMs;
+    entry.baselineP95Ms = inc.baselineP95Ms;
+    entry.timestampUnix = nowSec;
+    entry.installId = identity.installId;
+    entry.hardwareProfileHash = identity.currentHardware.profileHash;
+    entry.hardwareChangedFields = identity.changedFields.dup;
+    entry.attribution = attribution;
+    entry.submissionStatus = "local-only";
+    entry.forgeProvider = inc.vcs.hostKind;
+    entry.repoUrl = inc.vcs.repoUrl;
+    entry.bundlePath = exp.ok ? exp.path : "";
+    entry.summary = inc.summary;
+    if (cfg.screenshotPath.length)
+    {
+        entry.screenshotPath = cfg.screenshotPath;
+        entry.screenshotState = ScreenshotApprovalState.pendingApproval;
+    }
+    catalog.upsert(entry);
+    saveReportCatalog(catalog, cfg.catalogPath, true);
+
     writeln("[dui-statsd] INCIDENT ", anomalyKindName(inc.anomalyKind),
+        " id=", entry.reportId,
         " app=", inc.appName, " zone=", inc.zoneId,
         " elapsed=", formatLoadElapsed(inc.totalMs),
+        " attribution=", faultAttributionName(attribution),
+        " install=", identity.installId.length > 8 ? identity.installId[0 .. 8] : identity.installId,
+        " hw=", identity.currentHardware.profileHash.length > 8 ? identity.currentHardware.profileHash[0 .. 8] : identity.currentHardware.profileHash,
         " bundle=", exp.ok ? exp.path : ("ERROR:" ~ exp.error));
+
+    if (attribution == FaultAttribution.likelyHardwareOrDriver)
+        writeln("[dui-statsd] HARDWARE_REGRESSION_DETECTED recommend=perfalyzer changed=",
+            identity.changedFields);
+
+    if (entry.screenshotState == ScreenshotApprovalState.pendingApproval)
+        writeln("[dui-statsd] NOTIFY_SCREENSHOT_APPROVAL id=", entry.reportId,
+            " path=", entry.screenshotPath,
+            " note=\"Screenshot quarantined locally until explicitly approved.\"");
+
+    if (cfg.autoSubmit)
+    {
+        const payload = buildPrivacySafeSubmitPayload(entry);
+        writeln("[dui-statsd] AUTO_SUBMIT_PREPARED id=", payload.reportId,
+            " marker=", payload.telemetryMarker,
+            " screenshotAttached=", payload.approvedScreenshotPath.length > 0 ? "true" : "false");
+    }
 
     notifyIncident(cfg, inc, exp.path);
 }
 
-private uint sweepOnce(const ref StatsdConfig cfg, ref ulong[string] lastEmitSec, ref ulong[string] lastCompletedSeq)
+private uint sweepOnce(
+    const ref StatsdConfig cfg,
+    const ref MachineIdentity identity,
+    ref ReportCatalog catalog,
+    ref ulong[string] lastEmitSec,
+    ref ulong[string] lastCompletedSeq)
 {
     uint incidents = 0;
     if (!exists(cfg.liveDir) || !isDir(cfg.liveDir))
@@ -123,7 +198,6 @@ private uint sweepOnce(const ref StatsdConfig cfg, ref ulong[string] lastEmitSec
 
         const bool alive = isProcessAlive(snap.pid);
 
-        // 1. Dead PID with active in-flight traces -> crashWhileLoading
         if (!alive && snap.activeTraces.length > 0)
         {
             foreach (ref tr; snap.activeTraces)
@@ -141,14 +215,13 @@ private uint sweepOnce(const ref StatsdConfig cfg, ref ulong[string] lastEmitSec
                 inc.vcs = vcs;
                 inc.reportUrl = vcs.issuesUrl.length ? vcs.issuesUrl : vcs.repoUrl;
                 inc.summary = inc.title ~ " exited unexpectedly while loading (" ~ formatLoadElapsed(inc.totalMs) ~ ").";
-                emitAndBundle(cfg, snap, inc, lastEmitSec, nowSec);
+                emitAndBundle(cfg, snap, identity, catalog, inc, lastEmitSec, nowSec);
                 incidents++;
             }
             try remove(entry.name); catch (Exception) {}
             continue;
         }
 
-        // 2. Live PID with stalled UI heartbeat -> uiHang
         if (alive && snap.uiHung && snap.activeTraces.length > 0)
         {
             foreach (ref tr; snap.activeTraces)
@@ -166,12 +239,11 @@ private uint sweepOnce(const ref StatsdConfig cfg, ref ulong[string] lastEmitSec
                 inc.vcs = vcs;
                 inc.reportUrl = vcs.issuesUrl.length ? vcs.issuesUrl : vcs.repoUrl;
                 inc.summary = inc.title ~ " stalled the UI thread for " ~ formatLoadElapsed(snap.uiStallMs) ~ ".";
-                emitAndBundle(cfg, snap, inc, lastEmitSec, nowSec);
+                emitAndBundle(cfg, snap, identity, catalog, inc, lastEmitSec, nowSec);
                 incidents++;
             }
         }
 
-        // 3. Completed slow traces
         const string ringKey = baseName(entry.name);
         const ulong prevSeq = lastCompletedSeq.get(ringKey, 0);
         if (snap.lastSeq > prevSeq)
@@ -192,7 +264,7 @@ private uint sweepOnce(const ref StatsdConfig cfg, ref ulong[string] lastEmitSec
                     inc.vcs = vcs;
                     inc.reportUrl = vcs.issuesUrl.length ? vcs.issuesUrl : vcs.repoUrl;
                     inc.summary = inc.title ~ " took " ~ formatLoadElapsed(tr.elapsedMs) ~ ".";
-                    emitAndBundle(cfg, snap, inc, lastEmitSec, nowSec);
+                    emitAndBundle(cfg, snap, identity, catalog, inc, lastEmitSec, nowSec);
                     incidents++;
                 }
             }
@@ -202,31 +274,154 @@ private uint sweepOnce(const ref StatsdConfig cfg, ref ulong[string] lastEmitSec
     return incidents;
 }
 
+private bool splitPair(string arg, out string a, out string b)
+{
+    const colon = arg.indexOf(':');
+    if (colon <= 0 || colon + 1 >= arg.length)
+        return false;
+    a = arg[0 .. colon];
+    b = arg[colon + 1 .. $];
+    return true;
+}
+
 int main(string[] args)
 {
     StatsdConfig cfg;
     cfg.liveDir = defaultLiveRingDir();
     cfg.outDir = buildPath(cfg.liveDir, "incidents");
+    cfg.catalogPath = defaultReportCatalogPath();
+    cfg.identityPath = defaultMachineIdentityPath();
 
     foreach (arg; args[1 .. $])
     {
         if (arg == "--once") cfg.once = true;
+        else if (arg == "--auto-submit") cfg.autoSubmit = true;
+        else if (arg == "--ambient-stress") cfg.ambientStress = true;
+        else if (arg == "--catalog-list") cfg.catalogList = true;
+        else if (arg == "--resync-gh") cfg.resyncGh = true;
         else if (arg == "--format=tar.zst") cfg.preferZstd = true;
         else if (arg == "--format=zip") cfg.preferZstd = false;
         else if (arg.startsWith("--live-dir=")) cfg.liveDir = arg["--live-dir=".length .. $];
         else if (arg.startsWith("--out-dir=")) cfg.outDir = arg["--out-dir=".length .. $];
+        else if (arg.startsWith("--catalog=")) cfg.catalogPath = arg["--catalog=".length .. $];
+        else if (arg.startsWith("--identity=")) cfg.identityPath = arg["--identity=".length .. $];
+        else if (arg.startsWith("--screenshot=")) cfg.screenshotPath = arg["--screenshot=".length .. $];
         else if (arg.startsWith("--hang-ms=")) cfg.hangMs = to!uint(arg["--hang-ms=".length .. $]);
         else if (arg.startsWith("--slow-ms=")) cfg.slowMs = to!uint(arg["--slow-ms=".length .. $]);
         else if (arg.startsWith("--cooldown-sec=")) cfg.cooldownSec = to!uint(arg["--cooldown-sec=".length .. $]);
         else if (arg.startsWith("--interval-ms=")) cfg.intervalMs = to!uint(arg["--interval-ms=".length .. $]);
+        else if (arg.startsWith("--approve-screenshot=")) cfg.approveShotId = arg["--approve-screenshot=".length .. $];
+        else if (arg.startsWith("--reject-screenshot=")) cfg.rejectShotId = arg["--reject-screenshot=".length .. $];
+        else if (arg.startsWith("--augment=")) cfg.augmentArg = arg["--augment=".length .. $];
+        else if (arg.startsWith("--associate-gh=")) cfg.assocGhArg = arg["--associate-gh=".length .. $];
+        else if (arg.startsWith("--associate-glab=")) cfg.assocGlabArg = arg["--associate-glab=".length .. $];
         else if (arg.startsWith("--notify-cmd=")) cfg.notifyCmd = arg["--notify-cmd=".length .. $];
         else if (arg == "--help" || arg == "-h")
         {
-            writeln("Usage: dui-statsd [--live-dir=<dir>] [--out-dir=<dir>] [--hang-ms=3000] "
-                ~ "[--slow-ms=1000] [--cooldown-sec=300] [--interval-ms=500] [--format=zip|tar.zst] "
-                ~ "[--notify-cmd=<cmd>] [--once]");
+            writeln("Usage: dui-statsd [--live-dir=<dir>] [--out-dir=<dir>] [--catalog=<path>] [--identity=<path>] "
+                ~ "[--hang-ms=3000] [--slow-ms=1000] [--cooldown-sec=300] [--interval-ms=500] "
+                ~ "[--format=zip|tar.zst] [--auto-submit] [--screenshot=<path>] [--ambient-stress] "
+                ~ "[--catalog-list] [--approve-screenshot=<id>] [--reject-screenshot=<id>] "
+                ~ "[--augment=<id>:<note>] [--resync-gh] [--associate-gh=<id>:<handle>] "
+                ~ "[--associate-glab=<id>:<handle>] [--notify-cmd=<cmd>] [--once]");
             return 0;
         }
+    }
+
+    auto identity = loadOrCreateMachineIdentity(cfg.identityPath);
+    auto catalog = loadReportCatalog(cfg.catalogPath);
+
+    if (cfg.approveShotId.length)
+    {
+        if (!catalog.approveScreenshot(cfg.approveShotId))
+        {
+            writeln("[dui-statsd] report or screenshot not found: ", cfg.approveShotId);
+            return 1;
+        }
+        saveReportCatalog(catalog, cfg.catalogPath, true);
+        writeln("[dui-statsd] screenshot approved id=", cfg.approveShotId);
+        return 0;
+    }
+
+    if (cfg.rejectShotId.length)
+    {
+        if (!catalog.rejectScreenshot(cfg.rejectShotId, true))
+        {
+            writeln("[dui-statsd] report not found: ", cfg.rejectShotId);
+            return 1;
+        }
+        saveReportCatalog(catalog, cfg.catalogPath, true);
+        writeln("[dui-statsd] screenshot discarded id=", cfg.rejectShotId);
+        return 0;
+    }
+
+    if (cfg.augmentArg.length)
+    {
+        string rid, note;
+        if (!splitPair(cfg.augmentArg, rid, note) || !catalog.appendUserNote(rid, note))
+        {
+            writeln("[dui-statsd] invalid augment argument or unknown report id");
+            return 1;
+        }
+        saveReportCatalog(catalog, cfg.catalogPath, true);
+        writeln("[dui-statsd] note appended id=", rid);
+        return 0;
+    }
+
+    if (cfg.resyncGh)
+    {
+        auto sr = resyncFromGitHubCli(catalog);
+        saveReportCatalog(catalog, cfg.catalogPath, true);
+        writeln("[dui-statsd] resync-gh matched=", sr.matchedExisting,
+            " imported=", sr.importedNew, " associated=", sr.associated,
+            " errors=", sr.errors.length);
+        return sr.errors.length ? 1 : 0;
+    }
+
+    if (cfg.assocGhArg.length)
+    {
+        string rid, handle;
+        if (!splitPair(cfg.assocGhArg, rid, handle) || !associateReportViaGitHubCli(catalog, rid, handle))
+        {
+            writeln("[dui-statsd] associate-gh failed");
+            return 1;
+        }
+        saveReportCatalog(catalog, cfg.catalogPath, true);
+        writeln("[dui-statsd] associated gh report id=", rid, " handle=", handle);
+        return 0;
+    }
+
+    if (cfg.assocGlabArg.length)
+    {
+        string rid, handle;
+        if (!splitPair(cfg.assocGlabArg, rid, handle) || !associateReportViaGitLabCli(catalog, rid, handle))
+        {
+            writeln("[dui-statsd] associate-glab failed");
+            return 1;
+        }
+        saveReportCatalog(catalog, cfg.catalogPath, true);
+        writeln("[dui-statsd] associated glab report id=", rid, " handle=", handle);
+        return 0;
+    }
+
+    if (cfg.catalogList)
+    {
+        writeln("[dui-statsd] installId=", identity.installId,
+            " hwHash=", identity.currentHardware.profileHash,
+            " changedFields=", identity.changedFields.length,
+            " reports=", catalog.entries.length,
+            " pendingScreenshots=", catalog.pendingScreenshotCount());
+        foreach (ref e; catalog.entries)
+        {
+            writeln("  - ", e.reportId,
+                " app=", e.appName,
+                " anomaly=", anomalyKindName(e.anomalyKind),
+                " attribution=", faultAttributionName(e.attribution),
+                " status=", e.submissionStatus,
+                " screenshot=", screenshotApprovalName(e.screenshotState),
+                " notes=", e.userNotes.length);
+        }
+        return 0;
     }
 
     if (!exists(cfg.outDir))
@@ -237,7 +432,7 @@ int main(string[] args)
 
     if (cfg.once)
     {
-        const n = sweepOnce(cfg, lastEmitSec, lastCompletedSeq);
+        const n = sweepOnce(cfg, identity, catalog, lastEmitSec, lastCompletedSeq);
         writeln("[dui-statsd] sweep complete incidents=", n);
         return 0;
     }
@@ -245,7 +440,7 @@ int main(string[] args)
     writeln("[dui-statsd] watching ", cfg.liveDir, " -> ", cfg.outDir);
     while (true)
     {
-        sweepOnce(cfg, lastEmitSec, lastCompletedSeq);
+        sweepOnce(cfg, identity, catalog, lastEmitSec, lastCompletedSeq);
         Thread.sleep(cfg.intervalMs.msecs);
     }
 }
