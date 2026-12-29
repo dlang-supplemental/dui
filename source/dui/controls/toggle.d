@@ -1,13 +1,15 @@
 /// Boolean and exclusive-choice controls: `boundCheckBox`, `TriStateCheckBox`, `SwitchControl`, `RadioButton`, `RadioGroup`.
 module dui.controls.toggle;
 
+import core.time : MonoTime;
 import dew;
 import dew.layout : measureText;
+import dui.anim : Spring1D;
 import dui.display.text : Label, VectorIcon;
 import dui.state;
 import dui.theme;
 import dui.theme_paint;
-import std.algorithm : max;
+import std.algorithm : clamp, max;
 import std.math : ceil;
 
 private ClickHandler makeSelectHandler(State!size_t* statePtr, size_t idx) @trusted
@@ -147,22 +149,88 @@ Widget RadioGroup(const(char)[][] options, ref State!size_t selectedIndex) @trus
     return VStack(rows).spacing(4).width(Length.percent(100)).alignItems(AlignItems.Stretch);
 }
 
-/// shadcn/solid-ui toggle switch bound to `State!bool`.
-Widget SwitchControl(ref State!bool on, const(char)[] label = null) @safe
+private struct SwitchSpringEntry
+{
+    Spring1D progress;
+    MonoTime lastTick;
+    bool hasTick;
+}
+
+private SwitchSpringEntry[size_t] gSwitchSprings;
+
+private float sampleSwitchProgress(size_t key, bool targetOn, out bool animating) @trusted nothrow
+{
+    const float target = targetOn ? 1.0f : 0.0f;
+    const now = MonoTime.currTime;
+    if (auto p = key in gSwitchSprings)
+    {
+        p.progress.setTarget(target, 22.0f, 0.78f);
+        if (!p.progress.settled(0.005f, 0.02f))
+        {
+            float dt = 1.0f / 60.0f;
+            if (p.hasTick)
+            {
+                const usecs = (now - p.lastTick).total!"usecs";
+                dt = usecs > 0 ? cast(float) usecs / 1_000_000.0f : 0.0f;
+            }
+            p.lastTick = now;
+            p.hasTick = true;
+            p.progress.step(dt);
+            animating = !p.progress.settled(0.005f, 0.02f);
+        }
+        else
+        {
+            p.hasTick = false;
+            animating = false;
+        }
+        return clamp(p.progress.value, 0.0f, 1.0f);
+    }
+    SwitchSpringEntry entry;
+    entry.progress.snap(target);
+    gSwitchSprings[key] = entry;
+    animating = false;
+    return target;
+}
+
+/// shadcn/solid-ui toggle switch bound to `State!bool` with spring-animated thumb glide & track fade.
+Widget SwitchControl(ref State!bool on, const(char)[] label = null) @trusted
 {
     const active = on.value;
-    auto thumb = hintSurface(Container().width(14).height(14), SurfaceRole.switchThumb, false, 7);
-    auto track = hintSurface(
-        HStack(active ? Spacer() : Container().width(0), thumb, active ? Container().width(0) : Spacer())
-            .padding(3)
-            .width(36)
-            .height(20)
-            .alignItems(AlignItems.Center)
-            .focusable()
-            .cursor(CursorShape.Pointer)
-            .onClick(() { on = !on.value; }),
-        active ? SurfaceRole.switchTrackOn : SurfaceRole.switchTrackOff,
-        false, 10);
+    bool springActive = false;
+    const float t = sampleSwitchProgress(cast(size_t) &on, active, springActive);
+    auto track = Container()
+        .width(36)
+        .height(20)
+        .focusable()
+        .cursor(CursorShape.Pointer)
+        .onClick(() { on = !on.value; });
+    track = hintCustomPaint(track, (ref DisplayList list, const ref ThemeTokens tokens,
+        float x, float y, float w, float h) @safe
+    {
+        const c = tokens.colors;
+        const float trackRad = h * 0.5f;
+        const ColorRgba trackCol = lerpColor(c.switchTrackOff, c.switchTrackOn, t);
+        list.fillRoundedRect(x, y, w, h, trackRad, trackCol);
+        if (tokens.interaction.springControls)
+        {
+            // Material-style subtle morph: thumb grows slightly as it glides on.
+            const float thumbD = 12.0f + 4.0f * t;
+            const float offCx = x + h * 0.5f;
+            const float onCx = x + w - h * 0.5f;
+            const float cx = offCx + (onCx - offCx) * t;
+            const float cy = y + h * 0.5f;
+            list.fillCircle(cx, cy, thumbD * 0.5f, c.switchThumb);
+        }
+        else
+        {
+            const float pad = 3.0f;
+            const float thumbD = max(8.0f, h - pad * 2.0f);
+            const float tx = x + pad + (w - pad * 2.0f - thumbD) * t;
+            list.fillRoundedRect(tx, y + pad, thumbD, thumbD, thumbD * 0.5f, c.switchThumb);
+        }
+    });
+    if (springActive)
+        track = hintLiveAnimation(track);
 
     if (label.length)
         return HStack(track, Label(label, LabelStyle.body))
@@ -272,4 +340,13 @@ unittest
     const offW = ui.store[off.id].w;
     layoutTree(ui.store, on.id, 400, 40);
     assert(abs(offW - ui.store[on.id].w) < 0.01f);
+
+    // SwitchControl springs smoothly across toggle changes.
+    State!bool sw = State!bool(false);
+    gSwitchSprings.clear();
+    bool anim0;
+    assert(sampleSwitchProgress(cast(size_t) &sw, false, anim0) == 0.0f && !anim0);
+    bool anim1;
+    const mid = sampleSwitchProgress(cast(size_t) &sw, true, anim1);
+    assert(anim1 && mid > 0.0f && mid < 1.0f);
 }

@@ -403,6 +403,18 @@ version (Windows)
                     flushGdi();
                     {
                         const c1 = mapC1(cmd);
+                        static if (__traits(compiles, fillRadialRectRaster(surf, 0f, 0f, 1f, 1f, 0f, 0f, 0f, 1f, 1f, 0, 0, 0, 0, 0, 0, 0, 0)))
+                        {
+                            if (cmd.isRadial)
+                            {
+                                const c2 = mapC2(cmd);
+                                fillRadialRectRaster(surf, cmd.x, cmd.y, cmd.w, cmd.h, 0,
+                                    cmd.radialCenterX, cmd.radialCenterY, cmd.radialRadius, cmd.radialScaleY,
+                                    c1.r, c1.g, c1.b, c1.a,
+                                    c2.r, c2.g, c2.b, c2.a);
+                                break;
+                            }
+                        }
                         if (cmd.hasGradient)
                         {
                             const c2 = mapC2(cmd);
@@ -437,6 +449,24 @@ version (Windows)
                     flushGdi();
                     {
                         const c1 = mapC1(cmd);
+                        static if (__traits(compiles, fillBlurredRoundedRectRaster(surf, 0f, 0f, 1f, 1f, 0f, 1f, 0, 0, 0, 0)))
+                        {
+                            if (cmd.blurStdDev > 0.0f)
+                            {
+                                fillBlurredRoundedRectRaster(surf, cmd.x, cmd.y, cmd.w, cmd.h, cmd.param,
+                                    cmd.blurStdDev, c1.r, c1.g, c1.b, c1.a);
+                                break;
+                            }
+                            if (cmd.isRadial)
+                            {
+                                const c2 = mapC2(cmd);
+                                fillRadialRectRaster(surf, cmd.x, cmd.y, cmd.w, cmd.h, cmd.param,
+                                    cmd.radialCenterX, cmd.radialCenterY, cmd.radialRadius, cmd.radialScaleY,
+                                    c1.r, c1.g, c1.b, c1.a,
+                                    c2.r, c2.g, c2.b, c2.a);
+                                break;
+                            }
+                        }
                         if (cmd.hasGradient)
                         {
                             const c2 = mapC2(cmd);
@@ -454,6 +484,18 @@ version (Windows)
                     flushGdi();
                     {
                         const c1 = mapC1(cmd);
+                        static if (__traits(compiles, fillRadialCircleRaster(surf, 0f, 0f, 1f, 0f, 0f, 1f, 1f, 0, 0, 0, 0, 0, 0, 0, 0)))
+                        {
+                            if (cmd.isRadial)
+                            {
+                                const c2 = mapC2(cmd);
+                                fillRadialCircleRaster(surf, cmd.x, cmd.y, cmd.param,
+                                    cmd.radialCenterX, cmd.radialCenterY, cmd.radialRadius, cmd.radialScaleY,
+                                    c1.r, c1.g, c1.b, c1.a,
+                                    c2.r, c2.g, c2.b, c2.a);
+                                break;
+                            }
+                        }
                         fillCircleRaster(surf, cmd.x, cmd.y, cmd.param, c1.r, c1.g, c1.b, c1.a);
                     }
                     break;
@@ -532,6 +574,18 @@ version (Windows)
                         surf.clip.y0 = max(surf.clip.y0, cast(int) cmd.y);
                         surf.clip.x1 = min(surf.clip.x1, cast(int)(cmd.x + cmd.w + 0.5f));
                         surf.clip.y1 = min(surf.clip.y1, cast(int)(cmd.y + cmd.h + 0.5f));
+                        static if (__traits(compiles, surf.clip.hasRoundedRect))
+                        {
+                            if (cmd.cornerRadius > 0.5f && cmd.w > 0 && cmd.h > 0)
+                            {
+                                surf.clip.hasRoundedRect = true;
+                                surf.clip.rx = cmd.x;
+                                surf.clip.ry = cmd.y;
+                                surf.clip.rw = cmd.w;
+                                surf.clip.rh = cmd.h;
+                                surf.clip.rRadius = cmd.cornerRadius;
+                            }
+                        }
                     }
                     else
                     {

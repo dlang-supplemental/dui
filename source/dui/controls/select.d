@@ -1,9 +1,10 @@
 /// Selection controls: `ComboBox`, `SelectBox`, `SegmentedControl`, `SegmentedButtonGroup`, `CompoundModeToggle`, `ModeToggleSlider`, `ModeThroggle`, `Chip`, `TagCloud`.
 module dui.controls.select;
 
+import core.time : MonoTime;
 import dew;
 import dew.layout : measureText;
-import dui.anim : AnimationRegistry;
+import dui.anim : AnimationRegistry, RectSpring;
 import dui.controls.button : StyledButton;
 import dui.display.text : Label;
 import dui.icons_lucide : lucideCheck, lucideChevronDown, lucideX;
@@ -27,20 +28,123 @@ private ClickHandler makeComboSelectHandler(State!size_t* statePtr, State!bool* 
     };
 }
 
-/// Horizontal segmented control bound to `State!size_t`.
+private struct SegSpringEntry
+{
+    RectSpring indicator;
+    MonoTime lastTick;
+    bool hasTick;
+}
+
+private SegSpringEntry[size_t] gSegSprings;
+
+private bool sampleSegSpring(size_t key, float targetX, float targetW, out float pos, out float span) @trusted nothrow
+{
+    const now = MonoTime.currTime;
+    if (auto p = key in gSegSprings)
+    {
+        p.indicator.setTarget(targetX, targetW);
+        bool active = p.indicator.active();
+        if (active)
+        {
+            float dt = 1.0f / 60.0f;
+            if (p.hasTick)
+            {
+                const usecs = (now - p.lastTick).total!"usecs";
+                dt = usecs > 0 ? cast(float) usecs / 1_000_000.0f : 0.0f;
+            }
+            p.lastTick = now;
+            p.hasTick = true;
+            active = p.indicator.step(dt);
+        }
+        else
+        {
+            p.hasTick = false;
+        }
+        pos = p.indicator.start();
+        span = p.indicator.span();
+        return active;
+    }
+    SegSpringEntry entry;
+    entry.indicator.snap(targetX, targetW);
+    gSegSprings[key] = entry;
+    pos = targetX;
+    span = targetW;
+    return false;
+}
+
+/// Horizontal segmented control bound to `State!size_t` with a spring-gliding active pill indicator.
 Widget SegmentedControl(const(char)[][] options, ref State!size_t selectedIndex) @trusted
 {
+    if (!options.length)
+        return Container().height(0);
+
+    enum float outerPad = 3.0f;
+    enum float segGap = 4.0f;
+    enum float segH = 26.0f;
+
+    float[] widths;
+    widths.length = options.length;
+    float[] xOffsets;
+    xOffsets.length = options.length;
+    float curX = outerPad;
+    foreach (idx, label; options)
+    {
+        const float tw = ceil(measureText(label, 13, false));
+        const float sw = max(56.0f, tw + 28.0f);
+        widths[idx] = sw;
+        xOffsets[idx] = curX;
+        curX += sw + (idx + 1 < options.length ? segGap : 0f);
+    }
+
+    const size_t sel = selectedIndex.value < options.length ? selectedIndex.value : 0;
+    float pillX = xOffsets[sel];
+    float pillW = widths[sel];
+    const bool springActive = sampleSegSpring(cast(size_t) &selectedIndex, pillX, pillW, pillX, pillW);
+
     Widget[] buttons;
     buttons.reserve(options.length);
     auto ptr = &selectedIndex;
     foreach (idx, label; options)
     {
-        const active = selectedIndex.value == idx;
-        buttons ~= StyledButton(label, ButtonVariant.segmented, makeSelectHandler(ptr, idx), false, active);
+        auto btn = StyledButton(label, ButtonVariant.plain, makeSelectHandler(ptr, idx), false, false)
+            .width(widths[idx])
+            .minWidth(widths[idx])
+            .height(segH)
+            .paddingXY(8, 0)
+            .marginTop(0)
+            .marginBottom(0);
+        btn = hintCenteredText(btn, true);
+        buttons ~= btn;
     }
-    return hintSurface(
-        HStack(buttons).spacing(4).padding(4).alignItems(AlignItems.Center),
-        SurfaceRole.muted, true);
+
+    auto row = HStack(buttons).spacing(segGap).padding(outerPad).height(segH + outerPad * 2f)
+        .alignItems(AlignItems.Center);
+    row = hintSurface(row, SurfaceRole.muted, true);
+    row = hintCustomPaint(row, (ref DisplayList list, const ref ThemeTokens tokens,
+        float x, float y, float w, float h) @safe
+    {
+        const c = tokens.colors;
+        const float pillRad = tokens.interaction.pillButtons
+            ? (h - outerPad * 2f) * 0.5f
+            : max(4.0f, tokens.metrics.radiusControl - 1.0f);
+        if (options.length > 1)
+        {
+            foreach (idx; 0 .. options.length - 1)
+            {
+                const float dx = x + xOffsets[idx] + widths[idx] + segGap * 0.5f;
+                const bool nearSel = (idx == sel || idx + 1 == sel);
+                if (!nearSel)
+                    list.line(dx, y + 8f, dx, y + h - 8f, 1.0f, c.separator);
+            }
+        }
+        list.fillRoundedRect(x + pillX, y + outerPad, pillW, max(4.0f, h - outerPad * 2f),
+            pillRad, c.controlBackground);
+        list.strokeRoundedRect(x + pillX, y + outerPad, pillW, max(4.0f, h - outerPad * 2f),
+            pillRad, c.controlBorder, 1.0f);
+    });
+    if (springActive)
+        row = hintLiveAnimation(row);
+    return row;
 }
 
 /// Dropdown select / combo box (replaces `ComboBox`).

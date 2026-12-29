@@ -5,6 +5,7 @@ import core.time : MonoTime;
 import dew;
 import dui.anim : easeOutCubic;
 import dui.caret : CaretStyle;
+import dui.ink : InteractionStyle;
 
 enum ThemeMode
 {
@@ -203,6 +204,7 @@ struct ThemeTokens
     CaretStyle caret;
     ChromaAccent chroma;
     MeterStyle meter = MeterStyle.continuous;
+    InteractionStyle interaction;
 }
 
 /// Return a copy of `base` with `accent` chroma applied only to the targeted semantic slots.
@@ -401,7 +403,134 @@ ThemeTokens lerpThemeTokens(ThemeTokens from, ThemeTokens to, float t) @safe @no
     out_.caret = to.caret;
     out_.chroma = to.chroma;
     out_.meter = to.meter;
+    out_.interaction = to.interaction;
     return out_;
+}
+
+/// Paired light/dark `ThemeTokens` produced by a `DuiThemePack`.
+struct DuiThemePair
+{
+    ThemeTokens light;
+    ThemeTokens dark;
+}
+
+alias ThemePackBuilder = DuiThemePair function(ColorRgba seed) @safe nothrow;
+
+/// Metadata + factory for an official or third-party DUI theme pack (used by Visual App Editor & PackageHub).
+struct DuiThemePack
+{
+    string id;
+    string displayName;
+    string description;
+    string sourcePackage;
+    ColorRgba defaultSeed;
+    bool supportsSeed;
+    ThemePackBuilder buildPair;
+}
+
+/// Derive a softly seed-tinted neutral token set in OKLCH while preserving DUI's default contrast hierarchy.
+ThemeTokens neutralTintedTokens(ColorRgba seed, ThemeMode mode) @safe @nogc pure nothrow
+{
+    import dui.color : applyPerceptualTint, contrastRatio, oklchTonalStop;
+    ThemeTokens t = mode == ThemeMode.dark ? darkTokens() : lightTokens();
+    const bool isDark = mode == ThemeMode.dark;
+    const float cap = isDark ? 0.022f : 0.018f;
+    t.colors.windowBackground = applyPerceptualTint(t.colors.windowBackground, seed, cap);
+    t.colors.groupedBackground = applyPerceptualTint(t.colors.groupedBackground, seed, cap);
+    t.colors.sidebarBackground = applyPerceptualTint(t.colors.sidebarBackground, seed, cap * 1.15f);
+    t.colors.toolbarBackground = applyPerceptualTint(t.colors.toolbarBackground, seed, cap * 1.05f);
+    t.colors.cardBackground = applyPerceptualTint(t.colors.cardBackground, seed, cap * 0.7f);
+    t.colors.cardBorder = applyPerceptualTint(t.colors.cardBorder, seed, cap * 1.3f);
+    t.colors.controlBorder = applyPerceptualTint(t.colors.controlBorder, seed, cap * 1.4f);
+    t.colors.separator = applyPerceptualTint(t.colors.separator, seed, cap * 1.2f);
+    t.colors.accent = oklchTonalStop(seed, isDark ? 0.72f : 0.48f, 0.9f);
+    t.colors.accentPressed = oklchTonalStop(seed, isDark ? 0.64f : 0.40f, 0.95f);
+    const whiteC = ColorRgba.rgb(255, 255, 255);
+    const darkC = ColorRgba.rgb(16, 18, 22);
+    t.colors.onAccent = contrastRatio(t.colors.accent, whiteC) >= contrastRatio(t.colors.accent, darkC)
+        ? whiteC : darkC;
+    t.colors.focusRing = oklchTonalStop(seed, isDark ? 0.74f : 0.52f, 1.0f);
+    t.colors.switchTrackOn = t.colors.accent;
+    t.colors.checkboxFill = t.colors.accent;
+    t.chroma = ChromaAccent(true, seed, ChromaTarget.borderAndText, 0.65f);
+    return t;
+}
+
+private DuiThemePair buildNeutralPack(ColorRgba) @safe nothrow
+{
+    return DuiThemePair(lightTokens(), darkTokens());
+}
+
+private DuiThemePair buildNeutralTintedPack(ColorRgba seed) @safe nothrow
+{
+    return DuiThemePair(
+        neutralTintedTokens(seed, ThemeMode.light),
+        neutralTintedTokens(seed, ThemeMode.dark));
+}
+
+private __gshared DuiThemePack[] gThemePacks;
+private __gshared bool gBuiltinThemePacksInit;
+
+private void ensureBuiltinThemePacks() @trusted nothrow
+{
+    if (gBuiltinThemePacksInit)
+        return;
+    gBuiltinThemePacksInit = true;
+    gThemePacks ~= DuiThemePack(
+        "neutral",
+        "Neutral (Default)",
+        "Refined alabaster/obsidian monochrome studio palette with crisp 1px borders.",
+        "dui",
+        ColorRgba.rgb(59, 130, 246),
+        false,
+        &buildNeutralPack);
+    gThemePacks ~= DuiThemePack(
+        "neutral-tinted",
+        "Neutral Tinted",
+        "Default neutral surfaces subtly tinted in OKLCH with a brand seed color.",
+        "dui",
+        ColorRgba.rgb(59, 130, 246),
+        true,
+        &buildNeutralTintedPack);
+}
+
+/// Register (or replace by `id`) a `DuiThemePack` in the process-wide catalog.
+void registerDuiThemePack(DuiThemePack pack) @trusted nothrow
+{
+    ensureBuiltinThemePacks();
+    if (!pack.id.length || pack.buildPair is null)
+        return;
+    foreach (ref existing; gThemePacks)
+    {
+        if (existing.id == pack.id)
+        {
+            existing = pack;
+            return;
+        }
+    }
+    gThemePacks ~= pack;
+}
+
+/// Return all registered theme packs (including built-in `"neutral"` and `"neutral-tinted"`).
+const(DuiThemePack)[] registeredDuiThemePacks() @trusted nothrow
+{
+    ensureBuiltinThemePacks();
+    return gThemePacks;
+}
+
+/// Look up a registered theme pack by canonical `id`.
+bool findDuiThemePack(const(char)[] id, out DuiThemePack pack) @trusted nothrow
+{
+    ensureBuiltinThemePacks();
+    foreach (ref existing; gThemePacks)
+    {
+        if (existing.id == id)
+        {
+            pack = existing;
+            return true;
+        }
+    }
+    return false;
 }
 
 struct ThemeController
@@ -409,6 +538,8 @@ struct ThemeController
     ThemeMode mode = ThemeMode.light;
     ThemeTokens current;
     bool animating;
+    string activePackId = "neutral";
+    ColorRgba activeSeedColor = ColorRgba.rgb(59, 130, 246);
     private ThemeTokens _from;
     private ThemeTokens _to;
     private float _progress;
@@ -487,6 +618,21 @@ struct ThemeController
     void clearThemePair() @safe @nogc nothrow
     {
         _hasCustomPair = false;
+        activePackId = "neutral";
+    }
+
+    /// Apply a registered `DuiThemePack` by `id` (optionally overriding its seed color).
+    bool useThemePack(const(char)[] packId, ColorRgba seed = ColorRgba.init, bool snap = false) @trusted nothrow
+    {
+        DuiThemePack pack;
+        if (!findDuiThemePack(packId, pack) || pack.buildPair is null)
+            return false;
+        const effSeed = (seed.a > 0) ? seed : pack.defaultSeed;
+        const pair = pack.buildPair(effSeed);
+        activePackId = pack.id;
+        activeSeedColor = effSeed;
+        setThemePair(pair.light, pair.dark, snap);
+        return true;
     }
 
     /// Snap immediately when `durationMs <= 0`, or animate smoothly to `target`.
@@ -528,7 +674,17 @@ struct ThemeController
         _from = current;
         _to = tokensFor(m);
         mode = m;
-        _durationMs = durationMs > 0 ? durationMs : 225f;
+        if (durationMs <= 0f)
+        {
+            current = _to;
+            _from = _to;
+            animating = false;
+            _progress = 1f;
+            _hasWallClock = false;
+            registerActiveTheme(current, mode);
+            return;
+        }
+        _durationMs = durationMs;
         _progress = 0f;
         _startTime = MonoTime.currTime;
         _hasWallClock = true;
@@ -759,4 +915,12 @@ unittest
     ctrl.setMode(ThemeMode.dark, 0f);
     ctrl.tick(0f);
     assert(ctrl.current.meter == MeterStyle.segmentedRounded);
+
+    // Built-in theme pack registry & OKLCH neutral-tinted switch.
+    const packs = registeredDuiThemePacks();
+    assert(packs.length >= 2);
+    assert(ctrl.useThemePack("neutral-tinted", ColorRgba.rgb(103, 80, 164), true));
+    assert(ctrl.activePackId == "neutral-tinted");
+    assert(ctrl.current.chroma.enabled);
+    assert(!ctrl.useThemePack("does-not-exist"));
 }

@@ -4,6 +4,7 @@ module dui.theme_paint;
 import dew;
 import dui.caret : CaretStyle, paintCaret;
 import dui.color : applyChromaToLuma, contrastTextFor;
+import dui.ink : emitBlurredRoundedRect, emitRoundedClipPush, InkController, inkKeyForNode;
 import dui.text_edit;
 import dui.theme;
 import std.algorithm : max, min;
@@ -126,6 +127,7 @@ struct PaintInteractionState
     NodeId hovered;
     NodeId pressed;
     bool focusVisible;
+    const(InkController)* ink = null;
 }
 
 /// Per-frame table of node paint hints; cleared on each rebuild.
@@ -447,7 +449,7 @@ private void paintEdgeAccent(ref DisplayList list, const ref Node n, const ref N
         col = tokens.colors.focusRing;
 
     const float r = max(0f, min(cardRad, min(n.w, n.h) * 0.5f));
-    list.clipPush(n.x, n.y, n.w, n.h);
+    emitRoundedClipPush(list, n.x, n.y, n.w, n.h, r);
     scope (exit)
         list.clipPop();
 
@@ -556,7 +558,8 @@ private void paintFocusRing(ref DisplayList list, ref Node n, const ref NodePain
 }
 
 private void paintSurfaceRole(ref DisplayList list, ref Node n, const ref NodePaintHint h,
-    const ref ThemeTokens tokens, bool hovered, bool pressed) @safe nothrow
+    const ref ThemeTokens tokens, bool hovered, bool pressed,
+    const(InkController)* ink = null, bool focused = false) @safe nothrow
 {
     const c = tokens.colors;
     const m = tokens.metrics;
@@ -576,6 +579,12 @@ private void paintSurfaceRole(ref DisplayList list, ref Node n, const ref NodePa
     case SurfaceRole.card:
         {
             const float cardRad = h.radiusOverride >= 0 ? h.radiusOverride : m.radiusGroup;
+            if (tokens.interaction.enableElevationShadows && n.w > 2f && n.h > 2f)
+            {
+                emitBlurredRoundedRect(list, n.x, n.y + 2.0f, n.w, n.h, cardRad,
+                    5.0f * tokens.interaction.elevationShadowScale,
+                    ColorRgba(0, 0, 0, 28));
+            }
             if (n.hasBackground && !n.background.empty())
             {
                 if (!n.background.hasOpaqueBase())
@@ -610,6 +619,12 @@ private void paintSurfaceRole(ref DisplayList list, ref Node n, const ref NodePa
             list.strokeRect(n.x, n.y, n.w, n.h, c.separator);
         break;
     case SurfaceRole.popover:
+        if (tokens.interaction.enableElevationShadows && n.w > 2f && n.h > 2f)
+        {
+            emitBlurredRoundedRect(list, n.x, n.y + 4.0f, n.w, n.h, m.radiusGroup,
+                9.0f * tokens.interaction.elevationShadowScale,
+                ColorRgba(0, 0, 0, 48));
+        }
         list.fillRoundedRect(n.x, n.y, n.w, n.h, m.radiusGroup, c.popoverBackground);
         list.strokeRect(n.x, n.y, n.w, n.h, c.cardBorder, 1, m.radiusGroup);
         break;
@@ -631,7 +646,13 @@ private void paintSurfaceRole(ref DisplayList list, ref Node n, const ref NodePa
         list.strokeRect(n.x, n.y, n.w, n.h, c.controlBorder, 1, r);
         break;
     case SurfaceRole.listRow:
-        if (pressed)
+        if (ink !is null)
+        {
+            const tint = tokens.interaction.stateLayerColor.a > 0 ? tokens.interaction.stateLayerColor : c.label;
+            ink.paintNodeInk(list, inkKeyForNode(n.x, n.y, n.w, n.h), n.x, n.y, n.w, n.h, r,
+                tint, focused, hovered, pressed, tokens.interaction);
+        }
+        else if (pressed)
             list.fillRoundedRect(n.x, n.y, n.w, n.h, r, c.pressedBackground);
         else if (hovered)
             list.fillRoundedRect(n.x, n.y, n.w, n.h, r, c.hoverBackground);
@@ -646,6 +667,12 @@ private void paintSurfaceRole(ref DisplayList list, ref Node n, const ref NodePa
                 ? applyChromaToLuma(ColorRgba.rgb(156, 163, 175), effC.chroma, effC.strength)
                 : c.focusRing;
             list.fillRoundedRect(n.x, n.y, n.w, n.h, r, selBg);
+            if (ink !is null)
+            {
+                const tint = tokens.interaction.stateLayerColor.a > 0 ? tokens.interaction.stateLayerColor : c.selectedText;
+                ink.paintNodeInk(list, inkKeyForNode(n.x, n.y, n.w, n.h), n.x, n.y, n.w, n.h, r,
+                    tint, focused, hovered, pressed, tokens.interaction);
+            }
             // Inset 3px left indicator bar with clean breathing room from border — zero layout box shift
             if (!h.suppressSelectionPill && !h.hasEdgeAccent && n.h >= 16f && n.w >= 16f)
                 list.fillRoundedRect(n.x + 5f, n.y + 6f, 3f, n.h - 12f, 1.5f, pillCol);
@@ -656,13 +683,27 @@ private void paintSurfaceRole(ref DisplayList list, ref Node n, const ref NodePa
         list.strokeRect(n.x, n.y, n.w, n.h, c.controlBorder, 1, r);
         break;
     case SurfaceRole.tabInactive:
-        if (hovered)
+        if (ink !is null)
+        {
+            const tint = tokens.interaction.stateLayerColor.a > 0 ? tokens.interaction.stateLayerColor : c.label;
+            ink.paintNodeInk(list, inkKeyForNode(n.x, n.y, n.w, n.h), n.x, n.y, n.w, n.h, r,
+                tint, focused, hovered, pressed, tokens.interaction);
+        }
+        else if (hovered)
             list.fillRoundedRect(n.x, n.y, n.w, n.h, r, c.hoverBackground);
         break;
     case SurfaceRole.controlButton:
         {
-            const bg = pressed ? c.pressedBackground : (hovered ? c.hoverBackground : c.controlBackground);
+            const bg = (ink is null)
+                ? (pressed ? c.pressedBackground : (hovered ? c.hoverBackground : c.controlBackground))
+                : c.controlBackground;
             list.fillRoundedRect(n.x, n.y, n.w, n.h, r, bg);
+            if (ink !is null)
+            {
+                const tint = tokens.interaction.stateLayerColor.a > 0 ? tokens.interaction.stateLayerColor : c.label;
+                ink.paintNodeInk(list, inkKeyForNode(n.x, n.y, n.w, n.h), n.x, n.y, n.w, n.h, r,
+                    tint, focused, hovered, pressed, tokens.interaction);
+            }
             if (h.border)
                 list.strokeRect(n.x, n.y, n.w, n.h, c.controlBorder, 1, r);
         }
@@ -684,6 +725,12 @@ private void paintSurfaceRole(ref DisplayList list, ref Node n, const ref NodePa
         list.fillRect(n.x, n.y, n.w, n.h, c.backdrop);
         break;
     case SurfaceRole.dialogSurface:
+        if (tokens.interaction.enableElevationShadows && n.w > 2f && n.h > 2f)
+        {
+            emitBlurredRoundedRect(list, n.x, n.y + 8.0f, n.w, n.h, m.radiusSheet,
+                14.0f * tokens.interaction.elevationShadowScale,
+                ColorRgba(0, 0, 0, 64));
+        }
         list.fillRoundedRect(n.x, n.y, n.w, n.h, m.radiusSheet, c.cardBackground);
         list.strokeRect(n.x, n.y, n.w, n.h, c.cardBorder, 1, m.radiusSheet);
         break;
@@ -778,13 +825,16 @@ private const(char)[] resolvedFontFamily(const(char)[] nodeFamily, const ref The
 }
 
 private void paintButtonNode(ref DisplayList list, ref Node n, const ref NodePaintHint h,
-    const ref ThemeTokens tokens, bool focused, bool hovered, bool pressed) @safe nothrow
+    const ref ThemeTokens tokens, bool focused, bool hovered, bool pressed,
+    const(InkController)* ink = null) @safe nothrow
 {
     const c = tokens.colors;
     const m = tokens.metrics;
     const fam = resolvedFontFamily(n.fontFamily, tokens);
     const variant = h.hasButtonVariant ? h.buttonVariant : ButtonVariant.accent;
-    const radius = h.radiusOverride >= 0 ? h.radiusOverride : m.radiusControl;
+    const radius = h.radiusOverride >= 0
+        ? h.radiusOverride
+        : (tokens.interaction.pillButtons ? n.h * 0.5f : m.radiusControl);
     const bool boldText = variant == ButtonVariant.accent || variant == ButtonVariant.destructive || n.bold;
 
     float textXFor(const(char)[] txt) @safe nothrow
@@ -871,7 +921,8 @@ private void paintButtonNode(ref DisplayList list, ref Node n, const ref NodePai
         break;
     case ButtonVariant.bordered:
         bg = h.selected ? c.selectedContentBackground
-            : (pressed ? c.pressedBackground : (hovered ? c.hoverBackground : c.controlBackground));
+            : (pressed ? c.pressedBackground : (hovered ? c.hoverBackground
+                : (h.surfaceRole == SurfaceRole.card ? c.cardBackground : c.controlBackground)));
         borderCol = c.controlBorder;
         fg = h.selected ? c.selectedText : c.label;
         drawBorder = true;
@@ -914,8 +965,25 @@ private void paintButtonNode(ref DisplayList list, ref Node n, const ref NodePai
             bg = applyChromaToLuma(bg, effC.chroma, effC.strength * 0.85f);
     }
 
+    if (drawBg && tokens.interaction.enableElevationShadows
+        && (variant == ButtonVariant.accent || variant == ButtonVariant.destructive
+            || h.surfaceRole == SurfaceRole.card
+            || (variant == ButtonVariant.bordered && hovered)))
+    {
+        const float offY = pressed ? 1.0f : 2.0f;
+        const float blurSd = (pressed ? 2.5f : (hovered ? 6.0f : 4.2f)) * tokens.interaction.elevationShadowScale;
+        const ubyte shadowA = pressed ? 32 : (hovered ? 52 : 38);
+        emitBlurredRoundedRect(list, n.x, n.y + offY, n.w, n.h, radius, blurSd, ColorRgba(0, 0, 0, shadowA));
+    }
+
     if (drawBg)
         list.fillRoundedRect(n.x, n.y, n.w, n.h, radius, bg);
+    if (ink !is null && variant != ButtonVariant.link)
+    {
+        const tint = tokens.interaction.stateLayerColor.a > 0 ? tokens.interaction.stateLayerColor : fg;
+        ink.paintNodeInk(list, inkKeyForNode(n.x, n.y, n.w, n.h), n.x, n.y, n.w, n.h, radius,
+            tint, focused, hovered, pressed, tokens.interaction);
+    }
     if (drawBorder)
         list.strokeRect(n.x, n.y, n.w, n.h, borderCol, 1, radius);
     if (h.borderLayers.length)
@@ -1019,7 +1087,7 @@ private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList lis
     case NodeKind.ScrollView:
     case NodeKind.Spacer:
     case NodeKind.Custom:
-        paintSurfaceRole(list, n, h, tokens, hovered, pressed);
+        paintSurfaceRole(list, n, h, tokens, hovered, pressed, interaction.ink, showFocusRing);
         if (h.borderLayers.length)
             list.strokeBorders(n.x, n.y, n.w, n.h,
                 h.radiusOverride >= 0 ? h.radiusOverride : m.radiusControl, h.borderLayers);
@@ -1030,7 +1098,7 @@ private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList lis
                 h.radiusOverride >= 0 ? h.radiusOverride : m.radiusControl, h.outlineOverride);
         break;
     case NodeKind.Icon:
-        paintSurfaceRole(list, n, h, tokens, hovered, pressed);
+        paintSurfaceRole(list, n, h, tokens, hovered, pressed, interaction.ink, showFocusRing);
         if (n.icon !is null)
         {
             IconPalette pal;
@@ -1120,7 +1188,7 @@ private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList lis
             list.clipPop();
         break;
     case NodeKind.Button:
-        paintButtonNode(list, n, h, tokens, showFocusRing, hovered, pressed);
+        paintButtonNode(list, n, h, tokens, showFocusRing, hovered, pressed, interaction.ink);
         break;
     case NodeKind.TextField:
         paintTextField(list, n, h, tokens, focused, showFocusRing);
@@ -1131,7 +1199,14 @@ private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList lis
     }
 
     if (clipKids)
-        list.clipPush(n.x, n.y, n.w, n.h);
+    {
+        const float clipRad = h.radiusOverride >= 0
+            ? h.radiusOverride
+            : ((h.surfaceRole == SurfaceRole.card || h.surfaceRole == SurfaceRole.popover)
+                ? m.radiusGroup
+                : (h.surfaceRole == SurfaceRole.dialogSurface ? m.radiusSheet : 0f));
+        emitRoundedClipPush(list, n.x, n.y, n.w, n.h, clipRad);
+    }
     if (h.customPaint !is null)
         h.customPaint(list, tokens, n.x, n.y, n.w, n.h);
 

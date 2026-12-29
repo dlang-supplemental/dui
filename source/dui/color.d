@@ -4,6 +4,7 @@ module dui.color;
 import dew;
 import std.algorithm : clamp, max, min;
 import std.format : format;
+import std.math : atan2, cbrt, cos, fabs, pow, sin, sqrt, PI;
 
 /// Light/dark paired color spec: light pastel -> rich deep-tinted dark variant preserving hue & >= 7:1 text contrast.
 struct StickyColorSpec
@@ -163,6 +164,192 @@ ColorRgba applyChromaToLuma(ColorRgba baseLuma, ColorRgba chromaSource, float st
     auto rgb = hslToRgb(ch, outS, bl);
     rgb.a = baseLuma.a;
     return rgb;
+}
+
+/// Perceptual cylindrical Oklab color (`l` in `[0, 1]`, `c >= 0`, `h` in degrees `[0, 360)`).
+struct Oklch
+{
+    float l = 0.0f;
+    float c = 0.0f;
+    float h = 0.0f;
+    float a = 1.0f;
+}
+
+private float srgbChannelToLinear(float s) @safe @nogc pure nothrow
+{
+    s = clamp(s, 0.0f, 1.0f);
+    return s <= 0.04045f ? (s / 12.92f) : pow((s + 0.055f) / 1.055f, 2.4f);
+}
+
+private float linearChannelToSrgb(float l) @safe @nogc pure nothrow
+{
+    l = clamp(l, 0.0f, 1.0f);
+    return l <= 0.0031308f ? (l * 12.92f) : (1.055f * pow(l, 1.0f / 2.4f) - 0.055f);
+}
+
+/// WCAG 2.1 linearized relative luminance in `[0, 1]`.
+float wcagLuminance(ColorRgba c) @safe @nogc pure nothrow
+{
+    return 0.2126f * srgbChannelToLinear(c.r / 255.0f)
+        + 0.7152f * srgbChannelToLinear(c.g / 255.0f)
+        + 0.0722f * srgbChannelToLinear(c.b / 255.0f);
+}
+
+/// WCAG 2.1 contrast ratio in `[1, 21]`.
+float contrastRatio(ColorRgba a, ColorRgba b) @safe @nogc pure nothrow
+{
+    const float la = wcagLuminance(a);
+    const float lb = wcagLuminance(b);
+    const float hi = max(la, lb);
+    const float lo = min(la, lb);
+    return (hi + 0.05f) / (lo + 0.05f);
+}
+
+/// Convert sRGB `ColorRgba` to perceptual `Oklch`.
+Oklch rgbToOklch(ColorRgba col) @safe @nogc pure nothrow
+{
+    const float r = srgbChannelToLinear(col.r / 255.0f);
+    const float g = srgbChannelToLinear(col.g / 255.0f);
+    const float b = srgbChannelToLinear(col.b / 255.0f);
+
+    const float l = cbrt(0.4122214708f * r + 0.5363325363f * g + 0.0514459929f * b);
+    const float m = cbrt(0.2119034982f * r + 0.6806995451f * g + 0.1073969566f * b);
+    const float s = cbrt(0.0883024619f * r + 0.2817188376f * g + 0.6299787005f * b);
+
+    const float L = 0.2104542553f * l + 0.7936177850f * m - 0.0040720468f * s;
+    const float A = 1.9779984951f * l - 2.4285922050f * m + 0.4505937099f * s;
+    const float B = 0.0259040371f * l + 0.7827717662f * m - 0.8086757660f * s;
+
+    const float C = sqrt(A * A + B * B);
+    float H = C < 1e-6f ? 0.0f : atan2(B, A) * (180.0f / PI);
+    if (H < 0.0f)
+        H += 360.0f;
+    return Oklch(L, C, H, col.a / 255.0f);
+}
+
+private void oklchToLinearRgbUnclamped(float L, float C, float hDeg,
+    out float r, out float g, out float b) @safe @nogc pure nothrow
+{
+    const float hRad = hDeg * (PI / 180.0f);
+    const float A = C * cos(hRad);
+    const float B = C * sin(hRad);
+
+    const float l_ = L + 0.3963377774f * A + 0.2158037573f * B;
+    const float m_ = L - 0.1055613458f * A - 0.0638541728f * B;
+    const float s_ = L - 0.0894841775f * A - 1.2914855480f * B;
+
+    const float l = l_ * l_ * l_;
+    const float m = m_ * m_ * m_;
+    const float s = s_ * s_ * s_;
+
+    r = +4.0767416621f * l - 3.3077115913f * m + 0.2309699292f * s;
+    g = -1.2684380046f * l + 2.6097574011f * m - 0.3413193965f * s;
+    b = -0.0041960863f * l - 0.7034186147f * m + 1.7076147010f * s;
+}
+
+/// Convert perceptual `Oklch` to gamut-mapped sRGB `ColorRgba` (binary-searches chroma to preserve hue & lightness).
+ColorRgba oklchToRgb(Oklch ok) @safe @nogc pure nothrow
+{
+    const float L = clamp(ok.l, 0.0f, 1.0f);
+    const ubyte alpha = cast(ubyte) clamp(ok.a * 255.0f + 0.5f, 0.0f, 255.0f);
+    if (L <= 0.0f)
+        return ColorRgba(0, 0, 0, alpha);
+    if (L >= 1.0f)
+        return ColorRgba(255, 255, 255, alpha);
+
+    float h = ok.h;
+    while (h < 0.0f) h += 360.0f;
+    while (h >= 360.0f) h -= 360.0f;
+    float c = ok.c > 0.0f ? ok.c : 0.0f;
+
+    float r, g, b;
+    oklchToLinearRgbUnclamped(L, c, h, r, g, b);
+    const bool inGamut = (r >= 0.0f && r <= 1.0f && g >= 0.0f && g <= 1.0f && b >= 0.0f && b <= 1.0f);
+    if (!inGamut && c > 1e-4f)
+    {
+        float lo = 0.0f;
+        float hi = c;
+        foreach (_; 0 .. 12)
+        {
+            const float mid = (lo + hi) * 0.5f;
+            oklchToLinearRgbUnclamped(L, mid, h, r, g, b);
+            if (r >= 0.0f && r <= 1.0f && g >= 0.0f && g <= 1.0f && b >= 0.0f && b <= 1.0f)
+                lo = mid;
+            else
+                hi = mid;
+        }
+        oklchToLinearRgbUnclamped(L, lo, h, r, g, b);
+    }
+
+    return ColorRgba(
+        cast(ubyte) clamp(linearChannelToSrgb(r) * 255.0f + 0.5f, 0.0f, 255.0f),
+        cast(ubyte) clamp(linearChannelToSrgb(g) * 255.0f + 0.5f, 0.0f, 255.0f),
+        cast(ubyte) clamp(linearChannelToSrgb(b) * 255.0f + 0.5f, 0.0f, 255.0f),
+        alpha);
+}
+
+/// Generate a Material-style tonal stop from `seed` at perceptual tone `tone01` (`0` = black .. `1` = white).
+ColorRgba oklchTonalStop(ColorRgba seed, float tone01, float chromaScale = 1.0f) @safe @nogc pure nothrow
+{
+    const float L = clamp(tone01, 0.0f, 1.0f);
+    const auto base = rgbToOklch(seed);
+    const float c = max(0.0f, base.c * chromaScale);
+    return oklchToRgb(Oklch(L, c, base.h, seed.a / 255.0f));
+}
+
+/// Gently tint a neutral surface with `seed`'s hue in OKLCH while preserving exact lightness.
+ColorRgba applyPerceptualTint(ColorRgba baseNeutral, ColorRgba seed,
+    float chromaCap = 0.028f, float strength = 1.0f) @safe @nogc pure nothrow
+{
+    const float s = clamp(strength, 0.0f, 1.0f);
+    if (s <= 0.0f || chromaCap <= 0.0f)
+        return baseNeutral;
+    const auto base = rgbToOklch(baseNeutral);
+    const auto src = rgbToOklch(seed);
+    if (src.c < 0.004f)
+        return baseNeutral;
+    const float targetC = min(src.c * 0.25f, chromaCap) * s;
+    return oklchToRgb(Oklch(base.l, max(base.c, targetC), src.h, base.a));
+}
+
+unittest
+{
+    // Round-trip accuracy across representative sRGB colors (<= 1 LSB per channel).
+    const ColorRgba[5] samples = [
+        ColorRgba.rgb(103, 80, 164),
+        ColorRgba.rgb(75, 139, 255),
+        ColorRgba.rgb(15, 157, 88),
+        ColorRgba.rgb(233, 30, 99),
+        ColorRgba.rgb(245, 245, 248),
+    ];
+    foreach (s; samples)
+    {
+        const rt = oklchToRgb(rgbToOklch(s));
+        assert(fabs(cast(float) rt.r - s.r) <= 1.5f);
+        assert(fabs(cast(float) rt.g - s.g) <= 1.5f);
+        assert(fabs(cast(float) rt.b - s.b) <= 1.5f);
+    }
+
+    // Tonal stops are strictly monotonic in WCAG luminance.
+    const seed = ColorRgba.rgb(75, 139, 255);
+    float prevLum = -1.0f;
+    foreach (i; 0 .. 11)
+    {
+        const t = i / 10.0f;
+        const lum = wcagLuminance(oklchTonalStop(seed, t));
+        assert(lum >= prevLum - 1e-4f);
+        prevLum = lum;
+    }
+
+    // Contrast ratio sanity.
+    assert(contrastRatio(ColorRgba.rgb(255, 255, 255), ColorRgba.rgb(0, 0, 0)) > 20.9f);
+    assert(contrastRatio(ColorRgba.rgb(120, 120, 120), ColorRgba.rgb(120, 120, 120)) < 1.01f);
+
+    // Perceptual tint preserves neutral lightness while adding subtle hue chroma.
+    const neutral = ColorRgba.rgb(246, 247, 249);
+    const tinted = applyPerceptualTint(neutral, ColorRgba.rgb(103, 80, 164), 0.03f, 1.0f);
+    assert(fabs(rgbToOklch(tinted).l - rgbToOklch(neutral).l) < 0.02f);
+    assert(rgbToOklch(tinted).c > rgbToOklch(neutral).c);
 }
 
 unittest

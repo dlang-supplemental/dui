@@ -5,6 +5,7 @@ import dew;
 import dew.layout;
 import dew.inspect;
 import dui.anim;
+import dui.ink;
 import dui.layout.disclosure : componentAnims, revealAnimating;
 import dui.overlays.manager;
 import dui.overlays.tooltip;
@@ -112,6 +113,7 @@ struct DuiApp
     TooltipController tooltips;
     ScrollbarController scrollbars;
     TopTintGlowConfig topTintGlow;
+    InkController ink;
     NodeId hoveredNode;
     NodeId pressedNode;
     float lastPointerX = -1;
@@ -181,6 +183,7 @@ struct DuiApp
     bool hasActiveAnimations() const @safe
     {
         return theme.animating || anims.hasActive()
+            || ink.hasActive()
             || scrollbars.hasActiveAnimations() || scrollbars.isAutoScrolling()
             || scrollbars.hasPendingScrollTo()
             || tooltips.hasActiveTimer()
@@ -201,6 +204,7 @@ struct DuiApp
         if (theme.animating)
             theme.reset(theme.mode);
         anims.snapAll();
+        ink.snapAll();
     }
 
     bool tickAnimations() @safe
@@ -212,6 +216,9 @@ struct DuiApp
             changed = true;
         }
         if (anims.tick())
+            changed = true;
+        ink.reducedMotion = anims.reducedMotion;
+        if (ink.tick())
             changed = true;
         if (componentAnims.tick())
         {
@@ -288,13 +295,35 @@ struct DuiApp
         dew.list.renderPolicy = dew.renderPolicy;
         dew.list.clearColor = theme.current.colors.windowBackground;
         dew.list.hasClearColor = true;
-        auto interaction = PaintInteractionState(dew.focused, hoveredNode, pressedNode, dew.focusVisible);
+        auto interaction = PaintInteractionState(dew.focused, hoveredNode, pressedNode, dew.focusVisible, &ink);
         paintThemedTree(dew.ui.store, dew.root, dew.list, theme.current, paintHints, interaction);
         if (topTintGlow.enabled && dew.width > 1f && topTintGlow.blendHeightPx > 1f)
         {
-            const glowPx = topTintGlow.pixelsFor(theme.current, theme.mode);
-            dew.list.imageBlit(0f, 0f, dew.width, topTintGlow.blendHeightPx,
-                128, 64, glowPx, 1.0f, ImageFit.stretch);
+            static if (__traits(compiles, dew.list.fillRadialRect(0f, 0f, 1f, 1f, 0f, 0f, 1f, ColorRgba.init, ColorRgba.init, 1f)))
+            {
+                import std.algorithm : clamp;
+                ColorRgba base = topTintGlow.hasCustomColor
+                    ? topTintGlow.color
+                    : (theme.current.chroma.enabled ? theme.current.chroma.chroma : theme.current.colors.accent);
+                const float peakA = clamp(theme.mode == ThemeMode.dark ? topTintGlow.darkAlpha : topTintGlow.lightAlpha, 0f, 0.5f);
+                const ubyte aByte = cast(ubyte)(peakA * 255f + 0.5f);
+                const float ratio = topTintGlow.vCenterOffsetRatio > 0f ? topTintGlow.vCenterOffsetRatio : 0f;
+                const float gradR = dew.width * 0.5f;
+                const float cy = -topTintGlow.blendHeightPx * ratio;
+                const float ry = topTintGlow.blendHeightPx * (1.0f + ratio);
+                const float scaleY = gradR > 1e-3f ? (ry / gradR) : 1.0f;
+                dew.list.fillRadialRect(0f, 0f, dew.width, topTintGlow.blendHeightPx,
+                    dew.width * 0.5f, cy, gradR,
+                    ColorRgba(base.r, base.g, base.b, aByte),
+                    ColorRgba(base.r, base.g, base.b, 0),
+                    scaleY);
+            }
+            else
+            {
+                const glowPx = topTintGlow.pixelsFor(theme.current, theme.mode);
+                dew.list.imageBlit(0f, 0f, dew.width, topTintGlow.blendHeightPx,
+                    128, 64, glowPx, 1.0f, ImageFit.stretch);
+            }
         }
         scrollbars.paint(dew.ui.store, dew.list, theme.current.colors, lastPointerX, lastPointerY);
         if (hoverFlyouts.isVisible() && buildHoverFlyout !is null)
@@ -336,9 +365,17 @@ struct DuiApp
             return true;
         }
         auto hitId = hitTestInteractive(dew.ui.store, dew.root, ev.x, ev.y);
+        ink.reducedMotion = anims.reducedMotion;
+        ulong hitKey = 0;
+        if (hitId.valid && hitId.index < dew.ui.store.length)
+        {
+            const ref hn = dew.ui.store[hitId];
+            hitKey = inkKeyForNode(hn.x, hn.y, hn.w, hn.h);
+        }
         if (ev.phase == PointerPhase.Move)
         {
             hoveredNode = hitId;
+            ink.updatePointerHover(hitKey, theme.current.interaction.hoverFadeMs);
             tooltips.onPointerMove(dew.ui.store, dew.root, paintHints, ev.x, ev.y);
             hoverFlyouts.onPointerMove(dew.ui.store, dew.root, paintHints, ev.x, ev.y);
         }
@@ -349,7 +386,15 @@ struct DuiApp
             hoveredNode = hitId;
             if (ev.kind != PointerKind.Mouse || ev.button == PointerButton.Left
                 || ev.button == PointerButton.Contact)
+            {
                 pressedNode = hitId;
+                if (hitId.valid && hitKey != 0)
+                {
+                    const ref hn = dew.ui.store[hitId];
+                    ink.spawnRipple(hitKey, ev.x - hn.x, ev.y - hn.y, hn.w, hn.h,
+                        theme.current.interaction);
+                }
+            }
         }
         else if (ev.phase == PointerPhase.Up || ev.phase == PointerPhase.Cancel)
         {
@@ -357,9 +402,16 @@ struct DuiApp
             {
                 tooltips.dismiss();
                 hoverFlyouts.dismissImmediate();
+                ink.cancelAllActive();
+            }
+            else
+            {
+                ink.confirmAllActive();
             }
             pressedNode = NodeId.init;
             hoveredNode = ev.phase == PointerPhase.Up ? hitId : NodeId.init;
+            ink.updatePointerHover(ev.phase == PointerPhase.Up ? hitKey : 0,
+                theme.current.interaction.hoverFadeMs);
         }
         const bool consumed = dew.pointer(ev);
         if (ev.phase == PointerPhase.Move && isSplitResizing())
@@ -646,32 +698,63 @@ unittest
     app.frame();
 
     bool foundGlow;
-    foreach (ref cmd; app.dew.list.cmds)
+    static if (__traits(compiles, app.dew.list.fillRadialRect(0f, 0f, 1f, 1f, 0f, 0f, 1f, ColorRgba.init, ColorRgba.init, 1f)))
     {
-        if (cmd.op == DrawOp.ImageBlit)
+        foreach (ref cmd; app.dew.list.cmds)
         {
-            assert(cmd.x == 0f && cmd.y == 0f);
-            assert(cmd.w == 800f);
-            assert(cmd.h == 175f);
-            foundGlow = true;
+            if (cmd.op == DrawOp.FillRect && cmd.isRadial)
+            {
+                assert(cmd.x == 0f && cmd.y == 0f);
+                assert(cmd.w == 800f);
+                assert(cmd.h == 175f);
+                foundGlow = true;
+            }
         }
-    }
-    assert(foundGlow);
+        assert(foundGlow);
 
-    // Resizing window stretches glow width, keeps vertical blend height fixed!
-    app.dew.resize(1200, 960);
-    app.frame();
-    foundGlow = false;
-    foreach (ref cmd; app.dew.list.cmds)
-    {
-        if (cmd.op == DrawOp.ImageBlit)
+        // Resizing window stretches glow width, keeps vertical blend height fixed!
+        app.dew.resize(1200, 960);
+        app.frame();
+        foundGlow = false;
+        foreach (ref cmd; app.dew.list.cmds)
         {
-            assert(cmd.w == 1200f);
-            assert(cmd.h == 175f);
-            foundGlow = true;
+            if (cmd.op == DrawOp.FillRect && cmd.isRadial)
+            {
+                assert(cmd.w == 1200f);
+                assert(cmd.h == 175f);
+                foundGlow = true;
+            }
         }
+        assert(foundGlow);
     }
-    assert(foundGlow);
+    else
+    {
+        foreach (ref cmd; app.dew.list.cmds)
+        {
+            if (cmd.op == DrawOp.ImageBlit)
+            {
+                assert(cmd.x == 0f && cmd.y == 0f);
+                assert(cmd.w == 800f);
+                assert(cmd.h == 175f);
+                foundGlow = true;
+            }
+        }
+        assert(foundGlow);
+
+        app.dew.resize(1200, 960);
+        app.frame();
+        foundGlow = false;
+        foreach (ref cmd; app.dew.list.cmds)
+        {
+            if (cmd.op == DrawOp.ImageBlit)
+            {
+                assert(cmd.w == 1200f);
+                assert(cmd.h == 175f);
+                foundGlow = true;
+            }
+        }
+        assert(foundGlow);
+    }
 }
 
 unittest
@@ -696,4 +779,27 @@ unittest
         == CursorShape.Default);
     assert(app.hoveredCursor(okNode.x + okNode.w * 0.5f, okNode.y + okNode.h * 0.5f)
         == CursorShape.Pointer);
+}
+
+unittest
+{
+    // Verify rounded clip excludes corner pixels while painting interior through DuiApp + SoftwareBackend.
+    auto sw = new SoftwareBackend(80, 80);
+    DuiApp app;
+    app.init((ref UiBuilder ui) {
+        auto child = Container().width(80).height(80).background(ColorRgba.rgb(220, 60, 80));
+        auto card = Container(child).width(80).height(80).clipContent(true);
+        return hintSurface(card, SurfaceRole.card, false, 24f);
+    }, sw);
+    app.dew.resize(80, 80);
+    app.frame();
+    const bg = app.theme.current.colors.windowBackground;
+    static if (__traits(compiles, app.dew.list.clipPushRounded(0f, 0f, 1f, 1f, 1f)))
+    {
+        // Corner pixel (0, 0) must remain window background because rounded clip radius = 24.
+        assert(sw.pixels[0] == bg.r && sw.pixels[1] == bg.g && sw.pixels[2] == bg.b);
+        // Interior pixel (40, 40) must show child fill.
+        const size_t mid = (40 * 80 + 40) * 4;
+        assert(sw.pixels[mid] == 220 && sw.pixels[mid + 1] == 60);
+    }
 }
