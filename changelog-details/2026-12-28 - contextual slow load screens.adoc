@@ -1,0 +1,11 @@
+= 2026-12-28
+
+== Contextual slow-load screens, telemetry, and compile-time introspection
+
+Added `dui.load_metrics`, `dui.load_introspect`, `dui.display.loading_screen`, and `tools/dui_load_analyze.d`:
+
+* `ContextualLoadingScreen`, `DataZoneLoader`, and `MicroserviceSlotLoader` keep static app chrome visible while displaying concise CLI-like step lines centered in the dynamic data zone or inside an individual component/microservice slot.
+* `LoadRegistry` and `LoadTraceScope` tally per-zone load times (rolling mean/p95/max, step labels, delayed-query threshold `delayShowMs`) and persist KDL metrics to `.dui/load-metrics.kdl` or the per-user data directory.
+* `dui.load_introspect` adds UDAs (`@dataZone`, `@loadStep`, `@dependsOn`, `@noAutoLoading`), CTFE dependency-graph reconciliation (`compileTimeLoadAdvisory`), implicit wrapping (`implicitLoadCall`, `AutoLoadInstrumentation`), and normalized source-body scanning (`scanDSourceForLoadGraph`, `analyzeProjectLoadMetrics`). Changes to a slow step or any transitive descendant invalidate stale metrics selectively.
+* `DuiApp` automatically overlays unaddressed slow loads with a static warning and sanitized VCS repository/issue link (stripping credentials and rejecting local `file://` URLs; opt out via `allowVcsMetadata = false` or `--no-vcs`).
+* Added an interactive slow-load preview card in `dui-demo` (`Display & Status`).

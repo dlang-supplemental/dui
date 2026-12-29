@@ -22,6 +22,8 @@ public import dui.gesture;
 public import dui.hybrid;
 public import dui.icons_lucide;
 public import dui.ink;
+public import dui.load_introspect;
+public import dui.load_metrics;
 public import dui.lottie;
 public import dui.probe;
 public import dui.state;

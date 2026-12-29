@@ -195,6 +195,8 @@ struct ShowcaseState
     bool splashCheckerboard = true;
     bool splashAnimated = true;
     bool splashDeterminate = false;
+    size_t loadDemoModeIdx = 0; /// 0 = Auto-Warning, 1 = Explicit Dev Loader, 2 = Microservice Slot
+    size_t loadDemoStepIdx = 2; /// Active step index inside the simulated Protection History load
     string lastAction = "Ready.";
 
     void bindAll(ref DuiApp app) @safe

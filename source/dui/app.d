@@ -11,6 +11,7 @@ import dui.overlays.manager;
 import dui.overlays.tooltip;
 import dui.layout.scroll;
 import dui.layout.split : isSplitResizing;
+import dui.load_metrics;
 import dui.state;
 import dui.theme;
 import dui.theme_paint;
@@ -121,6 +122,31 @@ struct DuiApp
     /// Toggle live box-model + overflow inspector overlay (e.g. via F12).
     bool inspectorEnabled;
     LayoutIssue[] lastAuditIssues;
+    /// Runtime load-time registry backing delayed loaders, telemetry, and auto-inserted warnings.
+    LoadRegistry loadRegistry;
+    /// Optional explicit data-zone bounds (`hasDataZoneRect == true`) so automatic loading
+    /// overlays center inside the non-static data zone rather than the whole window.
+    bool hasDataZoneRect;
+    float dataZoneX, dataZoneY, dataZoneW, dataZoneH;
+    /// Callback invoked when a user clicks the report URL in an auto-inserted loading overlay.
+    void delegate(string url) @safe onOpenLoadReportUrl;
+    private float _autoReportX, _autoReportY, _autoReportW, _autoReportH;
+    private string _autoReportUrl;
+
+    /// Set the non-static data-zone rectangle used to center automatic contextual loading overlays.
+    void setDataZoneRect(float x, float y, float w, float h) @safe @nogc nothrow
+    {
+        hasDataZoneRect = (w > 1f && h > 1f);
+        dataZoneX = x;
+        dataZoneY = y;
+        dataZoneW = w;
+        dataZoneH = h;
+    }
+
+    void clearDataZoneRect() @safe @nogc nothrow
+    {
+        hasDataZoneRect = false;
+    }
 
     void init(RootBuilder builder, RenderBackend backend = null) @safe
     {
@@ -330,6 +356,7 @@ struct DuiApp
             hoverFlyouts.render(buildHoverFlyout, dew.width, dew.height, dew.list, theme.current, interaction);
         if (overlays.isOpen() && buildOverlay !is null)
             overlays.renderOverlay(buildOverlay, dew.width, dew.height, dew.list, theme.current, interaction);
+        paintAutoLoadOverlay();
         tooltips.paint(dew.list, theme.current, dew.width, dew.height);
         if (inspectorEnabled)
         {
@@ -341,11 +368,123 @@ struct DuiApp
             dew.backend.present(dew.list, cast(uint) dew.physicalWidth, cast(uint) dew.physicalHeight);
     }
 
+    private void paintAutoLoadOverlay() @safe
+    {
+        _autoReportUrl = null;
+        _autoReportW = 0f;
+        _autoReportH = 0f;
+        auto traces = loadRegistry.activeVisibleTraces(true);
+        if (!traces.length)
+            return;
+
+        // Pick the first unaddressed active slow trace to surface centered over the data zone.
+        const snap = traces[0];
+        const steps = selectVisibleLoadSteps(snap.steps, loadRegistry.policy.maxVisibleSteps);
+        const zx = hasDataZoneRect ? dataZoneX : 0f;
+        const zy = hasDataZoneRect ? dataZoneY : 0f;
+        const zw = hasDataZoneRect ? dataZoneW : dew.width;
+        const zh = hasDataZoneRect ? dataZoneH : dew.height;
+        if (zw < 160f || zh < 100f)
+            return;
+
+        const float cardW = zw - 32f < 480f ? (zw - 32f) : 480f;
+        const size_t lineCount = steps.length ? steps.length : 1;
+        const bool showWarn = snap.decision.showAutoWarning;
+        const float warnH = showWarn ? (snap.decision.reportUrl.length ? 86f : 68f) : 0f;
+        const float cardH = 62f + cast(float) lineCount * 22f + (showWarn ? warnH + 12f : 0f);
+        const float cx = zx + (zw - cardW) * 0.5f;
+        const float cy = zy + (zh - cardH) * 0.5f;
+        const c = theme.current.colors;
+        const m = theme.current.metrics;
+
+        // Subtle scrim keeps static chrome recognizable while signaling the zone is loading.
+        dew.list.fillRect(zx, zy, zw, zh, ColorRgba(c.windowBackground.r, c.windowBackground.g, c.windowBackground.b, 165));
+        dew.list.fillRoundedRect(cx + 2f, cy + 4f, cardW, cardH, 10f, ColorRgba(0, 0, 0, 38));
+        dew.list.fillRoundedRect(cx, cy, cardW, cardH, 10f, c.cardBackground);
+        dew.list.strokeRoundedRect(cx, cy, cardW, cardH, 10f, c.cardBorder, 1f);
+
+        // Title + elapsed time
+        const title = snap.title.length ? snap.title : "Loading data…";
+        dew.list.textRun(cx + 16f, cy + 14f, m.fontTitle3, true, title, c.label, m.fontFamily);
+        const elapsedTxt = formatLoadElapsed(snap.elapsedMs);
+        dew.list.textRun(cx + cardW - 64f, cy + 17f, m.fontCaption, true, elapsedTxt,
+            showWarn ? c.destructive : c.secondaryLabel, m.fontFamily);
+
+        // Muted step well
+        const float wellY = cy + 44f;
+        const float wellH = 10f + cast(float) lineCount * 22f;
+        dew.list.fillRoundedRect(cx + 14f, wellY, cardW - 28f, wellH, 6f, c.mutedBackground);
+
+        if (steps.length)
+        {
+            foreach (i, ref st; steps)
+            {
+                const float sy = wellY + 7f + cast(float) i * 22f;
+                string glyph = "·";
+                ColorRgba col = c.tertiaryLabel;
+                bool isBold = false;
+                if (st.state == LoadStepState.done) { glyph = "✓"; col = c.success; }
+                else if (st.state == LoadStepState.active) { glyph = "›"; col = c.accent; isBold = true; }
+                else if (st.state == LoadStepState.failed) { glyph = "✕"; col = c.destructive; isBold = true; }
+                dew.list.textRun(cx + 24f, sy, m.fontBody, true, glyph, col, m.fontFamily);
+                dew.list.textRun(cx + 42f, sy, m.fontCallout, isBold, st.label,
+                    isBold ? c.label : c.secondaryLabel, m.fontFamily);
+                if (st.elapsedMs > 0)
+                    dew.list.textRun(cx + cardW - 68f, sy + 2f, m.fontCaption, false,
+                        formatLoadElapsed(st.elapsedMs), c.tertiaryLabel, m.fontFamily);
+            }
+        }
+        else
+        {
+            dew.list.textRun(cx + 24f, wellY + 7f, m.fontBody, true, "›", c.accent, m.fontFamily);
+            dew.list.textRun(cx + 42f, wellY + 7f, m.fontCallout, true, "Gathering data…", c.label, m.fontFamily);
+        }
+
+        if (showWarn)
+        {
+            const float wy = wellY + wellH + 10f;
+            dew.list.fillRoundedRect(cx + 14f, wy, cardW - 28f, warnH, 8f, c.alertWarningBg);
+            dew.list.strokeRoundedRect(cx + 14f, wy, cardW - 28f, warnH, 8f, c.warning, 1f);
+            dew.list.textRun(cx + 24f, wy + 8f, m.fontHeadline, true,
+                snap.decision.warningHeading.length ? snap.decision.warningHeading : "Performance notice — automatic loading screen",
+                c.label, m.fontFamily);
+            dew.list.textRun(cx + 24f, wy + 28f, m.fontCaption, false,
+                "Repeated slow loads detected; DUI inserted this screen so it does not look frozen.",
+                c.secondaryLabel, m.fontFamily);
+            if (snap.decision.reportUrl.length)
+            {
+                const float ly = wy + 48f;
+                const float lw = cardW - 48f;
+                dew.list.textRun(cx + 24f, ly, m.fontCaption, true,
+                    "Report to developer: " ~ snap.decision.reportUrl, c.link, m.fontFamily);
+                _autoReportX = cx + 24f;
+                _autoReportY = ly - 2f;
+                _autoReportW = lw;
+                _autoReportH = 20f;
+                _autoReportUrl = snap.decision.reportUrl;
+            }
+            else
+            {
+                dew.list.textRun(cx + 24f, wy + 48f, m.fontCaption, false,
+                    "Repository link unavailable (VCS metadata disabled or not configured).",
+                    c.tertiaryLabel, m.fontFamily);
+            }
+        }
+    }
+
     /// Dispatch pointer; handlers may dirty state — next `frame` rebuilds.
     bool pointer(PointerEvent ev) @safe
     {
         lastPointerX = ev.x;
         lastPointerY = ev.y;
+        if (ev.phase == PointerPhase.Up && _autoReportUrl.length
+            && ev.x >= _autoReportX && ev.x <= _autoReportX + _autoReportW
+            && ev.y >= _autoReportY && ev.y <= _autoReportY + _autoReportH)
+        {
+            if (onOpenLoadReportUrl !is null)
+                onOpenLoadReportUrl(_autoReportUrl);
+            return true;
+        }
         if (overlays.isOpen() && overlays.handlePointer(dew.pointers, ev))
         {
             tooltips.dismiss();
@@ -802,4 +941,42 @@ unittest
         const size_t mid = (40 * 80 + 40) * 4;
         assert(sw.pixels[mid] == 220 && sw.pixels[mid + 1] == 60);
     }
+}
+
+unittest
+{
+    // Verify DuiApp automatically overlays an unaddressed slow load and handles report-link clicks.
+    string clickedUrl;
+    DuiApp app;
+    app.loadRegistry.policy.delayShowMs = 200;
+    app.loadRegistry.policy.slowThresholdMs = 1000;
+    app.loadRegistry.policy.minSamples = 3;
+    app.loadRegistry.configure("sec-ui",
+        parseGitConfigVcsMetadata("[remote \"origin\"]\nurl = https://github.com/acme/sec-ui.git\n"));
+    app.onOpenLoadReportUrl = (string url) @safe { clickedUrl = url; };
+
+    foreach (_; 0 .. 3)
+        app.loadRegistry.recordMeasured("protection-history", 7100, null, false, "Protection History");
+
+    app.init((ref UiBuilder ui) => Text("Static Header"), new SoftwareBackend(640, 480));
+    app.setDataZoneRect(0f, 48f, 640f, 432f);
+    app.loadRegistry.beginTrace("protection-history", "Protection History", LoadingScope.dataZone, false);
+    app.loadRegistry.pushStep("protection-history", "Querying protection events…");
+    app.loadRegistry.setTraceElapsedForTest("protection-history", 1800);
+    app.frame();
+
+    bool sawAutoStep, sawAutoWarn, sawReport;
+    foreach (ref cmd; app.dew.list.cmds)
+    {
+        if (cmd.op == DrawOp.TextRun)
+        {
+            if (cmd.text == "Querying protection events…") sawAutoStep = true;
+            if (cmd.text == "Performance notice — automatic loading screen") sawAutoWarn = true;
+            if (cmd.text == "Report to developer: https://github.com/acme/sec-ui/issues") sawReport = true;
+        }
+    }
+    assert(sawAutoStep && sawAutoWarn && sawReport);
+    assert(app.pointer(mouseUp(app._autoReportX + 20f, app._autoReportY + 8f)));
+    assert(clickedUrl == "https://github.com/acme/sec-ui/issues");
+    app.loadRegistry.finishTrace("protection-history");
 }

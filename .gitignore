@@ -51,6 +51,8 @@ demo/OFL.txt
 !.github/**
 !skills/
 !skills/**
+!tools/
+!tools/**
 !docs/
 docs/*
 !docs/agent-guide.adoc

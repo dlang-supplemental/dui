@@ -603,8 +603,104 @@ private Widget buildDisplay(DemoAppState st) @trusted
                 VectorIcon(lucideShield(), 18), VectorIcon(lucideGlobe(), 18), VectorIcon(lucideCpu(), 18),
                 VectorIcon(lucideActivity(), 18), VectorIcon(lucideGauge(), 18)
             ).spacing(10).flexWrap(FlexWrap.Wrap).alignItems(AlignItems.Center)
-        )
+        ),
+        buildContextualLoaderDemoCard(st)
     ).spacing(14).width(Length.percent(100)).alignItems(AlignItems.Stretch);
+}
+
+private Widget buildContextualLoaderDemoCard(DemoAppState st) @trusted
+{
+    auto sh = &st.showcase;
+    static immutable string[4] demoStepLabels = [
+        "Connecting to security service",
+        "Reading protection history log",
+        "Grouping recent events",
+        "Building timeline view",
+    ];
+    static immutable uint[4] demoStepMs = [380, 2940, 1850, 920];
+
+    LoadStep[] steps;
+    uint elapsed = 0;
+    foreach (i, lbl; demoStepLabels)
+    {
+        LoadStep s;
+        s.id = lbl;
+        s.label = lbl;
+        if (i < sh.loadDemoStepIdx)
+        {
+            s.state = LoadStepState.done;
+            s.elapsedMs = demoStepMs[i];
+            elapsed += demoStepMs[i];
+        }
+        else if (i == sh.loadDemoStepIdx)
+        {
+            s.state = LoadStepState.active;
+            elapsed += demoStepMs[i] / 2;
+        }
+        else
+        {
+            s.state = LoadStepState.pending;
+        }
+        steps ~= s;
+    }
+
+    const bool autoWarn = (sh.loadDemoModeIdx == 0);
+    const bool microSlot = (sh.loadDemoModeIdx == 2);
+
+    LoadGuardDecision dec;
+    dec.showLoader = true;
+    dec.predictedSlow = autoWarn;
+    dec.showAutoWarning = autoWarn;
+    dec.historicalP95Ms = 7100;
+    dec.sampleCount = 4;
+    if (autoWarn)
+    {
+        dec.warningHeading = "Performance notice — automatic loading screen";
+        dec.warningBody = "This view has taken ~7.1s across recent runs, so DUI added this loading screen automatically so the window does not look frozen. Report this slow load to the developer so they can fix it.";
+        dec.repoUrl = "https://github.com/dlang-supplemental/dui";
+        dec.reportUrl = "https://github.com/dlang-supplemental/dui/issues";
+    }
+
+    ContextualLoadingOptions opts;
+    opts.scope_ = microSlot ? LoadingScope.componentSlot : LoadingScope.dataZone;
+    opts.maxCardWidth = 480f;
+    opts.onOpenReportUrl = (string url) @safe {
+        sh.lastAction = "Report URL: " ~ url;
+        if (st.onOpenExternal !is null)
+            st.onOpenExternal(url);
+        if (st.onRequestRebuild !is null)
+            st.onRequestRebuild();
+    };
+
+    SegmentItem[] modeItems = [
+        SegmentItem("Auto-Warning"),
+        SegmentItem("Explicit Dev"),
+        SegmentItem("Microservice Slot"),
+    ];
+    auto modeSwitch = SegmentedButtonGroup("load-demo-mode", modeItems, sh.loadDemoModeIdx,
+        (size_t idx) @safe {
+            sh.loadDemoModeIdx = idx;
+            if (st.onRequestRebuild !is null) st.onRequestRebuild();
+        });
+
+    auto loaderView = ContextualLoadingScreen(
+        microSlot ? "Threat Feed" : "Protection History",
+        steps, elapsed, dec, opts
+    );
+
+    return Card(
+        SectionHeader("Contextual Loading Screens (Slow Data Zones)"),
+        Label("Preview concise CLI-like loading steps scoped to a data zone or microservice slot, plus DUI's automatic warning & VCS report link when repeated slow loads go unaddressed.", LabelStyle.secondary).wrap(true).width(Length.percent(100)),
+        HStack(
+            modeSwitch,
+            Spacer(),
+            StyledButton("Advance Step", ButtonVariant.bordered, () @safe {
+                sh.loadDemoStepIdx = (sh.loadDemoStepIdx + 1) % demoStepLabels.length;
+                if (st.onRequestRebuild !is null) st.onRequestRebuild();
+            }).anchorId("display.loader_advance")
+        ).spacing(8).width(Length.percent(100)).alignItems(AlignItems.Center).flexWrap(FlexWrap.Wrap),
+        loaderView
+    );
 }
 
 private Widget buildCollectionsAndCharts(DemoAppState st) @trusted

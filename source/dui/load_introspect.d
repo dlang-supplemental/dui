@@ -1,0 +1,786 @@
+/// Compile-time introspection, implicit load-guard instrumentation, and build-time
+/// source call-dependency analysis for DUI contextual loading screens.
+///
+/// Key concepts:
+/// 1. UDAs (`@dataZone`, `@loadStep`, `@dependsOn`, `@noAutoLoading`) annotate pages,
+///    components, and data-fetch functions.
+/// 2. Compile-time introspection (`extractLoadDepGraph!Target`, `compileTimeLoadAdvisory`)
+///    builds a dependency graph inside CTFE, parses prior runtime `.dui/load-metrics.kdl`,
+///    invalidates any step whose own hash or descendant hash changed, and embeds sanitized
+///    VCS repository metadata (respecting opt-out).
+/// 3. Implicit programming (`implicitLoadCall!fn`, `mixin AutoLoadInstrumentation!Target`)
+///    automatically inserts timing, step logging, and slow-load guard activation around
+///    annotated functions without manual boilerplate.
+/// 4. Source-level analyzer (`analyzeProjectLoadMetrics`) scans `.d` files for real function
+///    bodies & direct call edges, computes normalized FNV-1a body hashes, reconciles
+///    `.dui/load-metrics.kdl`, and writes an advisory file for both compiler and Studio.
+module dui.load_introspect;
+
+import dui.load_metrics;
+import std.algorithm : canFind, sort;
+import std.file : dirEntries, exists, isDir, mkdirRecurse, readText, SpanMode, write;
+import std.path : buildNormalizedPath, buildPath, dirName, relativePath;
+import std.string : endsWith, indexOf, replace, splitLines, startsWith, strip;
+import std.traits : hasUDA, getUDAs, isCallable, ReturnType, Parameters;
+
+// ---------------------------------------------------------------------------
+// Introspection UDAs
+// ---------------------------------------------------------------------------
+
+/// Marks a page loader, data zone, or microservice slot for automatic load tracking.
+struct dataZone
+{
+    string id;
+    string label = "";
+    LoadingScope scope_ = LoadingScope.dataZone;
+    uint slowThresholdMs = 0;
+    bool explicitLoader = false;
+}
+
+/// Marks a helper function as a named step inside a loading zone.
+struct loadStep
+{
+    string label;
+    string zoneId = "";
+}
+
+/// Declares direct callee/dependency node IDs for compile-time Merkle graph hashing.
+struct dependsOn
+{
+    string[] callees;
+}
+
+/// Opt out of automatic warning insertion when a long-running operation is intentional.
+struct noAutoLoading
+{
+}
+
+// ---------------------------------------------------------------------------
+// Compile-time introspection helpers (CTFE-compatible)
+// ---------------------------------------------------------------------------
+
+private string stripLeadingDot(string s) @safe pure nothrow
+{
+    return s.startsWith(".") ? s[1 .. $] : s;
+}
+
+/// Extract a compile-time `LoadDepNode[]` graph from all `@dataZone` / `@loadStep` members of `Target`.
+LoadDepNode[] extractLoadDepGraph(Target)() @safe pure
+{
+    LoadDepNode[] nodes;
+
+    static foreach (memberName; __traits(allMembers, Target))
+    {
+        static if (__traits(compiles, __traits(getMember, Target, memberName))
+            && memberName != "this" && memberName != "__ctor" && memberName != "__dtor"
+            && memberName != "__xdtor" && memberName != "Monitor")
+        {
+            static if (hasUDA!(__traits(getMember, Target, memberName), dataZone)
+                || hasUDA!(__traits(getMember, Target, memberName), loadStep))
+            {
+                {{
+                    LoadDepNode nd;
+                    string zoneId = memberName;
+                    string label = memberName;
+                    string parentId = "";
+
+                    static if (hasUDA!(__traits(getMember, Target, memberName), dataZone))
+                    {
+                        enum dz = getUDAs!(__traits(getMember, Target, memberName), dataZone)[0];
+                        if (dz.id.length)
+                            zoneId = dz.id;
+                        if (dz.label.length)
+                            label = dz.label;
+                    }
+                    static if (hasUDA!(__traits(getMember, Target, memberName), loadStep))
+                    {
+                        enum ls = getUDAs!(__traits(getMember, Target, memberName), loadStep)[0];
+                        if (ls.label.length)
+                            label = ls.label;
+                        if (ls.zoneId.length)
+                            parentId = ls.zoneId;
+                    }
+
+                    nd.id = zoneId;
+                    nd.parentId = parentId;
+                    nd.label = label;
+                    static if (__traits(compiles, __traits(getLocation, __traits(getMember, Target, memberName))))
+                    {
+                        enum loc = __traits(getLocation, __traits(getMember, Target, memberName));
+                        nd.sourceFile = loc[0];
+                        nd.sourceLine = loc[1];
+                    }
+
+                    // Signature + attribute fingerprint (source-body hash is merged by `analyzeProjectLoadMetrics`).
+                    const sigText = typeof(__traits(getMember, Target, memberName)).stringof
+                        ~ "|" ~ memberName ~ "|" ~ label ~ "|" ~ parentId;
+                    nd.bodyHash = fnv1a64Hex(sigText);
+
+                    static if (hasUDA!(__traits(getMember, Target, memberName), dependsOn))
+                    {
+                        enum dep = getUDAs!(__traits(getMember, Target, memberName), dependsOn)[0];
+                        foreach (c; dep.callees)
+                            nd.callees ~= c;
+                    }
+                    nodes ~= nd;
+                }}
+            }
+        }
+    }
+    return nodes;
+}
+
+/// Result produced at compile time (CTFE) combining prior runtime metrics, graph diff, and VCS URL.
+struct CompileTimeLoadAdvisory
+{
+    VcsRepoMetadata vcs;
+    LoadDepNode[] graph;
+    ReconcileResult reconciled;
+    ComponentLoadStats[] activeSlowZones;
+    string compilerWarningText;
+    string serializedMetricsKdl;
+}
+
+/// Compile-time advisory evaluator: parses previous `metricsKdl` and optional `.git/config`
+/// inside CTFE, reconciles against the introspected dependency graph, invalidates changed steps
+/// or descendants, and formats concise compiler warnings for unresolved slow zones.
+CompileTimeLoadAdvisory compileTimeLoadAdvisory(Target)(
+    string metricsKdl,
+    string gitConfigContent = "",
+    bool allowVcsMetadata = true,
+    SlowLoadPolicy policy = SlowLoadPolicy.init) @safe pure
+{
+    CompileTimeLoadAdvisory adv;
+    adv.vcs = gitConfigContent.length
+        ? parseGitConfigVcsMetadata(gitConfigContent, allowVcsMetadata)
+        : VcsRepoMetadata("", "", "none", allowVcsMetadata ? "none" : "disabled", allowVcsMetadata);
+    adv.graph = extractLoadDepGraph!Target();
+
+    LoadMetricsStore store;
+    if (metricsKdl.length)
+        parseLoadMetricsKdl(metricsKdl, store);
+    if (allowVcsMetadata && adv.vcs.repoUrl.length)
+        store.vcs = adv.vcs;
+
+    adv.reconciled = reconcileLoadMetrics(store, adv.graph, policy);
+
+    string warns;
+    foreach (zoneId; adv.reconciled.activeSlowZones)
+    {
+        if (auto st = store.find(zoneId))
+        {
+            adv.activeSlowZones ~= st.dup();
+            if (!st.hasExplicitLoader)
+            {
+                warns ~= "[DUI LoadGuard] Slow zone '" ~ st.zoneId ~ "' (p95="
+                    ~ formatLoadElapsed(st.p95Ms) ~ ", samples=" ~ toStringSimple(st.sampleCount)
+                    ~ ") has no explicit contextual loader; DUI will auto-insert a loading warning screen.\n";
+            }
+        }
+    }
+    foreach (inv; adv.reconciled.invalidated)
+    {
+        if (auto st = store.find(inv))
+        {
+            warns ~= "[DUI LoadGuard] Reset stale metrics for '" ~ inv ~ "' ("
+                ~ st.lastInvalidatedFrom ~ ").\n";
+        }
+    }
+    adv.compilerWarningText = warns;
+    adv.serializedMetricsKdl = formatLoadMetricsKdl(store);
+    return adv;
+}
+
+private string toStringSimple(uint v) @safe pure nothrow
+{
+    if (v == 0)
+        return "0";
+    char[16] buf;
+    int pos = 16;
+    uint x = v;
+    while (x > 0)
+    {
+        pos--;
+        buf[pos] = cast(char)('0' + (x % 10));
+        x /= 10;
+    }
+    return buf[pos .. 16].idup;
+}
+
+// ---------------------------------------------------------------------------
+// Implicit programming wrappers (auto-insert timing & loading guard calls)
+// ---------------------------------------------------------------------------
+
+/// Implicitly wraps a callable `fn` using its `@dataZone`, `@loadStep`, and `@noAutoLoading` UDAs.
+/// Automatically starts a trace scope, pushes step context, catches failures, records duration,
+/// and lets DUI's auto-warning guard protect the user when repeated slow loads occur.
+auto implicitLoadCall(alias fn, Args...)(ref LoadRegistry reg, auto ref Args args)
+    if (isCallable!fn)
+{
+    enum string id = () {
+        static if (hasUDA!(fn, dataZone))
+        {
+            enum dz = getUDAs!(fn, dataZone)[0];
+            if (dz.id.length)
+                return dz.id;
+        }
+        static if (hasUDA!(fn, loadStep))
+        {
+            enum ls = getUDAs!(fn, loadStep)[0];
+            if (ls.zoneId.length)
+                return ls.zoneId;
+        }
+        return __traits(identifier, fn);
+    }();
+
+    enum string label = () {
+        static if (hasUDA!(fn, dataZone))
+        {
+            enum dz = getUDAs!(fn, dataZone)[0];
+            if (dz.label.length)
+                return dz.label;
+        }
+        static if (hasUDA!(fn, loadStep))
+        {
+            enum ls = getUDAs!(fn, loadStep)[0];
+            if (ls.label.length)
+                return ls.label;
+        }
+        return __traits(identifier, fn);
+    }();
+
+    enum LoadingScope scopeKind = () {
+        static if (hasUDA!(fn, dataZone))
+            return getUDAs!(fn, dataZone)[0].scope_;
+        else
+            return LoadingScope.dataZone;
+    }();
+
+    enum bool explicit = () {
+        static if (hasUDA!(fn, noAutoLoading))
+            return true;
+        else static if (hasUDA!(fn, dataZone))
+            return getUDAs!(fn, dataZone)[0].explicitLoader;
+        else
+            return false;
+    }();
+
+    enum string stepLabel = () {
+        static if (hasUDA!(fn, loadStep))
+            return getUDAs!(fn, loadStep)[0].label;
+        else
+            return "Loading " ~ label ~ "…";
+    }();
+
+    enum bool isParentStep = hasUDA!(fn, loadStep) && !hasUDA!(fn, dataZone);
+
+    static if (isParentStep)
+    {
+        reg.pushStep(id, stepLabel, LoadStepState.active);
+        try
+        {
+            static if (is(ReturnType!fn == void))
+            {
+                fn(args);
+                reg.completeStep(id, stepLabel);
+                return;
+            }
+            else
+            {
+                auto r = fn(args);
+                reg.completeStep(id, stepLabel);
+                return r;
+            }
+        }
+        catch (Throwable t)
+        {
+            reg.pushStep(id, stepLabel, LoadStepState.failed, t.msg);
+            throw t;
+        }
+    }
+    else
+    {
+        auto guard = reg.scoped(id, label, scopeKind, explicit);
+        guard.step(stepLabel);
+        try
+        {
+            static if (is(ReturnType!fn == void))
+            {
+                fn(args);
+                guard.finish(true);
+                return;
+            }
+            else
+            {
+                auto r = fn(args);
+                guard.finish(true);
+                return r;
+            }
+        }
+        catch (Throwable t)
+        {
+            guard.finish(false, t.msg);
+            throw t;
+        }
+    }
+}
+
+/// Mixin template that generates `__loadGuarded_<name>` wrappers automatically for every
+/// `@dataZone` and `@loadStep` member function inside `Target` (implicit programming).
+mixin template AutoLoadInstrumentation(alias Target)
+{
+    static foreach (mName; __traits(allMembers, Target))
+    {
+        static if (__traits(compiles, __traits(getMember, Target, mName))
+            && (hasUDA!(__traits(getMember, Target, mName), dataZone)
+                || hasUDA!(__traits(getMember, Target, mName), loadStep)))
+        {
+            mixin(
+                "auto __loadGuarded_" ~ mName ~ "(Args...)(ref LoadRegistry __duiReg, auto ref Args __duiArgs) { "
+                ~ "return implicitLoadCall!(Target." ~ mName ~ ")(__duiReg, __duiArgs); }"
+            );
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Build-time source file call-dependency analyzer (scans real `.d` bodies!)
+// ---------------------------------------------------------------------------
+
+private string normalizeSourceSlice(string body_) @safe pure nothrow
+{
+    // Strip single-line comments, block comments, and collapse whitespace so formatting edits
+    // don't spuriously invalidate load metrics while real logic/call changes do!
+    char[] out_;
+    out_.reserve(body_.length);
+    bool inLineComment = false;
+    bool inBlockComment = false;
+    bool inStr = false;
+    char quoteChar = 0;
+    bool prevSpace = true;
+
+    for (size_t i = 0; i < body_.length; i++)
+    {
+        const char c = body_[i];
+        const char next = (i + 1 < body_.length) ? body_[i + 1] : 0;
+
+        if (inLineComment)
+        {
+            if (c == '\n')
+            {
+                inLineComment = false;
+                if (!prevSpace) { out_ ~= ' '; prevSpace = true; }
+            }
+            continue;
+        }
+        if (inBlockComment)
+        {
+            if (c == '*' && next == '/')
+            {
+                inBlockComment = false;
+                i++;
+            }
+            continue;
+        }
+        if (inStr)
+        {
+            out_ ~= c;
+            if (c == '\\' && i + 1 < body_.length)
+            {
+                i++;
+                out_ ~= body_[i];
+            }
+            else if (c == quoteChar)
+                inStr = false;
+            prevSpace = false;
+            continue;
+        }
+        if (c == '/' && next == '/') { inLineComment = true; i++; continue; }
+        if (c == '/' && next == '*') { inBlockComment = true; i++; continue; }
+        if (c == '"' || c == '\'') { inStr = true; quoteChar = c; out_ ~= c; prevSpace = false; continue; }
+
+        if (c == ' ' || c == '\t' || c == '\r' || c == '\n')
+        {
+            if (!prevSpace) { out_ ~= ' '; prevSpace = true; }
+        }
+        else
+        {
+            out_ ~= c;
+            prevSpace = false;
+        }
+    }
+    return out_.idup.strip;
+}
+
+private bool isIdentChar(char c) @safe @nogc pure nothrow
+{
+    return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+}
+
+private string extractQuotedArg(string attrLine, string attrName) @safe pure nothrow
+{
+    const idx = attrLine.indexOf("@" ~ attrName ~ "(");
+    if (idx < 0)
+        return "";
+    const q1 = attrLine.indexOf('"', idx + attrName.length + 2);
+    if (q1 < 0)
+        return "";
+    const q2 = attrLine.indexOf('"', q1 + 1);
+    if (q2 < 0)
+        return "";
+    return attrLine[q1 + 1 .. q2];
+}
+
+private struct ParsedSourceFunc
+{
+    LoadDepNode node;
+    string fnName;
+    string bodyText;
+}
+
+/// Extract annotated (`@dataZone` / `@loadStep`) functions, normalized body hashes, and call edges
+/// from a D source string.
+LoadDepNode[] scanDSourceForLoadGraph(string src, string filePath = "") @safe pure
+{
+    ParsedSourceFunc[] funcs;
+    auto lines = src.splitLines();
+
+    // Compute byte offset of each line for fast brace-body extraction.
+    size_t[] lineOffsets;
+    lineOffsets.length = lines.length;
+    size_t pos = 0;
+    foreach (i, ln; lines)
+    {
+        lineOffsets[i] = pos;
+        pos += ln.length + 1;
+        if (pos <= src.length && src[pos - 1] == '\r')
+            pos++;
+    }
+
+    for (size_t i = 0; i < lines.length; i++)
+    {
+        const s = lines[i].strip;
+        if (s.indexOf("@dataZone(") < 0 && s.indexOf("@loadStep(") < 0)
+            continue;
+
+        string zoneId = extractQuotedArg(s, "dataZone");
+        string stepLabel = extractQuotedArg(s, "loadStep");
+        string label = stepLabel.length ? stepLabel : zoneId;
+
+        // Gather consecutive attribute lines + signature line until `{`
+        size_t sigLine = i;
+        while (sigLine < lines.length && sigLine < i + 6)
+        {
+            const sl = lines[sigLine].strip;
+            if (sl.indexOf("@loadStep(") >= 0 && !stepLabel.length)
+                stepLabel = extractQuotedArg(sl, "loadStep");
+            if (sl.indexOf("@dataZone(") >= 0 && !zoneId.length)
+                zoneId = extractQuotedArg(sl, "dataZone");
+            if (sl.indexOf('(') >= 0 && !sl.startsWith("@"))
+                break;
+            sigLine++;
+        }
+        if (sigLine >= lines.length)
+            continue;
+
+        // Extract function identifier before '('
+        const sigText = lines[sigLine];
+        const paren = sigText.indexOf('(');
+        if (paren <= 0)
+            continue;
+        ptrdiff_t endId = paren - 1;
+        while (endId >= 0 && sigText[endId] == ' ')
+            endId--;
+        ptrdiff_t startId = endId;
+        while (startId >= 0 && isIdentChar(sigText[startId]))
+            startId--;
+        if (endId < startId + 1)
+            continue;
+        const fnName = sigText[startId + 1 .. endId + 1];
+        if (!fnName.length || fnName == "if" || fnName == "for" || fnName == "while" || fnName == "switch")
+            continue;
+
+        // Find matching `{ ... }` function body starting from sigLine.
+        size_t openPos = size_t.max;
+        const startByte = lineOffsets[sigLine];
+        for (size_t k = startByte; k < src.length; k++)
+        {
+            if (src[k] == ';')
+                break;
+            if (src[k] == '{')
+            {
+                openPos = k;
+                break;
+            }
+        }
+        string bodyText = "";
+        if (openPos != size_t.max)
+        {
+            int depth = 0;
+            size_t closePos = src.length;
+            for (size_t k = openPos; k < src.length; k++)
+            {
+                if (src[k] == '{')
+                    depth++;
+                else if (src[k] == '}')
+                {
+                    depth--;
+                    if (depth == 0)
+                    {
+                        closePos = k + 1;
+                        break;
+                    }
+                }
+            }
+            bodyText = src[openPos .. closePos];
+        }
+
+        const normBody = normalizeSourceSlice(bodyText);
+        ParsedSourceFunc pf;
+        pf.fnName = fnName;
+        pf.bodyText = normBody;
+        pf.node.id = zoneId.length ? zoneId : fnName;
+        pf.node.label = label.length ? label : fnName;
+        pf.node.sourceFile = filePath;
+        pf.node.sourceLine = cast(uint)(sigLine + 1);
+        pf.node.bodyHash = fnv1a64Hex(fnName ~ "|" ~ normBody);
+        funcs ~= pf;
+        i = sigLine;
+    }
+
+    // Resolve direct call edges between discovered functions (`calleeName(`).
+    foreach (ref caller; funcs)
+    {
+        foreach (ref callee; funcs)
+        {
+            if (callee.fnName == caller.fnName)
+                continue;
+            const callPat = callee.fnName ~ "(";
+            const hit = caller.bodyText.indexOf(callPat);
+            if (hit >= 0)
+            {
+                const bool boundaryOk = (hit == 0) || !isIdentChar(caller.bodyText[hit - 1]);
+                if (boundaryOk && !caller.node.callees.canFind(callee.node.id))
+                    caller.node.callees ~= callee.node.id;
+            }
+        }
+    }
+
+    LoadDepNode[] out_;
+    out_.length = funcs.length;
+    foreach (idx, ref f; funcs)
+        out_[idx] = f.node;
+    return out_;
+}
+
+/// Result returned by `analyzeProjectLoadMetrics` (for build scripts, CLI tools, and DUI Designer).
+struct ProjectLoadAnalysisResult
+{
+    string metricsPath;
+    string advisoryPath;
+    VcsRepoMetadata vcs;
+    LoadDepNode[] graph;
+    ReconcileResult reconciled;
+    string[] warnings;
+    LoadMetricsStore store;
+}
+
+/// Build-time analyzer: scans all `.d` files under `sourceSubdir`, builds the normalized-body
+/// call dependency graph, reads `.dui/load-metrics.kdl`, invalidates stale slow-load stats
+/// when a zone or any descendant changed, reads sanitized VCS metadata if `allowVcsMetadata`,
+/// and writes updated metrics + advisory files.
+ProjectLoadAnalysisResult analyzeProjectLoadMetrics(
+    string projectRoot,
+    string sourceSubdir = "source",
+    bool allowVcsMetadata = true,
+    bool writeOutputs = true,
+    SlowLoadPolicy policy = SlowLoadPolicy.init) @trusted
+{
+    ProjectLoadAnalysisResult res;
+    res.metricsPath = buildPath(projectRoot, ".dui", "load-metrics.kdl");
+    res.advisoryPath = buildPath(projectRoot, ".dui", "load-advisory.kdl");
+
+    // 1. Read VCS metadata if allowed
+    const gitCfgPath = buildPath(projectRoot, ".git", "config");
+    if (allowVcsMetadata && exists(gitCfgPath))
+    {
+        try
+            res.vcs = parseGitConfigVcsMetadata(readText(gitCfgPath), true);
+        catch (Exception)
+        {
+        }
+    }
+    else
+    {
+        res.vcs.allowed = allowVcsMetadata;
+        res.vcs.source = allowVcsMetadata ? "none" : "disabled";
+    }
+
+    // 2. Scan D source files for annotated functions & call edges
+    const scanDir = buildPath(projectRoot, sourceSubdir);
+    if (exists(scanDir) && isDir(scanDir))
+    {
+        foreach (entry; dirEntries(scanDir, SpanMode.depth))
+        {
+            if (!entry.isFile || !entry.name.endsWith(".d"))
+                continue;
+            try
+            {
+                const rel = relativePath(entry.name, projectRoot).replace("\\", "/");
+                const found = scanDSourceForLoadGraph(readText(entry.name), rel);
+                foreach (ref nd; found)
+                    res.graph ~= nd.dup();
+            }
+            catch (Exception)
+            {
+            }
+        }
+    }
+
+    // 3. Load prior runtime metrics and reconcile against new dependency graph
+    res.store = loadLoadMetrics(res.metricsPath);
+    if (allowVcsMetadata && res.vcs.repoUrl.length)
+        res.store.vcs = res.vcs;
+    res.reconciled = reconcileLoadMetrics(res.store, res.graph, policy);
+
+    foreach (zoneId; res.reconciled.activeSlowZones)
+    {
+        if (auto st = res.store.find(zoneId))
+        {
+            res.warnings ~= "SLOW_ZONE " ~ st.zoneId ~ " p95=" ~ formatLoadElapsed(st.p95Ms)
+                ~ " samples=" ~ toStringSimple(st.sampleCount)
+                ~ (st.hasExplicitLoader ? " (explicit loader present)" : " (auto-warning active)");
+        }
+    }
+    foreach (inv; res.reconciled.invalidated)
+    {
+        if (auto st = res.store.find(inv))
+            res.warnings ~= "INVALIDATED " ~ inv ~ " (" ~ st.lastInvalidatedFrom ~ ")";
+    }
+
+    if (writeOutputs)
+    {
+        const duiDir = dirName(res.metricsPath);
+        if (!exists(duiDir))
+            mkdirRecurse(duiDir);
+        saveLoadMetrics(res.store, res.metricsPath, true);
+        write(res.advisoryPath, formatLoadMetricsKdl(res.store));
+    }
+    return res;
+}
+
+// ---------------------------------------------------------------------------
+// Unit tests
+// ---------------------------------------------------------------------------
+
+unittest
+{
+    // Compile-time introspection + CTFE advisory + implicit instrumentation
+    static struct SecurityHistoryService
+    {
+        @dataZone("protection-history", "Protection History")
+        @dependsOn(["fetchEvents"])
+        static int loadPage(int x) @safe
+        {
+            return fetchEvents(x);
+        }
+
+        @loadStep("Querying security events…", "protection-history")
+        static int fetchEvents(int x) @safe
+        {
+            return x + 41;
+        }
+    }
+
+    enum prevKdl = `
+app-name "security-ui"
+zone "protection-history" {
+    label "Protection History"
+    sample-count 4
+    slow-count 4
+    last-ms 6900
+    mean-ms 6950
+    p95-ms 7200
+    max-ms 7200
+    recent-ms 6800,6900,7000,7200
+}
+`;
+    enum gitCfg = `[remote "origin"]
+    url = git@github.com:acme/security-ui.git
+`;
+    enum ctAdv = compileTimeLoadAdvisory!SecurityHistoryService(prevKdl, gitCfg, true);
+    static assert(ctAdv.graph.length == 2);
+    static assert(ctAdv.vcs.repoUrl == "https://github.com/acme/security-ui");
+    static assert(ctAdv.activeSlowZones.length == 1);
+    static assert(ctAdv.activeSlowZones[0].zoneId == "protection-history");
+    static assert(ctAdv.compilerWarningText.indexOf("auto-insert") >= 0);
+
+    // Implicit programming wrapper records trace automatically!
+    LoadRegistry reg;
+    reg.policy.slowThresholdMs = 1000;
+    reg.policy.minSamples = 3;
+    const val = implicitLoadCall!(SecurityHistoryService.loadPage)(reg, 1);
+    assert(val == 42);
+    auto st = reg.store.find("protection-history");
+    assert(st !is null && st.sampleCount == 1);
+
+    // Mixin template generates __loadGuarded_* wrappers automatically!
+    static struct MixinHost
+    {
+        mixin AutoLoadInstrumentation!SecurityHistoryService;
+    }
+    MixinHost host;
+    const val2 = host.__loadGuarded_loadPage(reg, 2);
+    assert(val2 == 43);
+    assert(reg.store.find("protection-history").sampleCount == 2);
+}
+
+unittest
+{
+    // Real source-body scanner detects descendant code edits and ignores pure whitespace/comments!
+    const srcV1 = `
+module sample;
+@dataZone("history", "Protection History")
+int loadHistory() {
+    return queryEvents();
+}
+@loadStep("Query events")
+int queryEvents() {
+    return 10; // initial
+}
+`;
+    const srcCommentOnly = `
+module sample;
+@dataZone("history", "Protection History")
+int loadHistory() {
+    // just a comment added
+    return queryEvents();
+}
+@loadStep("Query events")
+int queryEvents() {
+    return 10;   // reformatted comment
+}
+`;
+    const srcDescendantEdited = `
+module sample;
+@dataZone("history", "Protection History")
+int loadHistory() {
+    return queryEvents();
+}
+@loadStep("Query events")
+int queryEvents() {
+    return 10 + fetchExtraRows();
+}
+`;
+    const g1 = scanDSourceForLoadGraph(srcV1, "source/sample.d");
+    const gComment = scanDSourceForLoadGraph(srcCommentOnly, "source/sample.d");
+    const gEdited = scanDSourceForLoadGraph(srcDescendantEdited, "source/sample.d");
+
+    assert(g1.length == 2);
+    assert(g1[0].callees.canFind("queryEvents"));
+
+    // Comment/whitespace changes keep identical subtree fingerprint!
+    assert(computeSubtreeFingerprint("history", g1) == computeSubtreeFingerprint("history", gComment));
+    // Editing descendant body changes parent subtree fingerprint!
+    assert(computeSubtreeFingerprint("history", g1) != computeSubtreeFingerprint("history", gEdited));
+}
