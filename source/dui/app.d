@@ -11,6 +11,7 @@ import dui.overlays.manager;
 import dui.overlays.tooltip;
 import dui.layout.scroll;
 import dui.layout.split : isSplitResizing;
+import dui.load_flight_recorder;
 import dui.load_metrics;
 import dui.state;
 import dui.theme;
@@ -130,6 +131,8 @@ struct DuiApp
     float dataZoneX, dataZoneY, dataZoneW, dataZoneH;
     /// Callback invoked when a user clicks the report URL in an auto-inserted loading overlay.
     void delegate(string url) @safe onOpenLoadReportUrl;
+    /// Optional per-process mmap flight recorder; when attached, `themedFrame()` pulses its UI heartbeat.
+    LiveFlightRecorder* liveRecorder;
     private float _autoReportX, _autoReportY, _autoReportW, _autoReportH;
     private string _autoReportUrl;
 
@@ -302,6 +305,8 @@ struct DuiApp
     private void themedFrame() @safe
     {
         import std.math : fabs;
+        if (liveRecorder !is null && liveRecorder.isOpen)
+            liveRecorder.pulseUiHeartbeat();
         if (dew.scaleSource !is null)
             dew.contentScale = dew.scaleSource.contentScale();
         const eff = dew.effectiveScale;
@@ -978,5 +983,20 @@ unittest
     assert(sawAutoStep && sawAutoWarn && sawReport);
     assert(app.pointer(mouseUp(app._autoReportX + 20f, app._autoReportY + 8f)));
     assert(clickedUrl == "https://github.com/acme/sec-ui/issues");
+
+    // On completion, overlay clears immediately while decoupled `onIncident` receives the slow load.
+    SlowLoadIncident captured;
+    bool gotIncident;
+    app.loadRegistry.onIncident = (SlowLoadIncident inc) @safe {
+        captured = inc;
+        gotIncident = true;
+    };
     app.loadRegistry.finishTrace("protection-history");
+    assert(gotIncident && captured.zoneId == "protection-history");
+    app.frame();
+    bool sawWarnAfterFinish;
+    foreach (ref cmd; app.dew.list.cmds)
+        if (cmd.op == DrawOp.TextRun && cmd.text == "Performance notice — automatic loading screen")
+            sawWarnAfterFinish = true;
+    assert(!sawWarnAfterFinish);
 }

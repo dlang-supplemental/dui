@@ -8,7 +8,7 @@
 module dui.display.loading_screen;
 
 import dew;
-import dui.controls.button : Hyperlink;
+import dui.controls.button : Hyperlink, StyledButton;
 import dui.display.badge : Badge, BadgeVariant;
 import dui.display.meter : IndeterminateBar;
 import dui.display.status : StatusIcon, UiStatus;
@@ -281,6 +281,97 @@ Widget MicroserviceSlotLoader(
     ).spacing(6).width(Length.percent(100)).alignItems(AlignItems.Stretch);
 }
 
+/// Callbacks for the decoupled `LoadIncidentReportCard`.
+struct LoadIncidentReportActions
+{
+    void delegate() @safe onExportAndReport;
+    void delegate() @safe onCopySummary;
+    void delegate() @safe onDismiss;
+}
+
+private string anomalyBadgeText(AnomalyKind k) @safe pure nothrow
+{
+    final switch (k)
+    {
+    case AnomalyKind.chronicSlow:       return "Chronic slow";
+    case AnomalyKind.statisticalSpike:  return "Statistical spike";
+    case AnomalyKind.uiHang:            return "UI hang";
+    case AnomalyKind.crashWhileLoading: return "Crash while loading";
+    case AnomalyKind.none:              return "Slow load";
+    }
+}
+
+/// Decoupled, non-modal incident reporter card shown *after* a slow load clears (or by a
+/// standalone stats daemon popup) summarizing what happened, baseline stats, and a transparent
+/// redacted bundle manifest so users can report the issue with one click.
+Widget LoadIncidentReportCard(
+    in SlowLoadIncident inc,
+    string bundlePath,
+    LoadIncidentReportActions actions = LoadIncidentReportActions.init
+) @trusted
+{
+    Widget[] header = [
+        StatusIcon(inc.uiHung || inc.anomalyKind == AnomalyKind.crashWhileLoading
+            ? UiStatus.error : UiStatus.warning, 16f),
+        Label(inc.title.length ? inc.title : inc.zoneId, LabelStyle.title3)
+            .wrap(true).flexGrow(1).minWidth(0).margin(0),
+        Badge(anomalyBadgeText(inc.anomalyKind), BadgeVariant.destructive),
+    ];
+
+    string statsLine = "Elapsed: " ~ formatLoadElapsed(inc.totalMs);
+    if (inc.baselineMedianMs > 0)
+        statsLine ~= " · Baseline median: " ~ formatLoadElapsed(inc.baselineMedianMs);
+    if (inc.baselineP95Ms > 0)
+        statsLine ~= " · p95: " ~ formatLoadElapsed(inc.baselineP95Ms);
+
+    Widget[] kids = [
+        HStack(header).spacing(8).width(Length.percent(100)).alignItems(AlignItems.Center),
+        Label(statsLine, LabelStyle.secondary).wrap(true).width(Length.percent(100)).margin(0),
+    ];
+
+    if (inc.summary.length)
+        kids ~= Label(inc.summary, LabelStyle.body).wrap(true).width(Length.percent(100)).margin(0);
+
+    if (inc.steps.length)
+    {
+        Widget[] stepLines;
+        foreach (ref st; selectVisibleLoadSteps(inc.steps, 5))
+            stepLines ~= stepRow(st, false);
+        kids ~= hintSurface(
+            VStack(stepLines).spacing(2).paddingXY(8, 6).width(Length.percent(100)).alignItems(AlignItems.Stretch),
+            SurfaceRole.muted, false, 6f
+        );
+    }
+
+    string manifestNote = "Bundle includes: incident.json, load-metrics.kdl, steps.txt, manifest.txt (home paths, URL credentials, and tokens redacted).";
+    if (bundlePath.length)
+        manifestNote ~= "\nSaved to: " ~ bundlePath;
+    kids ~= hintSurface(
+        VStack(
+            Label("What will be shared", LabelStyle.headline).margin(0),
+            Label(manifestNote, LabelStyle.caption).wrap(true).width(Length.percent(100)).margin(0)
+        ).spacing(2).paddingXY(10, 8).width(Length.percent(100)).alignItems(AlignItems.Stretch),
+        SurfaceRole.alertInfo, true, 8f
+    );
+
+    Widget[] btnRow;
+    btnRow ~= StyledButton("Export & Report to Developer", ButtonVariant.accent,
+        actions.onExportAndReport, actions.onExportAndReport is null)
+        .anchorId("incident.report");
+    if (actions.onCopySummary !is null)
+        btnRow ~= StyledButton("Copy Summary", ButtonVariant.bordered, actions.onCopySummary)
+            .anchorId("incident.copy");
+    if (actions.onDismiss !is null)
+        btnRow ~= StyledButton("Dismiss", ButtonVariant.plain, actions.onDismiss)
+            .anchorId("incident.dismiss");
+    kids ~= HStack(btnRow).spacing(8).flexWrap(FlexWrap.Wrap).width(Length.percent(100)).alignItems(AlignItems.Center);
+
+    return hintSurface(
+        VStack(kids).spacing(10).padding(16).width(Length.percent(100)).alignItems(AlignItems.Stretch),
+        SurfaceRole.card, true, 10f
+    );
+}
+
 // ---------------------------------------------------------------------------
 // Unit tests
 // ---------------------------------------------------------------------------
@@ -359,4 +450,50 @@ unittest
     foreach (ref n; slotApp.dew.ui.store.nodes)
         if (n.text == "Fetching ruleset…") sawSlotStep = true;
     assert(sawSlotStep);
+}
+
+unittest
+{
+    import dew.inspect : auditLayout, LayoutIssueKind;
+    import dui.app : DuiApp;
+
+    SlowLoadIncident inc;
+    inc.appName = "sec-ui";
+    inc.zoneId = "feed";
+    inc.title = "Threat Feed";
+    inc.anomalyKind = AnomalyKind.statisticalSpike;
+    inc.totalMs = 890;
+    inc.baselineMedianMs = 42;
+    inc.baselineP95Ms = 55;
+    inc.summary = "Threat Feed took 890ms (statistical-spike, baseline median 42ms).";
+    inc.steps = [LoadStep("s1", "Fetching ruleset…", LoadStepState.done, 890)];
+
+    bool reported, copied, dismissed;
+    LoadIncidentReportActions acts;
+    acts.onExportAndReport = () @safe { reported = true; };
+    acts.onCopySummary = () @safe { copied = true; };
+    acts.onDismiss = () @safe { dismissed = true; };
+
+    DuiApp app;
+    app.init((ref UiBuilder ui) => LoadIncidentReportCard(inc, "incident.zip", acts),
+        new SoftwareBackend(640, 480));
+    app.dew.resize(640, 480);
+    app.frame();
+
+    foreach (ref n; app.dew.ui.store.nodes)
+    {
+        if (n.kind == NodeKind.Button && n.text == "Export & Report to Developer")
+            app.tap(n.x + n.w * 0.5f, n.y + n.h * 0.5f);
+        else if (n.kind == NodeKind.Button && n.text == "Copy Summary")
+            app.tap(n.x + n.w * 0.5f, n.y + n.h * 0.5f);
+        else if (n.kind == NodeKind.Button && n.text == "Dismiss")
+            app.tap(n.x + n.w * 0.5f, n.y + n.h * 0.5f);
+    }
+    assert(reported && copied && dismissed);
+
+    app.theme.reset(ThemeMode.dark);
+    app.frame();
+    auto issues = auditLayout(app.dew.ui.store, app.dew.root, app.dew.list);
+    foreach (ref iss; issues)
+        assert(iss.kind != LayoutIssueKind.textOverflowRight, iss.detail);
 }

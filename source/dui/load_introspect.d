@@ -436,16 +436,189 @@ private struct ParsedSourceFunc
     LoadDepNode node;
     string fnName;
     string bodyText;
+    bool tracked;
 }
 
-/// Extract annotated (`@dataZone` / `@loadStep`) functions, normalized body hashes, and call edges
-/// from a D source string.
-LoadDepNode[] scanDSourceForLoadGraph(string src, string filePath = "") @safe pure
+private bool isNonFuncKeyword(string id) @safe @nogc pure nothrow
+{
+    switch (id)
+    {
+    case "if":
+    case "else":
+    case "for":
+    case "foreach":
+    case "foreach_reverse":
+    case "while":
+    case "do":
+    case "switch":
+    case "case":
+    case "catch":
+    case "finally":
+    case "return":
+    case "assert":
+    case "unittest":
+    case "version":
+    case "debug":
+    case "synchronized":
+    case "scope":
+    case "mixin":
+    case "typeof":
+    case "sizeof":
+    case "alignof":
+    case "pragma":
+    case "struct":
+    case "class":
+    case "enum":
+    case "interface":
+    case "union":
+    case "template":
+    case "alias":
+    case "import":
+    case "new":
+    case "cast":
+    case "is":
+    case "in":
+    case "out":
+    case "throw":
+    case "static":
+    case "with":
+    case "super":
+    case "this":
+    case "writeln":
+    case "writefln":
+        return true;
+    default:
+        return false;
+    }
+}
+
+/// Heuristic check for a plain (unannotated) D function definition line.
+private bool looksLikePlainFuncSignature(string trimmedLine, out string fnName) @safe pure nothrow
+{
+    fnName = "";
+    if (!trimmedLine.length)
+        return false;
+    if (trimmedLine.startsWith("//") || trimmedLine.startsWith("/*") || trimmedLine.startsWith("*")
+        || trimmedLine.startsWith("@") || trimmedLine.startsWith("import ") || trimmedLine.startsWith("module ")
+        || trimmedLine.startsWith("enum ") || trimmedLine.startsWith("alias ") || trimmedLine.startsWith("return ")
+        || trimmedLine.startsWith("assert(") || trimmedLine.startsWith("pragma(") || trimmedLine.startsWith("version")
+        || trimmedLine.startsWith("debug") || trimmedLine.startsWith("unittest") || trimmedLine.startsWith("mixin")
+        || trimmedLine.startsWith("struct ") || trimmedLine.startsWith("class ") || trimmedLine.startsWith("interface ")
+        || trimmedLine.startsWith("union ") || trimmedLine.startsWith("template ") || trimmedLine.startsWith("else")
+        || trimmedLine.startsWith("auto ") || trimmedLine.startsWith("const ") || trimmedLine.startsWith("immutable "))
+    {
+        // Note: allow `auto foo(...) {` only when there is no `=` before `(`.
+        if (!trimmedLine.startsWith("auto ") && !trimmedLine.startsWith("const ") && !trimmedLine.startsWith("immutable "))
+            return false;
+    }
+
+    const paren = trimmedLine.indexOf('(');
+    if (paren <= 1)
+        return false;
+    const eqIdx = trimmedLine.indexOf('=');
+    if (eqIdx >= 0 && eqIdx < paren)
+        return false;
+    const semiIdx = trimmedLine.indexOf(';');
+    if (semiIdx >= 0 && semiIdx < paren)
+        return false;
+
+    // Require a return-type token before `fnName(`.
+    ptrdiff_t endId = paren - 1;
+    while (endId >= 0 && trimmedLine[endId] == ' ')
+        endId--;
+    // Handle optional template parameter list `foo!(T)(...)`? Keep simple: identifier immediately before `(`.
+    ptrdiff_t startId = endId;
+    while (startId >= 0 && isIdentChar(trimmedLine[startId]))
+        startId--;
+    if (endId < startId + 1)
+        return false;
+    const candidate = trimmedLine[startId + 1 .. endId + 1];
+    if (!candidate.length || isNonFuncKeyword(candidate))
+        return false;
+    if (candidate[0] >= '0' && candidate[0] <= '9')
+        return false;
+
+    // Must have non-whitespace token (return type) before candidate.
+    if (startId < 0)
+        return false;
+    bool sawTypeChar = false;
+    for (ptrdiff_t k = startId; k >= 0; k--)
+    {
+        if (trimmedLine[k] != ' ' && trimmedLine[k] != '\t')
+        {
+            const char tc = trimmedLine[k];
+            if (tc == '.' || tc == '!' || tc == ',' || tc == '(' || tc == '{' || tc == ':')
+                return false;
+            sawTypeChar = true;
+            break;
+        }
+    }
+    if (!sawTypeChar)
+        return false;
+
+    fnName = candidate;
+    return true;
+}
+
+private bool extractFuncBody(string src, size_t startByte, out string bodyText, out size_t closeByte) @safe pure nothrow
+{
+    bodyText = "";
+    closeByte = startByte;
+    size_t openPos = size_t.max;
+    for (size_t k = startByte; k < src.length; k++)
+    {
+        if (src[k] == ';')
+            return false;
+        if (src[k] == '{')
+        {
+            openPos = k;
+            break;
+        }
+    }
+    if (openPos == size_t.max)
+        return false;
+
+    int depth = 0;
+    bool inStr = false;
+    char q = 0;
+    bool inLine = false;
+    bool inBlock = false;
+    for (size_t k = openPos; k < src.length; k++)
+    {
+        const char c = src[k];
+        const char next = (k + 1 < src.length) ? src[k + 1] : 0;
+        if (inLine) { if (c == '\n') inLine = false; continue; }
+        if (inBlock) { if (c == '*' && next == '/') { inBlock = false; k++; } continue; }
+        if (inStr)
+        {
+            if (c == '\\' && k + 1 < src.length) { k++; continue; }
+            if (c == q) inStr = false;
+            continue;
+        }
+        if (c == '/' && next == '/') { inLine = true; k++; continue; }
+        if (c == '/' && next == '*') { inBlock = true; k++; continue; }
+        if (c == '"' || c == '\'') { inStr = true; q = c; continue; }
+        if (c == '{')
+            depth++;
+        else if (c == '}')
+        {
+            depth--;
+            if (depth == 0)
+            {
+                bodyText = src[openPos .. k + 1];
+                closeByte = k + 1;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+private ParsedSourceFunc[] parseDSourceFunctions(string src, string filePath = "") @safe pure
 {
     ParsedSourceFunc[] funcs;
     auto lines = src.splitLines();
 
-    // Compute byte offset of each line for fast brace-body extraction.
     size_t[] lineOffsets;
     lineOffsets.length = lines.length;
     size_t pos = 0;
@@ -457,98 +630,123 @@ LoadDepNode[] scanDSourceForLoadGraph(string src, string filePath = "") @safe pu
             pos++;
     }
 
+    bool inUnittest = false;
+    int utDepth = 0;
+
     for (size_t i = 0; i < lines.length; i++)
     {
         const s = lines[i].strip;
-        if (s.indexOf("@dataZone(") < 0 && s.indexOf("@loadStep(") < 0)
-            continue;
 
-        string zoneId = extractQuotedArg(s, "dataZone");
-        string stepLabel = extractQuotedArg(s, "loadStep");
-        string label = stepLabel.length ? stepLabel : zoneId;
-
-        // Gather consecutive attribute lines + signature line until `{`
-        size_t sigLine = i;
-        while (sigLine < lines.length && sigLine < i + 6)
+        // Skip unittest blocks so test helpers do not pollute the call graph.
+        if (inUnittest)
         {
-            const sl = lines[sigLine].strip;
-            if (sl.indexOf("@loadStep(") >= 0 && !stepLabel.length)
-                stepLabel = extractQuotedArg(sl, "loadStep");
-            if (sl.indexOf("@dataZone(") >= 0 && !zoneId.length)
-                zoneId = extractQuotedArg(sl, "dataZone");
-            if (sl.indexOf('(') >= 0 && !sl.startsWith("@"))
-                break;
-            sigLine++;
-        }
-        if (sigLine >= lines.length)
-            continue;
-
-        // Extract function identifier before '('
-        const sigText = lines[sigLine];
-        const paren = sigText.indexOf('(');
-        if (paren <= 0)
-            continue;
-        ptrdiff_t endId = paren - 1;
-        while (endId >= 0 && sigText[endId] == ' ')
-            endId--;
-        ptrdiff_t startId = endId;
-        while (startId >= 0 && isIdentChar(sigText[startId]))
-            startId--;
-        if (endId < startId + 1)
-            continue;
-        const fnName = sigText[startId + 1 .. endId + 1];
-        if (!fnName.length || fnName == "if" || fnName == "for" || fnName == "while" || fnName == "switch")
-            continue;
-
-        // Find matching `{ ... }` function body starting from sigLine.
-        size_t openPos = size_t.max;
-        const startByte = lineOffsets[sigLine];
-        for (size_t k = startByte; k < src.length; k++)
-        {
-            if (src[k] == ';')
-                break;
-            if (src[k] == '{')
+            foreach (char c; s)
             {
-                openPos = k;
-                break;
+                if (c == '{') utDepth++;
+                else if (c == '}') utDepth--;
             }
+            if (utDepth <= 0)
+                inUnittest = false;
+            continue;
         }
-        string bodyText = "";
-        if (openPos != size_t.max)
+        if (s == "unittest" || s.startsWith("unittest {") || s.startsWith("unittest{"))
         {
-            int depth = 0;
-            size_t closePos = src.length;
-            for (size_t k = openPos; k < src.length; k++)
+            inUnittest = true;
+            utDepth = 0;
+            foreach (char c; s)
             {
-                if (src[k] == '{')
-                    depth++;
-                else if (src[k] == '}')
-                {
-                    depth--;
-                    if (depth == 0)
-                    {
-                        closePos = k + 1;
-                        break;
-                    }
-                }
+                if (c == '{') utDepth++;
+                else if (c == '}') utDepth--;
             }
-            bodyText = src[openPos .. closePos];
+            if (utDepth == 0 && s.indexOf('{') >= 0)
+                inUnittest = false;
+            continue;
         }
 
-        const normBody = normalizeSourceSlice(bodyText);
-        ParsedSourceFunc pf;
-        pf.fnName = fnName;
-        pf.bodyText = normBody;
-        pf.node.id = zoneId.length ? zoneId : fnName;
-        pf.node.label = label.length ? label : fnName;
-        pf.node.sourceFile = filePath;
-        pf.node.sourceLine = cast(uint)(sigLine + 1);
-        pf.node.bodyHash = fnv1a64Hex(fnName ~ "|" ~ normBody);
-        funcs ~= pf;
-        i = sigLine;
+        const bool isAnnotated = s.indexOf("@dataZone(") >= 0 || s.indexOf("@loadStep(") >= 0;
+        if (isAnnotated)
+        {
+            string zoneId = extractQuotedArg(s, "dataZone");
+            string stepLabel = extractQuotedArg(s, "loadStep");
+            string label = stepLabel.length ? stepLabel : zoneId;
+
+            size_t sigLine = i;
+            while (sigLine < lines.length && sigLine < i + 6)
+            {
+                const sl = lines[sigLine].strip;
+                if (sl.indexOf("@loadStep(") >= 0 && !stepLabel.length)
+                    stepLabel = extractQuotedArg(sl, "loadStep");
+                if (sl.indexOf("@dataZone(") >= 0 && !zoneId.length)
+                    zoneId = extractQuotedArg(sl, "dataZone");
+                if (sl.indexOf('(') >= 0 && !sl.startsWith("@"))
+                    break;
+                sigLine++;
+            }
+            if (sigLine >= lines.length)
+                continue;
+
+            const sigText = lines[sigLine];
+            const paren = sigText.indexOf('(');
+            if (paren <= 0)
+                continue;
+            ptrdiff_t endId = paren - 1;
+            while (endId >= 0 && sigText[endId] == ' ')
+                endId--;
+            ptrdiff_t startId = endId;
+            while (startId >= 0 && isIdentChar(sigText[startId]))
+                startId--;
+            if (endId < startId + 1)
+                continue;
+            const fnName = sigText[startId + 1 .. endId + 1];
+            if (!fnName.length || isNonFuncKeyword(fnName))
+                continue;
+
+            string bodyText;
+            size_t closeByte;
+            extractFuncBody(src, lineOffsets[sigLine], bodyText, closeByte);
+
+            const normBody = normalizeSourceSlice(bodyText);
+            ParsedSourceFunc pf;
+            pf.fnName = fnName;
+            pf.bodyText = normBody;
+            pf.tracked = true;
+            pf.node.id = zoneId.length ? zoneId : fnName;
+            pf.node.label = label.length ? label : fnName;
+            pf.node.sourceFile = filePath;
+            pf.node.sourceLine = cast(uint)(sigLine + 1);
+            pf.node.bodyHash = fnv1a64Hex(fnName ~ "|" ~ normBody);
+            funcs ~= pf;
+            i = sigLine;
+            continue;
+        }
+
+        // Plain unannotated helper function (enables transitive descendant invalidation).
+        string plainName;
+        if (looksLikePlainFuncSignature(s, plainName))
+        {
+            string bodyText;
+            size_t closeByte;
+            if (!extractFuncBody(src, lineOffsets[i], bodyText, closeByte))
+                continue;
+
+            const normBody = normalizeSourceSlice(bodyText);
+            ParsedSourceFunc pf;
+            pf.fnName = plainName;
+            pf.bodyText = normBody;
+            pf.tracked = false;
+            pf.node.id = plainName;
+            pf.node.label = plainName;
+            pf.node.sourceFile = filePath;
+            pf.node.sourceLine = cast(uint)(i + 1);
+            pf.node.bodyHash = fnv1a64Hex(plainName ~ "|" ~ normBody);
+            funcs ~= pf;
+        }
     }
+    return funcs;
+}
 
-    // Resolve direct call edges between discovered functions (`calleeName(`).
+private void resolveCallEdges(ref ParsedSourceFunc[] funcs) @safe pure
+{
     foreach (ref caller; funcs)
     {
         foreach (ref callee; funcs)
@@ -556,15 +754,31 @@ LoadDepNode[] scanDSourceForLoadGraph(string src, string filePath = "") @safe pu
             if (callee.fnName == caller.fnName)
                 continue;
             const callPat = callee.fnName ~ "(";
-            const hit = caller.bodyText.indexOf(callPat);
-            if (hit >= 0)
+            size_t searchFrom = 0;
+            while (searchFrom < caller.bodyText.length)
             {
+                const rel = caller.bodyText[searchFrom .. $].indexOf(callPat);
+                if (rel < 0)
+                    break;
+                const hit = searchFrom + cast(size_t) rel;
                 const bool boundaryOk = (hit == 0) || !isIdentChar(caller.bodyText[hit - 1]);
                 if (boundaryOk && !caller.node.callees.canFind(callee.node.id))
+                {
                     caller.node.callees ~= callee.node.id;
+                    break;
+                }
+                searchFrom = hit + 1;
             }
         }
     }
+}
+
+/// Extract annotated (`@dataZone` / `@loadStep`) AND plain unannotated helper functions,
+/// normalized body hashes, and call edges from a D source string.
+LoadDepNode[] scanDSourceForLoadGraph(string src, string filePath = "") @safe pure
+{
+    auto funcs = parseDSourceFunctions(src, filePath);
+    resolveCallEdges(funcs);
 
     LoadDepNode[] out_;
     out_.length = funcs.length;
@@ -616,7 +830,9 @@ ProjectLoadAnalysisResult analyzeProjectLoadMetrics(
         res.vcs.source = allowVcsMetadata ? "none" : "disabled";
     }
 
-    // 2. Scan D source files for annotated functions & call edges
+    // 2. Scan D source files for annotated zones + unannotated helpers, then resolve cross-file call edges
+    ParsedSourceFunc[] allFuncs;
+    string[] trackedIds;
     const scanDir = buildPath(projectRoot, sourceSubdir);
     if (exists(scanDir) && isDir(scanDir))
     {
@@ -627,15 +843,22 @@ ProjectLoadAnalysisResult analyzeProjectLoadMetrics(
             try
             {
                 const rel = relativePath(entry.name, projectRoot).replace("\\", "/");
-                const found = scanDSourceForLoadGraph(readText(entry.name), rel);
-                foreach (ref nd; found)
-                    res.graph ~= nd.dup();
+                auto found = parseDSourceFunctions(readText(entry.name), rel);
+                foreach (ref pf; found)
+                {
+                    if (pf.tracked && !trackedIds.canFind(pf.node.id))
+                        trackedIds ~= pf.node.id;
+                    allFuncs ~= pf;
+                }
             }
             catch (Exception)
             {
             }
         }
     }
+    resolveCallEdges(allFuncs);
+    foreach (ref pf; allFuncs)
+        res.graph ~= pf.node.dup();
 
     // 3. Load prior runtime metrics and reconcile against new dependency graph
     res.store = loadLoadMetrics(res.metricsPath);
@@ -647,6 +870,8 @@ ProjectLoadAnalysisResult analyzeProjectLoadMetrics(
     {
         if (auto st = res.store.find(zoneId))
         {
+            if (!trackedIds.canFind(zoneId) && st.sampleCount == 0)
+                continue;
             res.warnings ~= "SLOW_ZONE " ~ st.zoneId ~ " p95=" ~ formatLoadElapsed(st.p95Ms)
                 ~ " samples=" ~ toStringSimple(st.sampleCount)
                 ~ (st.hasExplicitLoader ? " (explicit loader present)" : " (auto-warning active)");
@@ -654,6 +879,8 @@ ProjectLoadAnalysisResult analyzeProjectLoadMetrics(
     }
     foreach (inv; res.reconciled.invalidated)
     {
+        if (!trackedIds.canFind(inv))
+            continue;
         if (auto st = res.store.find(inv))
             res.warnings ~= "INVALIDATED " ~ inv ~ " (" ~ st.lastInvalidatedFrom ~ ")";
     }
@@ -783,4 +1010,55 @@ int queryEvents() {
     assert(computeSubtreeFingerprint("history", g1) == computeSubtreeFingerprint("history", gComment));
     // Editing descendant body changes parent subtree fingerprint!
     assert(computeSubtreeFingerprint("history", g1) != computeSubtreeFingerprint("history", gEdited));
+}
+
+unittest
+{
+    // 3-level transitive unannotated callee invalidation: loadHistory -> readEventLog -> parseXml
+    const t1 = `
+module deep;
+@dataZone("history", "Protection History")
+int loadHistory() {
+    return readEventLog();
+}
+int readEventLog() {
+    return parseXml();
+}
+int parseXml() {
+    return 1; // v1
+}
+`;
+    const tComment = `
+module deep;
+@dataZone("history", "Protection History")
+int loadHistory() {
+    return readEventLog();
+}
+int readEventLog() {
+    return parseXml();
+}
+int parseXml() {
+    /* formatting only */
+    return 1;
+}
+`;
+    const tLeafEdited = `
+module deep;
+@dataZone("history", "Protection History")
+int loadHistory() {
+    return readEventLog();
+}
+int readEventLog() {
+    return parseXml();
+}
+int parseXml() {
+    return 2 + extraScan();
+}
+`;
+    const g1 = scanDSourceForLoadGraph(t1, "source/deep.d");
+    const gC = scanDSourceForLoadGraph(tComment, "source/deep.d");
+    const g2 = scanDSourceForLoadGraph(tLeafEdited, "source/deep.d");
+    assert(g1.length == 3);
+    assert(computeSubtreeFingerprint("history", g1) == computeSubtreeFingerprint("history", gC));
+    assert(computeSubtreeFingerprint("history", g1) != computeSubtreeFingerprint("history", g2));
 }

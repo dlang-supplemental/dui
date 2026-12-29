@@ -11,7 +11,7 @@ import core.time : MonoTime;
 import std.algorithm : clamp, max, min, sort;
 import std.conv : to;
 import std.datetime.systime : Clock;
-import std.file : exists, mkdirRecurse, readText, rename, write;
+import std.file : append, exists, mkdirRecurse, readText, rename, write;
 import std.path : buildNormalizedPath, buildPath, dirName;
 import std.process : environment;
 import std.string : indexOf, lastIndexOf, splitLines, startsWith, strip;
@@ -23,6 +23,61 @@ enum LoadStepState : ubyte
     active,
     done,
     failed,
+}
+
+/// Classification of a detected load-time abnormality or failure.
+enum AnomalyKind : ubyte
+{
+    none,
+    /// Chronically slow across repeated runs (p95/median exceeds UX freeze floor).
+    chronicSlow,
+    /// Sudden regression or outlier spike relative to the zone's Median/MAD/IQR baseline.
+    statisticalSpike,
+    /// UI thread heartbeat stalled while a load trace remained active.
+    uiHang,
+    /// Process exited unexpectedly while a load trace remained active.
+    crashWhileLoading,
+}
+
+/// Human-readable label for an `AnomalyKind`.
+string anomalyKindName(AnomalyKind k) @safe pure nothrow
+{
+    final switch (k)
+    {
+    case AnomalyKind.none:              return "none";
+    case AnomalyKind.chronicSlow:       return "chronic-slow";
+    case AnomalyKind.statisticalSpike:  return "statistical-spike";
+    case AnomalyKind.uiHang:            return "ui-hang";
+    case AnomalyKind.crashWhileLoading: return "crash-while-loading";
+    }
+}
+
+/// Parse an `AnomalyKind` string from KDL/JSON.
+AnomalyKind parseAnomalyKind(string s) @safe pure nothrow
+{
+    switch (asciiLower(s.strip))
+    {
+    case "chronic-slow":
+    case "chronicslow":         return AnomalyKind.chronicSlow;
+    case "statistical-spike":
+    case "statisticalspike":    return AnomalyKind.statisticalSpike;
+    case "ui-hang":
+    case "uihang":              return AnomalyKind.uiHang;
+    case "crash-while-loading":
+    case "crashwhileloading":   return AnomalyKind.crashWhileLoading;
+    default:                    return AnomalyKind.none;
+    }
+}
+
+/// Result of running the two-gate abnormality detector against a zone's duration history.
+struct AnomalyEvaluation
+{
+    AnomalyKind kind = AnomalyKind.none;
+    uint medianMs;
+    uint madMs;
+    uint q1Ms;
+    uint q3Ms;
+    float modifiedZ = 0f;
 }
 
 /// Visual scope of a contextual loading screen.
@@ -86,15 +141,23 @@ struct ComponentLoadStats
     string lastInvalidatedFrom;
     /// True after a dependency-graph change reset old metrics until fresh samples arrive.
     bool needsRemeasure;
+    /// True when superseded by a newer `subtreeHash` (immutable historical bucket; never wiped in place).
+    bool archived;
     /// True when the developer authored explicit contextual loading steps/UI for this zone.
     bool hasExplicitLoader;
     uint sampleCount;
     uint slowCount;
     uint lastMs;
     uint meanMs;
+    uint medianMs;
+    uint madMs;
+    uint q1Ms;
+    uint q3Ms;
     uint p95Ms;
     uint maxMs;
-    /// Rolling window of recent durations (ms) for p95 computation.
+    AnomalyKind lastAnomaly = AnomalyKind.none;
+    float lastModifiedZ = 0f;
+    /// Rolling window of recent durations (ms) for p95/median/MAD computation.
     uint[] recentDurationsMs;
     /// Concise step labels captured from the most recent trace.
     string[] lastStepLabels;
@@ -103,8 +166,9 @@ struct ComponentLoadStats
     {
         return ComponentLoadStats(
             zoneId, label, subtreeHash, lastInvalidatedFrom,
-            needsRemeasure, hasExplicitLoader, sampleCount, slowCount,
-            lastMs, meanMs, p95Ms, maxMs,
+            needsRemeasure, archived, hasExplicitLoader, sampleCount, slowCount,
+            lastMs, meanMs, medianMs, madMs, q1Ms, q3Ms, p95Ms, maxMs,
+            lastAnomaly, lastModifiedZ,
             recentDurationsMs.dup, lastStepLabels.dup
         );
     }
@@ -119,6 +183,16 @@ struct SlowLoadPolicy
     uint slowThresholdMs = 1000;
     /// Minimum recorded runs before DUI treats repeated slowness as an established performance problem.
     uint minSamples = 3;
+    /// Minimum recorded runs before the Median/MAD/IQR spike detector fires.
+    uint minAnomalySamples = 5;
+    /// Absolute floor (ms) preventing low-latency noise (e.g. 3ms -> 9ms) from firing spike alerts.
+    uint anomalyFloorMs = 350;
+    /// Modified Z-score threshold (`0.6745 * |x - median| / MAD`) for spike detection.
+    float modifiedZThreshold = 3.5f;
+    /// Cooldown (seconds) between decoupled incident reports for the same zone.
+    uint reportCooldownSec = 300;
+    /// Maximum immutable archived buckets kept per zone before oldest ones are pruned.
+    uint maxArchivedBucketsPerZone = 4;
     /// Automatically insert a contextual loading screen with warning when slowness goes unaddressed.
     bool autoInsertWhenUnaddressed = true;
     /// Allow compile-time/runtime embedding of sanitized VCS repository URLs (no credentials/tokens).
@@ -155,6 +229,10 @@ struct LoadGuardDecision
     bool showAutoWarning;
     bool predictedSlow;
     bool needsRemeasure;
+    AnomalyKind anomalyKind = AnomalyKind.none;
+    uint baselineMedianMs;
+    uint baselineMadMs;
+    float modifiedZScore = 0f;
     string reason;
     uint elapsedMs;
     uint historicalP95Ms;
@@ -163,6 +241,104 @@ struct LoadGuardDecision
     string reportUrl;
     string warningHeading;
     string warningBody;
+}
+
+/// Decoupled incident record emitted when a slow load finishes, stalls the UI thread,
+/// or is left active during an unexpected crash.
+struct SlowLoadIncident
+{
+    string appName;
+    string zoneId;
+    string title;
+    string subtreeHash;
+    AnomalyKind anomalyKind = AnomalyKind.none;
+    uint totalMs;
+    uint baselineMedianMs;
+    uint baselineP95Ms;
+    float modifiedZScore = 0f;
+    ulong timestampUnix;
+    bool uiHung;
+    LoadStep[] steps;
+    VcsRepoMetadata vcs;
+    string reportUrl;
+    string summary;
+}
+
+/// Compute sorted median of a non-empty ascending slice (CTFE-compatible).
+private uint sortedMedian(const(uint)[] sorted) @safe @nogc pure nothrow
+{
+    if (!sorted.length)
+        return 0;
+    const size_t mid = sorted.length / 2;
+    if ((sorted.length & 1) == 1)
+        return sorted[mid];
+    return cast(uint)((cast(ulong) sorted[mid - 1] + sorted[mid]) / 2);
+}
+
+/// Two-gate abnormality detector (CTFE-compatible):
+/// - Gate A (chronicSlow): baseline median or p95 exceeds `slowThresholdMs` over `minSamples`.
+/// - Gate B (statisticalSpike): `candidateMs` exceeds `anomalyFloorMs`, doubles baseline median,
+///   and trips either the Median/MAD Modified Z-score or the Tukey IQR fence (`Q3 + 3*IQR`).
+AnomalyEvaluation evaluateDurationAnomaly(
+    const(uint)[] historyMs,
+    uint candidateMs,
+    const ref SlowLoadPolicy policy) @safe pure nothrow
+{
+    AnomalyEvaluation ev;
+    if (!historyMs.length)
+        return ev;
+
+    uint[] sorted;
+    sorted.length = historyMs.length;
+    foreach (i, v; historyMs)
+        sorted[i] = v;
+    sort(sorted);
+
+    ev.medianMs = sortedMedian(sorted);
+    ev.q1Ms = sorted[min((sorted.length - 1) / 4, sorted.length - 1)];
+    ev.q3Ms = sorted[min(((sorted.length - 1) * 3) / 4, sorted.length - 1)];
+    const uint iqr = ev.q3Ms > ev.q1Ms ? (ev.q3Ms - ev.q1Ms) : 0;
+
+    uint[] absDevs;
+    absDevs.length = sorted.length;
+    foreach (i, v; sorted)
+        absDevs[i] = v >= ev.medianMs ? (v - ev.medianMs) : (ev.medianMs - v);
+    sort(absDevs);
+    ev.madMs = sortedMedian(absDevs);
+
+    const uint diff = candidateMs >= ev.medianMs ? (candidateMs - ev.medianMs) : (ev.medianMs - candidateMs);
+    if (ev.madMs > 0)
+        ev.modifiedZ = 0.6745f * cast(float) diff / cast(float) ev.madMs;
+    else if (iqr > 0)
+        ev.modifiedZ = cast(float) diff / cast(float) iqr;
+    else if (ev.medianMs > 0 && candidateMs > ev.medianMs)
+        ev.modifiedZ = (cast(float)(candidateMs - ev.medianMs) / cast(float) ev.medianMs) * 2.0f;
+    else
+        ev.modifiedZ = 0f;
+
+    const size_t p95Idx = ((sorted.length - 1) * 95 + 50) / 100;
+    const uint p95Ms = sorted[min(p95Idx, sorted.length - 1)];
+
+    // Gate A: Chronic UX freeze floor (catches always-7s pages even when MAD == 0).
+    if (sorted.length >= policy.minSamples
+        && (p95Ms >= policy.slowThresholdMs || ev.medianMs >= policy.slowThresholdMs))
+    {
+        ev.kind = AnomalyKind.chronicSlow;
+        return ev;
+    }
+
+    // Gate B: Robust statistical spike/regression detector (ignores tiny noise below floor).
+    const bool iqrOutlier = (iqr > 0) && (cast(ulong) candidateMs > cast(ulong) ev.q3Ms + 3UL * iqr);
+    if (sorted.length >= policy.minAnomalySamples
+        && candidateMs >= policy.anomalyFloorMs
+        && cast(ulong) candidateMs >= cast(ulong) ev.medianMs * 2UL
+        && (ev.modifiedZ >= policy.modifiedZThreshold || iqrOutlier))
+    {
+        ev.kind = AnomalyKind.statisticalSpike;
+        return ev;
+    }
+
+    return ev;
 }
 
 /// Serializable collection of load statistics + metadata stored in `.dui/load-metrics.kdl`.
@@ -175,10 +351,27 @@ struct LoadMetricsStore
     /// Optional explicit graph snapshot saved by build-time analyzer / studio.
     LoadDepNode[] depGraph;
 
+    /// Find the active (`!archived`) bucket index for `zoneId`, falling back to the last matching entry.
     ptrdiff_t findIndex(string zoneId) const @safe @nogc pure nothrow
     {
+        ptrdiff_t fallback = -1;
         foreach (i, ref s; stats)
+        {
             if (s.zoneId == zoneId)
+            {
+                if (!s.archived)
+                    return cast(ptrdiff_t) i;
+                fallback = cast(ptrdiff_t) i;
+            }
+        }
+        return fallback;
+    }
+
+    /// Find the exact immutable bucket matching `(zoneId, subtreeHash)`.
+    ptrdiff_t findBucketIndex(string zoneId, string subtreeHash) const @safe @nogc pure nothrow
+    {
+        foreach (i, ref s; stats)
+            if (s.zoneId == zoneId && s.subtreeHash == subtreeHash)
                 return cast(ptrdiff_t) i;
         return -1;
     }
@@ -186,6 +379,12 @@ struct LoadMetricsStore
     const(ComponentLoadStats)* find(string zoneId) const @safe @nogc pure nothrow
     {
         const idx = findIndex(zoneId);
+        return idx >= 0 ? &stats[idx] : null;
+    }
+
+    const(ComponentLoadStats)* findBucket(string zoneId, string subtreeHash) const @safe @nogc pure nothrow
+    {
+        const idx = findBucketIndex(zoneId, subtreeHash);
         return idx >= 0 ? &stats[idx] : null;
     }
 
@@ -205,11 +404,39 @@ struct LoadMetricsStore
         return stats[$ - 1];
     }
 
-    /// Record a completed duration sample and recompute rolling mean/p95/max.
-    void recordSample(string zoneId, uint durationMs, const(LoadStep)[] steps,
+    /// Return or append the exact immutable bucket for `(zoneId, subtreeHash)`.
+    ref ComponentLoadStats getOrCreateBucket(string zoneId, string subtreeHash, string label = "") @safe pure nothrow
+    {
+        const idx = findBucketIndex(zoneId, subtreeHash);
+        if (idx >= 0)
+        {
+            if (label.length && !stats[idx].label.length)
+                stats[idx].label = label;
+            return stats[idx];
+        }
+        ComponentLoadStats created;
+        created.zoneId = zoneId;
+        created.subtreeHash = subtreeHash;
+        created.label = label.length ? label : zoneId;
+        // If an active bucket with a different hash already exists, keep this late bucket archived
+        // so old binaries flushing after a recompile never supersede the new active generation.
+        const activeIdx = findIndex(zoneId);
+        if (activeIdx >= 0 && !stats[activeIdx].archived && stats[activeIdx].subtreeHash.length
+            && stats[activeIdx].subtreeHash != subtreeHash)
+            created.archived = true;
+        stats ~= created;
+        return stats[$ - 1];
+    }
+
+    /// Record a completed duration sample and recompute rolling mean/median/MAD/IQR/p95/max.
+    AnomalyEvaluation recordSample(string zoneId, uint durationMs, const(LoadStep)[] steps,
         string subtreeHash, bool explicitLoader, string label, const ref SlowLoadPolicy policy) @safe pure
     {
-        ref ComponentLoadStats st = getOrCreate(zoneId, label);
+        // Route by (zoneId, subtreeHash) when hash is present so running older builds land
+        // harmlessly in their own immutable bucket instead of overwriting a new build's stats.
+        ref ComponentLoadStats st = subtreeHash.length
+            ? getOrCreateBucket(zoneId, subtreeHash, label)
+            : getOrCreate(zoneId, label);
         if (label.length)
             st.label = label;
         if (subtreeHash.length)
@@ -217,6 +444,10 @@ struct LoadMetricsStore
         if (explicitLoader)
             st.hasExplicitLoader = true;
         st.needsRemeasure = false;
+
+        // Evaluate abnormality against the PRIOR baseline before appending the candidate.
+        AnomalyEvaluation ev = evaluateDurationAnomaly(st.recentDurationsMs, durationMs, policy);
+
         st.sampleCount++;
         st.lastMs = durationMs;
         if (durationMs >= policy.slowThresholdMs)
@@ -229,7 +460,7 @@ struct LoadMetricsStore
         if (st.recentDurationsMs.length > cap)
             st.recentDurationsMs = st.recentDurationsMs[$ - cap .. $];
 
-        // Recompute mean & p95 over rolling window.
+        // Recompute mean, median, MAD, IQR, & p95 over the updated rolling window.
         ulong sum = 0;
         uint[] sorted;
         sorted.length = st.recentDurationsMs.length;
@@ -244,7 +475,23 @@ struct LoadMetricsStore
         {
             const size_t p95Idx = ((sorted.length - 1) * 95 + 50) / 100;
             st.p95Ms = sorted[min(p95Idx, sorted.length - 1)];
+            st.medianMs = sortedMedian(sorted);
+            st.q1Ms = sorted[min((sorted.length - 1) / 4, sorted.length - 1)];
+            st.q3Ms = sorted[min(((sorted.length - 1) * 3) / 4, sorted.length - 1)];
+            uint[] devs;
+            devs.length = sorted.length;
+            foreach (i, v; sorted)
+                devs[i] = v >= st.medianMs ? (v - st.medianMs) : (st.medianMs - v);
+            sort(devs);
+            st.madMs = sortedMedian(devs);
         }
+
+        // Re-check Gate A after including the sample so chronic slowness flags right on sample `minSamples`.
+        if (ev.kind == AnomalyKind.none && st.sampleCount >= policy.minSamples
+            && (st.p95Ms >= policy.slowThresholdMs || st.medianMs >= policy.slowThresholdMs))
+            ev.kind = AnomalyKind.chronicSlow;
+        st.lastAnomaly = ev.kind;
+        st.lastModifiedZ = ev.modifiedZ;
 
         if (steps.length)
         {
@@ -254,6 +501,7 @@ struct LoadMetricsStore
                 labels[i] = sp.label;
             st.lastStepLabels = labels;
         }
+        return ev;
     }
 }
 
@@ -418,6 +666,29 @@ private LoadDepNode[] dupDepGraph(const(LoadDepNode)[] nodes) @safe pure nothrow
     return out_;
 }
 
+private void pruneArchivedBuckets(ref LoadMetricsStore store, string zoneId, uint maxKeep) @safe pure nothrow
+{
+    uint archivedCount = 0;
+    foreach (ref s; store.stats)
+        if (s.zoneId == zoneId && s.archived)
+            archivedCount++;
+    if (archivedCount <= maxKeep)
+        return;
+    uint toDrop = archivedCount - maxKeep;
+    ComponentLoadStats[] kept;
+    kept.reserve(store.stats.length - toDrop);
+    foreach (ref s; store.stats)
+    {
+        if (toDrop > 0 && s.zoneId == zoneId && s.archived)
+        {
+            toDrop--;
+            continue;
+        }
+        kept ~= s;
+    }
+    store.stats = kept;
+}
+
 ReconcileResult reconcileLoadMetrics(ref LoadMetricsStore store, const(LoadDepNode)[] newGraph,
     const ref SlowLoadPolicy policy) @safe pure nothrow
 {
@@ -427,45 +698,66 @@ ReconcileResult reconcileLoadMetrics(ref LoadMetricsStore store, const(LoadDepNo
     foreach (ref node; newGraph)
     {
         const newHash = computeSubtreeFingerprint(node.id, newGraph);
-        const idx = store.findIndex(node.id);
-        if (idx < 0)
+        // Check if an exact bucket for this (node.id, newHash) already exists (e.g. reverted code).
+        const exactIdx = store.findBucketIndex(node.id, newHash);
+        const activeIdx = store.findIndex(node.id);
+
+        if (activeIdx < 0 && exactIdx < 0)
         {
-            ref ComponentLoadStats st = store.getOrCreate(node.id, node.label);
-            st.subtreeHash = newHash;
+            ref ComponentLoadStats st = store.getOrCreateBucket(node.id, newHash, node.label);
             st.needsRemeasure = false;
             res.newNodes ~= node.id;
             continue;
         }
 
-        ref ComponentLoadStats st = store.stats[idx];
-        if (node.label.length)
-            st.label = node.label;
-
-        if (st.subtreeHash.length && st.subtreeHash != newHash)
+        if (exactIdx >= 0)
         {
-            const reason = oldGraph.length
-                ? findChangedReason(node.id, newGraph, oldGraph)
-                : ("dependency hash changed: " ~ node.id);
-            st.lastInvalidatedFrom = reason;
-            st.subtreeHash = newHash;
-            st.needsRemeasure = true;
-            st.sampleCount = 0;
-            st.slowCount = 0;
-            st.lastMs = 0;
-            st.meanMs = 0;
-            st.p95Ms = 0;
-            st.maxMs = 0;
-            st.recentDurationsMs = null;
-            res.invalidated ~= node.id;
-        }
-        else
-        {
-            if (!st.subtreeHash.length)
-                st.subtreeHash = newHash;
+            // Restore existing exact-match bucket as active if it was archived.
+            if (activeIdx >= 0 && activeIdx != exactIdx && !store.stats[activeIdx].archived)
+                store.stats[activeIdx].archived = true;
+            store.stats[exactIdx].archived = false;
+            if (node.label.length)
+                store.stats[exactIdx].label = node.label;
             res.preserved ~= node.id;
-            if (st.sampleCount >= policy.minSamples && st.p95Ms >= policy.slowThresholdMs)
+            if (store.stats[exactIdx].sampleCount >= policy.minSamples
+                && (store.stats[exactIdx].p95Ms >= policy.slowThresholdMs
+                    || store.stats[exactIdx].medianMs >= policy.slowThresholdMs))
                 res.activeSlowZones ~= node.id;
+            continue;
         }
+
+        // Only an active bucket with a different hash (or empty legacy hash) exists.
+        if (!store.stats[activeIdx].subtreeHash.length)
+        {
+            store.stats[activeIdx].subtreeHash = newHash;
+            if (node.label.length)
+                store.stats[activeIdx].label = node.label;
+            res.preserved ~= node.id;
+            if (store.stats[activeIdx].sampleCount >= policy.minSamples
+                && (store.stats[activeIdx].p95Ms >= policy.slowThresholdMs
+                    || store.stats[activeIdx].medianMs >= policy.slowThresholdMs))
+                res.activeSlowZones ~= node.id;
+            continue;
+        }
+
+        // Immutable append-only reconciliation: archive old generation instead of wiping in place,
+        // so still-running older binaries writing late traces never race with this new generation.
+        const reason = oldGraph.length
+            ? findChangedReason(node.id, newGraph, oldGraph)
+            : ("dependency hash changed: " ~ node.id);
+        store.stats[activeIdx].archived = true;
+
+        ComponentLoadStats fresh;
+        fresh.zoneId = node.id;
+        fresh.label = node.label.length ? node.label : node.id;
+        fresh.subtreeHash = newHash;
+        fresh.lastInvalidatedFrom = reason;
+        fresh.needsRemeasure = true;
+        fresh.archived = false;
+        store.stats ~= fresh;
+
+        pruneArchivedBuckets(store, node.id, policy.maxArchivedBucketsPerZone);
+        res.invalidated ~= node.id;
     }
 
     store.depGraph = dupDepGraph(newGraph);
@@ -692,11 +984,25 @@ LoadGuardDecision evaluateLoadGuardFromStats(
     if (stats !is null)
     {
         d.historicalP95Ms = stats.p95Ms;
+        d.baselineMedianMs = stats.medianMs;
+        d.baselineMadMs = stats.madMs;
         d.sampleCount = stats.sampleCount;
         d.needsRemeasure = stats.needsRemeasure;
         d.predictedSlow = !stats.needsRemeasure
             && stats.sampleCount >= policy.minSamples
-            && stats.p95Ms >= policy.slowThresholdMs;
+            && (stats.p95Ms >= policy.slowThresholdMs || stats.medianMs >= policy.slowThresholdMs);
+        if (d.predictedSlow)
+            d.anomalyKind = AnomalyKind.chronicSlow;
+        else if (isLoading && !stats.needsRemeasure)
+        {
+            const ev = evaluateDurationAnomaly(stats.recentDurationsMs, elapsedMs, policy);
+            if (ev.kind != AnomalyKind.none)
+            {
+                d.anomalyKind = ev.kind;
+                d.modifiedZScore = ev.modifiedZ;
+                d.predictedSlow = true;
+            }
+        }
     }
 
     if (policy.allowVcsMetadata && vcs.allowed && vcs.repoUrl.length)
@@ -884,13 +1190,24 @@ string formatLoadMetricsKdl(const ref LoadMetricsStore store) @safe pure nothrow
         if (st.lastInvalidatedFrom.length)
             o ~= "    last-invalidated-from \"" ~ escapeKdlString(st.lastInvalidatedFrom) ~ "\"\n";
         o ~= "    needs-remeasure " ~ (st.needsRemeasure ? "true" : "false") ~ "\n";
+        o ~= "    archived " ~ (st.archived ? "true" : "false") ~ "\n";
         o ~= "    has-explicit-loader " ~ (st.hasExplicitLoader ? "true" : "false") ~ "\n";
         o ~= "    sample-count " ~ uintToStr(st.sampleCount) ~ "\n";
         o ~= "    slow-count " ~ uintToStr(st.slowCount) ~ "\n";
         o ~= "    last-ms " ~ uintToStr(st.lastMs) ~ "\n";
         o ~= "    mean-ms " ~ uintToStr(st.meanMs) ~ "\n";
+        if (st.medianMs > 0)
+            o ~= "    median-ms " ~ uintToStr(st.medianMs) ~ "\n";
+        if (st.madMs > 0)
+            o ~= "    mad-ms " ~ uintToStr(st.madMs) ~ "\n";
+        if (st.q1Ms > 0)
+            o ~= "    q1-ms " ~ uintToStr(st.q1Ms) ~ "\n";
+        if (st.q3Ms > 0)
+            o ~= "    q3-ms " ~ uintToStr(st.q3Ms) ~ "\n";
         o ~= "    p95-ms " ~ uintToStr(st.p95Ms) ~ "\n";
         o ~= "    max-ms " ~ uintToStr(st.maxMs) ~ "\n";
+        if (st.lastAnomaly != AnomalyKind.none)
+            o ~= "    last-anomaly \"" ~ anomalyKindName(st.lastAnomaly) ~ "\"\n";
         if (st.recentDurationsMs.length)
         {
             o ~= "    recent-ms ";
@@ -971,8 +1288,13 @@ void parseLoadMetricsKdl(string text, ref LoadMetricsStore store) @safe pure not
             const id = unescapeKdlString(rest);
             if (id.length)
             {
-                store.getOrCreate(id);
-                curIdx = cast(size_t) store.findIndex(id);
+                // Append a distinct bucket per `zone` block so immutable archived & active
+                // generations sharing the same `zoneId` are both preserved on round-trip.
+                ComponentLoadStats created;
+                created.zoneId = id;
+                created.label = id;
+                store.stats ~= created;
+                curIdx = store.stats.length - 1;
                 sec = Section.zone;
             }
             continue;
@@ -1027,13 +1349,19 @@ void parseLoadMetricsKdl(string text, ref LoadMetricsStore store) @safe pure not
             else if (key == "subtree-hash") st.subtreeHash = unescapeKdlString(val);
             else if (key == "last-invalidated-from") st.lastInvalidatedFrom = unescapeKdlString(val);
             else if (key == "needs-remeasure") st.needsRemeasure = (val == "true" || val == "1");
+            else if (key == "archived") st.archived = (val == "true" || val == "1");
             else if (key == "has-explicit-loader") st.hasExplicitLoader = (val == "true" || val == "1");
             else if (key == "sample-count") st.sampleCount = parseUintSafe(val);
             else if (key == "slow-count") st.slowCount = parseUintSafe(val);
             else if (key == "last-ms") st.lastMs = parseUintSafe(val);
             else if (key == "mean-ms") st.meanMs = parseUintSafe(val);
+            else if (key == "median-ms") st.medianMs = parseUintSafe(val);
+            else if (key == "mad-ms") st.madMs = parseUintSafe(val);
+            else if (key == "q1-ms") st.q1Ms = parseUintSafe(val);
+            else if (key == "q3-ms") st.q3Ms = parseUintSafe(val);
             else if (key == "p95-ms") st.p95Ms = parseUintSafe(val);
             else if (key == "max-ms") st.maxMs = parseUintSafe(val);
+            else if (key == "last-anomaly") st.lastAnomaly = parseAnomalyKind(unescapeKdlString(val));
             else if (key == "recent-ms")
             {
                 uint[] arr;
@@ -1175,6 +1503,113 @@ LoadMetricsStore loadLoadMetrics(string path = null, string appName = "dui-app")
     return store;
 }
 
+/// RFC3986 percent-encoding for query-string parameters in pre-filled issue URLs.
+private string percentEncodeQuery(string s) @safe pure nothrow
+{
+    static immutable char[16] upHex = "0123456789ABCDEF";
+    char[] o;
+    o.reserve(s.length + 16);
+    foreach (char c; s)
+    {
+        const bool unreserved = (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')
+            || (c >= '0' && c <= '9') || c == '-' || c == '_' || c == '.' || c == '~';
+        if (unreserved)
+            o ~= c;
+        else if (c == ' ')
+            o ~= '+';
+        else
+        {
+            const ubyte b = cast(ubyte) c;
+            o ~= '%';
+            o ~= upHex[b >> 4];
+            o ~= upHex[b & 0x0F];
+        }
+    }
+    return o.idup;
+}
+
+private string escapeJsonStr(string s) @safe pure nothrow
+{
+    char[] o;
+    o.reserve(s.length + 4);
+    foreach (char c; s)
+    {
+        if (c == '\\') o ~= `\\`;
+        else if (c == '"') o ~= `\"`;
+        else if (c == '\n') o ~= `\n`;
+        else if (c == '\r') o ~= `\r`;
+        else if (c == '\t') o ~= `\t`;
+        else if (cast(ubyte) c < 0x20) o ~= ' ';
+        else o ~= c;
+    }
+    return o.idup;
+}
+
+/// Build a sanitized pre-filled issue-tracker URL for a `SlowLoadIncident`.
+string buildPrefilledIssueUrl(const ref SlowLoadIncident inc) @safe pure nothrow
+{
+    const base = inc.reportUrl.length
+        ? inc.reportUrl
+        : (inc.vcs.issuesUrl.length ? inc.vcs.issuesUrl : inc.vcs.repoUrl);
+    if (!base.length)
+        return "";
+
+    const title = "[Perf] " ~ (inc.title.length ? inc.title : inc.zoneId)
+        ~ " (" ~ formatLoadElapsed(inc.totalMs) ~ ", " ~ anomalyKindName(inc.anomalyKind) ~ ")";
+    string body_ = inc.summary.length ? inc.summary : ("Slow load detected in zone `" ~ inc.zoneId ~ "` (" ~ formatLoadElapsed(inc.totalMs) ~ ").");
+    if (inc.subtreeHash.length)
+        body_ ~= "\nSubtree hash: `" ~ inc.subtreeHash ~ "`";
+    if (inc.baselineMedianMs > 0)
+        body_ ~= "\nBaseline median: " ~ formatLoadElapsed(inc.baselineMedianMs);
+    if (inc.steps.length)
+    {
+        body_ ~= "\n\nSteps:";
+        foreach (ref st; inc.steps)
+            body_ ~= "\n- " ~ st.label ~ " (" ~ formatLoadElapsed(st.elapsedMs) ~ ")";
+    }
+
+    const host = inc.vcs.hostKind.length ? inc.vcs.hostKind : classifyVcsHost(inc.vcs.repoUrl);
+    if (host == "github" || host == "codeberg")
+        return base ~ "/new?title=" ~ percentEncodeQuery(title) ~ "&body=" ~ percentEncodeQuery(body_);
+    if (host == "gitlab")
+        return base ~ "/new?issue[title]=" ~ percentEncodeQuery(title) ~ "&issue[description]=" ~ percentEncodeQuery(body_);
+    return base;
+}
+
+/// Append one immutable trace sample as a single JSON line (zero locking conflicts, append-only).
+bool appendLoadSampleJsonl(string path, const ref LoadTraceSample sample, bool force = false) @trusted nothrow
+{
+    if (!force && telemetryDisabled())
+        return false;
+    try
+    {
+        if (!path.length)
+            return false;
+        const dir = dirName(path);
+        if (dir.length && !exists(dir))
+            mkdirRecurse(dir);
+        string line = "{\"zoneId\":\"" ~ escapeJsonStr(sample.zoneId)
+            ~ "\",\"ts\":" ~ to!string(sample.timestampUnix)
+            ~ ",\"totalMs\":" ~ uintToStr(sample.totalMs)
+            ~ ",\"subtreeHash\":\"" ~ escapeJsonStr(sample.subtreeHash)
+            ~ "\",\"completed\":" ~ (sample.completed ? "true" : "false")
+            ~ ",\"steps\":[";
+        foreach (i, ref st; sample.steps)
+        {
+            if (i > 0) line ~= ",";
+            line ~= "{\"label\":\"" ~ escapeJsonStr(st.label)
+                ~ "\",\"ms\":" ~ uintToStr(st.elapsedMs) ~ "}";
+        }
+        line ~= "]}\n";
+        append(path, line);
+        return true;
+    }
+    catch (Exception)
+    {
+        return false;
+    }
+}
+
 /// Persist metrics best-effort (atomic write via `.tmp` rename). No-op under `CI=true` / `DUI_NO_TELEMETRY=1`.
 bool saveLoadMetrics(const ref LoadMetricsStore store, string path = null, bool force = false) @trusted nothrow
 {
@@ -1228,8 +1663,13 @@ struct LoadRegistry
     LoadMetricsStore store;
     string metricsPath;
     bool autoPersistOnSlow = false;
+    /// Optional decoupled callback fired *after* a slow/anomalous load finishes and clears its overlay.
+    void delegate(SlowLoadIncident) @safe onIncident;
+    /// Optional deterministic clock override (Unix seconds) for cooldown testing.
+    ulong nowUnixOverrideSec;
     private Mutex _mutex;
     private LiveTraceEntry[] _active;
+    private ulong[string] _lastIncidentUnix;
 
     private Mutex mutex() @trusted nothrow
     {
@@ -1466,16 +1906,23 @@ struct LoadRegistry
         }
     }
 
-    /// Finish a trace, record its rolling duration & steps into `store`, and optionally persist on slow loads.
+    /// Finish a trace, record its rolling duration & steps into its immutable `(zoneId, subtreeHash)`
+    /// bucket, clear it from `_active` immediately so the overlay disappears, and fire `onIncident`
+    /// outside the lock when an anomaly/slowness is detected and cooldown has elapsed.
     uint finishTrace(string zoneId, bool completed = true, string errorText = "") @trusted nothrow
     {
         uint totalMs = 0;
         bool shouldPersist = false;
+        bool emitIncident = false;
+        SlowLoadIncident inc;
         auto m = mutex();
         if (m is null)
             return 0;
         try
         {
+            const ulong nowSec = nowUnixOverrideSec > 0
+                ? nowUnixOverrideSec
+                : cast(ulong) max(0L, Clock.currTime().toUnixTime());
             synchronized (m)
             {
                 const idx = findActiveIndex(zoneId);
@@ -1494,17 +1941,55 @@ struct LoadRegistry
                 }
                 if (completed)
                 {
-                    store.recordSample(e.zoneId, totalMs, e.steps, e.subtreeHash,
+                    const ev = store.recordSample(e.zoneId, totalMs, e.steps, e.subtreeHash,
                         e.explicitLoader, e.title, policy);
                     shouldPersist = autoPersistOnSlow && totalMs >= policy.slowThresholdMs;
+
+                    if (onIncident !is null && ev.kind != AnomalyKind.none)
+                    {
+                        const lastPtr = e.zoneId in _lastIncidentUnix;
+                        const bool cooldownOk = (lastPtr is null)
+                            || (policy.reportCooldownSec == 0)
+                            || (nowSec >= *lastPtr && (nowSec - *lastPtr) >= policy.reportCooldownSec);
+                        if (cooldownOk)
+                        {
+                            _lastIncidentUnix[e.zoneId] = nowSec;
+                            emitIncident = true;
+                            inc.appName = store.appName;
+                            inc.zoneId = e.zoneId;
+                            inc.title = e.title;
+                            inc.subtreeHash = e.subtreeHash;
+                            inc.anomalyKind = ev.kind;
+                            inc.totalMs = totalMs;
+                            inc.baselineMedianMs = ev.medianMs;
+                            inc.modifiedZScore = ev.modifiedZ;
+                            inc.timestampUnix = nowSec;
+                            inc.steps = e.steps.dup;
+                            if (auto st = (e.subtreeHash.length
+                                ? store.findBucket(e.zoneId, e.subtreeHash)
+                                : store.find(e.zoneId)))
+                                inc.baselineP95Ms = st.p95Ms;
+                            if (policy.allowVcsMetadata && vcs.allowed)
+                            {
+                                inc.vcs = vcs;
+                                inc.reportUrl = vcs.issuesUrl.length ? vcs.issuesUrl : vcs.repoUrl;
+                            }
+                            inc.summary = inc.title ~ " took " ~ formatLoadElapsed(totalMs)
+                                ~ " (" ~ anomalyKindName(ev.kind)
+                                ~ (ev.medianMs > 0 ? (", baseline median " ~ formatLoadElapsed(ev.medianMs)) : "")
+                                ~ ").";
+                        }
+                    }
                 }
-                // Remove from active list.
+                // Remove from active list immediately so the UI clears its overlay!
                 if (idx + 1 < _active.length)
                     _active[idx] = _active[$ - 1];
                 _active.length = _active.length - 1;
             }
             if (shouldPersist)
                 saveToDisk();
+            if (emitIncident && onIncident !is null)
+                onIncident(inc);
         }
         catch (Exception)
         {
@@ -1800,8 +2285,8 @@ unittest
     assert(loaded.find("page.history").sampleCount == 3);
     assert(loaded.find("page.settings").meanMs == 120);
 
-    // Now change ONLY leaf descendant `fn.parseLog` -> `page.history` & `fn.queryEvents` MUST invalidate,
-    // while unrelated `page.settings` MUST stay preserved!
+    // Now change ONLY leaf descendant `fn.parseLog` -> immutable append-only archival!
+    // Old build A's bucket stays archived with its samples intact; build B gets a fresh active bucket.
     LoadDepNode[] g2 = [
         LoadDepNode("page.history", "", "Protection History", "history.d", 10, "h_page", ["fn.queryEvents"]),
         LoadDepNode("fn.queryEvents", "page.history", "Query events", "history.d", 40, "h_query_v1", ["fn.parseLog"]),
@@ -1815,8 +2300,76 @@ unittest
     assert(containsStr(r1.preserved, "page.settings"));
     assert(loaded.find("page.history").needsRemeasure);
     assert(loaded.find("page.history").sampleCount == 0);
+    assert(!loaded.find("page.history").archived);
     assert(loaded.find("page.history").lastInvalidatedFrom.indexOf("fn.parseLog") >= 0);
+    assert(loaded.findBucket("page.history", hHist).archived);
+    assert(loaded.findBucket("page.history", hHist).sampleCount == 3);
     assert(loaded.find("page.settings").sampleCount == 3);
+
+    // Late write from still-running old build A lands harmlessly in A's archived bucket!
+    loaded.recordSample("page.history", 6900, steps, hHist, false, "Protection History", pol);
+    assert(loaded.findBucket("page.history", hHist).sampleCount == 4);
+    assert(loaded.find("page.history").sampleCount == 0);
+}
+
+unittest
+{
+    // Two-gate abnormality detector: Gate A (chronic slow) + Gate B (Median/MAD/IQR spike) + noise floor.
+    SlowLoadPolicy pol;
+    pol.minSamples = 3;
+    pol.minAnomalySamples = 5;
+    pol.slowThresholdMs = 1000;
+    pol.anomalyFloorMs = 350;
+    pol.modifiedZThreshold = 3.5f;
+
+    // Gate A: always-7s page (MAD == 0) still flags chronicSlow!
+    auto chronic = evaluateDurationAnomaly([7000u, 7000u, 7000u, 7000u], 7000, pol);
+    assert(chronic.kind == AnomalyKind.chronicSlow);
+    assert(chronic.medianMs == 7000 && chronic.madMs == 0);
+
+    // Gate B: normally 38-44ms page suddenly spikes to 850ms -> statisticalSpike!
+    auto spike = evaluateDurationAnomaly([38u, 40u, 41u, 42u, 44u, 40u], 850, pol);
+    assert(spike.kind == AnomalyKind.statisticalSpike);
+    assert(spike.modifiedZ >= pol.modifiedZThreshold);
+
+    // Noise floor: 3ms -> 9ms stays quiet!
+    auto noise = evaluateDurationAnomaly([3u, 3u, 3u, 3u, 3u], 9, pol);
+    assert(noise.kind == AnomalyKind.none);
+
+    // Cooldown-gated decoupled `onIncident` callback & prefilled issue URL encoding.
+    LoadRegistry reg;
+    reg.policy = pol;
+    reg.policy.reportCooldownSec = 300;
+    reg.configure("sec-ui", parseGitConfigVcsMetadata("[remote \"origin\"]\nurl = https://github.com/acme/sec-ui.git\n"));
+    SlowLoadIncident[] seen;
+    reg.onIncident = (SlowLoadIncident inc) @safe { seen ~= inc; };
+    reg.nowUnixOverrideSec = 1000;
+
+    foreach (_; 0 .. 5)
+        reg.recordMeasured("feed", 40, null, false, "Threat Feed");
+
+    reg.beginTrace("feed", "Threat Feed", LoadingScope.componentSlot, false);
+    reg.pushStep("feed", "Fetching ruleset…");
+    reg.setTraceElapsedForTest("feed", 860);
+    reg.finishTrace("feed");
+    assert(seen.length == 1);
+    assert(seen[0].anomalyKind == AnomalyKind.statisticalSpike);
+    const issueUrl = buildPrefilledIssueUrl(seen[0]);
+    assert(issueUrl.startsWith("https://github.com/acme/sec-ui/issues/new?title="));
+
+    // Within cooldown window -> suppressed.
+    reg.nowUnixOverrideSec = 1100;
+    reg.beginTrace("feed", "Threat Feed", LoadingScope.componentSlot, false);
+    reg.setTraceElapsedForTest("feed", 900);
+    reg.finishTrace("feed");
+    assert(seen.length == 1);
+
+    // After cooldown -> fires again.
+    reg.nowUnixOverrideSec = 1400;
+    reg.beginTrace("feed", "Threat Feed", LoadingScope.componentSlot, false);
+    reg.setTraceElapsedForTest("feed", 920);
+    reg.finishTrace("feed");
+    assert(seen.length == 2);
 }
 
 unittest
