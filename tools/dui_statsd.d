@@ -2,9 +2,9 @@
 ///
 /// Usage:
 ///   dui-statsd [--live-dir=<dir>] [--out-dir=<dir>] [--catalog=<path>] [--identity=<path>]
-///              [--hang-ms=3000] [--slow-ms=1000] [--cooldown-sec=300] [--interval-ms=500]
-///              [--format=zip|tar.zst] [--auto-submit] [--screenshot=<path>] [--ambient-stress]
-///              [--notify-cmd=<cmd>] [--once]
+///              [--pressure-file=<path>] [--hang-ms=3000] [--slow-ms=1000] [--cooldown-sec=300]
+///              [--interval-ms=500] [--format=zip|tar.zst] [--auto-submit] [--screenshot=<path>]
+///              [--ambient-stress] [--notify-cmd=<cmd>] [--once]
 ///              [--catalog-list] [--approve-screenshot=<id>] [--reject-screenshot=<id>]
 ///              [--augment=<id>:<note>] [--resync-gh]
 ///              [--associate-gh=<id>:<handle>] [--associate-glab=<id>:<handle>]
@@ -34,6 +34,7 @@ private struct StatsdConfig
     string outDir;
     string catalogPath;
     string identityPath;
+    string pressureFile;
     string screenshotPath;
     uint hangMs = 3000;
     uint slowMs = 1000;
@@ -107,7 +108,9 @@ private void emitAndBundle(
     const outBase = buildPath(cfg.outDir, "bundles", slug);
     auto exp = exportLoadIncidentBundle(inc, store, outBase, cfg.preferZstd, &snap);
 
-    const attribution = attributeIncidentFault(inc, identity, catalog.entries, cfg.ambientStress);
+    const amb = readAmbientPressureSignal(cfg.pressureFile);
+    const bool effectiveStress = cfg.ambientStress || (amb.fresh && amb.underPressure);
+    const attribution = attributeIncidentFault(inc, identity, catalog.entries, effectiveStress);
 
     CachedReportEntry entry;
     entry.reportId = slug;
@@ -291,6 +294,7 @@ int main(string[] args)
     cfg.outDir = buildPath(cfg.liveDir, "incidents");
     cfg.catalogPath = defaultReportCatalogPath();
     cfg.identityPath = defaultMachineIdentityPath();
+    cfg.pressureFile = defaultAmbientPressurePath();
 
     foreach (arg; args[1 .. $])
     {
@@ -305,6 +309,7 @@ int main(string[] args)
         else if (arg.startsWith("--out-dir=")) cfg.outDir = arg["--out-dir=".length .. $];
         else if (arg.startsWith("--catalog=")) cfg.catalogPath = arg["--catalog=".length .. $];
         else if (arg.startsWith("--identity=")) cfg.identityPath = arg["--identity=".length .. $];
+        else if (arg.startsWith("--pressure-file=")) cfg.pressureFile = arg["--pressure-file=".length .. $];
         else if (arg.startsWith("--screenshot=")) cfg.screenshotPath = arg["--screenshot=".length .. $];
         else if (arg.startsWith("--hang-ms=")) cfg.hangMs = to!uint(arg["--hang-ms=".length .. $]);
         else if (arg.startsWith("--slow-ms=")) cfg.slowMs = to!uint(arg["--slow-ms=".length .. $]);

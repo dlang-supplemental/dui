@@ -1316,3 +1316,114 @@ unittest
     assert(sr.importedNew == 1 && sr.associated == 1);
     assert(loaded.findIndex("rpt-old-99") >= 0);
 }
+
+// ---------------------------------------------------------------------------
+// Ambient OS pressure signal (published by `win-perf-sentinel`)
+// ---------------------------------------------------------------------------
+
+/// Lightweight read-only snapshot of OS-wide pressure published by `win-perf-sentinel`.
+struct AmbientPressureSignal
+{
+    bool fresh;
+    bool underPressure;
+    ubyte pressureLevel;
+    double cpuPercent = 0;
+    double diskLatencySec = 0;
+    double commitPercent = 0;
+    string source;
+    ulong updatedAtMs;
+}
+
+/// Default path for the shared ambient OS pressure JSON file.
+/// Honors `$DEVCENTR_AMBIENT_PRESSURE_PATH`.
+string defaultAmbientPressurePath() @trusted nothrow
+{
+    try
+    {
+        auto ov = environment.get("DEVCENTR_AMBIENT_PRESSURE_PATH", "").strip;
+        if (ov.length) return ov;
+        version (Windows)
+        {
+            auto base = environment.get("LOCALAPPDATA", "");
+            if (!base.length) base = environment.get("USERPROFILE", ".");
+            return buildPath(base, "DevCentr", "ambient-pressure.json");
+        }
+        else
+        {
+            auto xdg = environment.get("XDG_DATA_HOME", "");
+            if (!xdg.length) xdg = buildPath(environment.get("HOME", "."), ".local", "share");
+            return buildPath(xdg, "devcentr", "ambient-pressure.json");
+        }
+    }
+    catch (Exception)
+    {
+        return "";
+    }
+}
+
+/// Read the latest `win-perf-sentinel` ambient pressure snapshot (returns `fresh = false` if missing or stale).
+AmbientPressureSignal readAmbientPressureSignal(string path = "",
+    ulong nowUnixMs = 0, uint staleAfterMs = 15_000) @trusted nothrow
+{
+    AmbientPressureSignal sig;
+    try
+    {
+        const p = path.length ? path : defaultAmbientPressurePath();
+        if (!p.length || !exists(p)) return sig;
+        auto j = parseJSON(readText(p));
+        if (j.type != JSONType.object) return sig;
+        if (auto v = "updatedAtMs" in j.object)
+            sig.updatedAtMs = v.type == JSONType.integer ? cast(ulong) v.integer
+                : (v.type == JSONType.uinteger ? v.uinteger : 0);
+        if (auto v = "underPressure" in j.object)
+            sig.underPressure = (v.type == JSONType.true_);
+        if (auto v = "pressureLevel" in j.object)
+            sig.pressureLevel = v.type == JSONType.integer ? cast(ubyte) v.integer
+                : (v.type == JSONType.uinteger ? cast(ubyte) v.uinteger : 0);
+        if (auto v = "cpuPercent" in j.object)
+            sig.cpuPercent = v.type == JSONType.float_ ? v.floating
+                : (v.type == JSONType.integer ? cast(double) v.integer : 0.0);
+        if (auto v = "diskLatencySec" in j.object)
+            sig.diskLatencySec = v.type == JSONType.float_ ? v.floating
+                : (v.type == JSONType.integer ? cast(double) v.integer : 0.0);
+        if (auto v = "commitPercent" in j.object)
+            sig.commitPercent = v.type == JSONType.float_ ? v.floating
+                : (v.type == JSONType.integer ? cast(double) v.integer : 0.0);
+        if (auto v = "source" in j.object)
+            if (v.type == JSONType.string) sig.source = v.str;
+
+        const ulong nowMs = nowUnixMs > 0 ? nowUnixMs : currentUnixMs();
+        sig.fresh = (sig.updatedAtMs > 0 && nowMs >= sig.updatedAtMs && (nowMs - sig.updatedAtMs) <= staleAfterMs);
+    }
+    catch (Exception)
+    {
+        sig.fresh = false;
+    }
+    return sig;
+}
+
+unittest
+{
+    import std.file : rmdirRecurse, tempDir;
+    import std.process : thisProcessID;
+
+    const testDir = buildPath(tempDir, "dui_pressure_test_" ~ to!string(thisProcessID));
+    scope (exit)
+    {
+        if (exists(testDir))
+            collectException(rmdirRecurse(testDir));
+    }
+    mkdirRecurse(testDir);
+    const p = buildPath(testDir, "ambient-pressure.json");
+
+    write(p, `{"schema":1,"source":"win-perf-sentinel","pid":1234,"updatedAtMs":100000,"underPressure":true,"pressureLevel":2,"cpuPercent":96.5,"diskLatencySec":1.4,"commitPercent":88}`);
+    const freshHot = readAmbientPressureSignal(p, 105_000, 15_000);
+    assert(freshHot.fresh && freshHot.underPressure && freshHot.pressureLevel == 2 && freshHot.source == "win-perf-sentinel");
+
+    const stale = readAmbientPressureSignal(p, 200_000, 15_000);
+    assert(!stale.fresh);
+
+    write(p, `{"schema":1,"source":"win-perf-sentinel","pid":1234,"updatedAtMs":100000,"underPressure":false,"pressureLevel":0,"cpuPercent":12.0}`);
+    const freshIdle = readAmbientPressureSignal(p, 102_000, 15_000);
+    assert(freshIdle.fresh && !freshIdle.underPressure && freshIdle.pressureLevel == 0);
+}
