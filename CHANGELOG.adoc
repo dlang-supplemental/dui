@@ -2,6 +2,15 @@
 
 See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlang-supplemental Docs Hub Changelog].
 
+== 2026-12-30
+
+=== Clip alert left accent bar to rounded corners & require `dew ~>0.1.28` (0.8.8)
+
+* Fixed `SurfaceRole.alertInfo`, `alertSuccess`, `alertWarning`, and `alertDestructive` in `dui.theme_paint` drawing their left accent bar without a rounded clip, which caused the bar to spill outside the top-left and bottom-left rounded corners. Added `paintAlertSurface` using `emitRoundedClipPush` + `list.fillRect(n.x, n.y, 4f, n.h, accent)`.
+* Simplified `paintEdgeAccent` edge-touching mode (`edgeInset <= 0.5f`) to `list.fillRect(...)` inside the active rounded clip, avoiding self-intersecting corner paths when `thickness < radius`.
+* Tightened `Alert` padding to `paddingXY(14, 10)` and added a pixel-level rounded-corner clip regression test in `dui.display.status`.
+* Bumped dependency `dew` from `~>0.1.27` to `~>0.1.28` for native `clipPushRounded`, and synced `VERSION`, `DUI_VERSION`, and `dub.sdl` to `0.8.8`.
+
 == 2026-12-29
 
 === Fix `WM_SETICON(ICON_SMALL2)` overwriting `ICON_BIG` (0.8.7)
