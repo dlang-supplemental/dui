@@ -385,7 +385,7 @@ Widget Alert(const(char)[] title, const(char)[] message, AlertVariant variant = 
         VStack(
             Label(title, LabelStyle.headline).wrap(true).width(Length.percent(100)),
             Label(message, LabelStyle.secondary).wrap(true).width(Length.percent(100))
-        ).spacing(4).padding(12).width(Length.percent(100)).alignItems(AlignItems.Stretch),
+        ).spacing(4).paddingXY(14, 10).width(Length.percent(100)).alignItems(AlignItems.Stretch),
         role, true);
 }
 
@@ -560,4 +560,37 @@ unittest
     auto iss = auditLayout(alertApp.dew.ui.store, alertApp.dew.root, alertApp.dew.list);
     foreach (ref item; iss)
         assert(item.kind != LayoutIssueKind.textOverflowRight, item.detail);
+
+    // Regression: Alert left accent bar must be clipped to the rounded corner (no corner bleed).
+    auto sw = new SoftwareBackend(260, 120);
+    DuiApp clipApp;
+    NodeId alertNodeId;
+    clipApp.init((ref UiBuilder ui) {
+        auto card = Alert("WinGet Queue", "21 pending", AlertVariant.info);
+        alertNodeId = card.id;
+        return VStack(card).padding(10).width(Length.percent(100)).alignItems(AlignItems.Stretch);
+    }, sw);
+    clipApp.theme.reset(ThemeMode.dark);
+    clipApp.dew.resize(260, 120);
+    clipApp.frame();
+    const an = clipApp.dew.ui.store[alertNodeId];
+    const int cardX = cast(int)(an.x + 0.5f);
+    const int cardY = cast(int)(an.y + 0.5f);
+    const int cardMidY = cast(int)(an.y + an.h * 0.5f);
+    ColorRgba sample(int px, int py)
+    {
+        const size_t off = (cast(size_t) py * 260 + cast(size_t) px) * 4;
+        return ColorRgba(sw.pixels[off], sw.pixels[off + 1], sw.pixels[off + 2], sw.pixels[off + 3]);
+    }
+    const bgCol = clipApp.theme.current.colors.windowBackground;
+    const accentCol = clipApp.theme.current.colors.focusRing;
+    const pCorner = sample(cardX, cardY);
+    const pOldSpill = sample(cardX, cardY + 3);
+    const pInsideBar = sample(cardX + 1, cardMidY);
+    assert(pCorner.r == bgCol.r && pCorner.g == bgCol.g && pCorner.b == bgCol.b,
+        "Alert top-left corner pixel must remain window background");
+    assert(pOldSpill.r == bgCol.r && pOldSpill.g == bgCol.g && pOldSpill.b == bgCol.b,
+        "Alert left bar must not bleed outside rounded corner at (cardX, cardY + 3)");
+    assert(pInsideBar.r == accentCol.r && pInsideBar.g == accentCol.g && pInsideBar.b == accentCol.b,
+        "Alert left accent bar must render inside the card edge");
 }

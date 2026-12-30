@@ -455,55 +455,22 @@ private void paintEdgeAccent(ref DisplayList list, const ref Node n, const ref N
 
     if (inset <= 0.5f)
     {
-        // Edge-touching mode: follow the card's rounded corners smoothly so nothing spills past the edge.
+        // Edge-touching mode: already inside emitRoundedClipPush so simple fillRect clips cleanly to corners.
         final switch (st.edge)
         {
         case AccentEdge.none:
             break;
         case AccentEdge.left:
-            list.pathBegin();
-            list.pathMoveTo(n.x + r, n.y);
-            list.pathLineTo(n.x + t, n.y);
-            list.pathLineTo(n.x + t, n.y + n.h);
-            list.pathLineTo(n.x + r, n.y + n.h);
-            list.pathQuadTo(n.x, n.y + n.h, n.x, n.y + n.h - r);
-            list.pathLineTo(n.x, n.y + r);
-            list.pathQuadTo(n.x, n.y, n.x + r, n.y);
-            list.pathClose();
-            list.pathFill(col);
+            list.fillRect(n.x, n.y, t, n.h, col);
             break;
         case AccentEdge.right:
-            list.pathBegin();
-            list.pathMoveTo(n.x + n.w - r, n.y);
-            list.pathQuadTo(n.x + n.w, n.y, n.x + n.w, n.y + r);
-            list.pathLineTo(n.x + n.w, n.y + n.h - r);
-            list.pathQuadTo(n.x + n.w, n.y + n.h, n.x + n.w - r, n.y + n.h);
-            list.pathLineTo(n.x + n.w - t, n.y + n.h);
-            list.pathLineTo(n.x + n.w - t, n.y);
-            list.pathClose();
-            list.pathFill(col);
+            list.fillRect(n.x + n.w - t, n.y, t, n.h, col);
             break;
         case AccentEdge.top:
-            list.pathBegin();
-            list.pathMoveTo(n.x, n.y + r);
-            list.pathQuadTo(n.x, n.y, n.x + r, n.y);
-            list.pathLineTo(n.x + n.w - r, n.y);
-            list.pathQuadTo(n.x + n.w, n.y, n.x + n.w, n.y + r);
-            list.pathLineTo(n.x + n.w, n.y + t);
-            list.pathLineTo(n.x, n.y + t);
-            list.pathClose();
-            list.pathFill(col);
+            list.fillRect(n.x, n.y, n.w, t, col);
             break;
         case AccentEdge.bottom:
-            list.pathBegin();
-            list.pathMoveTo(n.x, n.y + n.h - t);
-            list.pathLineTo(n.x + n.w, n.y + n.h - t);
-            list.pathLineTo(n.x + n.w, n.y + n.h - r);
-            list.pathQuadTo(n.x + n.w, n.y + n.h, n.x + n.w - r, n.y + n.h);
-            list.pathLineTo(n.x + r, n.y + n.h);
-            list.pathQuadTo(n.x, n.y + n.h, n.x, n.y + n.h - r);
-            list.pathClose();
-            list.pathFill(col);
+            list.fillRect(n.x, n.y + n.h - t, n.w, t, col);
             break;
         }
         return;
@@ -547,6 +514,20 @@ void paintThemedTree(ref NodeStore store, NodeId root, ref DisplayList list,
     if (!root.valid)
         return;
     paintThemedNode(store, root, list, tokens, hints, interaction);
+}
+
+private void paintAlertSurface(ref DisplayList list, const ref Node n, const ref NodePaintHint h,
+    const ref ThemeMetrics m, ColorRgba bg, ColorRgba accent) @safe nothrow
+{
+    const float rad = max(0f, min(h.radiusOverride >= 0 ? h.radiusOverride : m.radiusGroup, min(n.w, n.h) * 0.5f));
+    list.fillRoundedRect(n.x, n.y, n.w, n.h, rad, bg);
+    if (n.w > 2f && n.h > 2f)
+    {
+        emitRoundedClipPush(list, n.x, n.y, n.w, n.h, rad);
+        list.fillRect(n.x, n.y, 4f, n.h, accent);
+        list.clipPop();
+    }
+    list.strokeRect(n.x, n.y, n.w, n.h, accent, 1, rad);
 }
 
 private void paintFocusRing(ref DisplayList list, ref Node n, const ref NodePaintHint h,
@@ -744,24 +725,16 @@ private void paintSurfaceRole(ref DisplayList list, ref Node n, const ref NodePa
         list.fillRoundedRect(n.x, n.y, n.w, n.h, r, c.switchThumb);
         break;
     case SurfaceRole.alertInfo:
-        list.fillRoundedRect(n.x, n.y, n.w, n.h, m.radiusGroup, c.alertInfoBg);
-        list.fillRoundedRect(n.x, n.y + 4, 3, max(0f, n.h - 8), 1.5f, c.focusRing);
-        list.strokeRect(n.x, n.y, n.w, n.h, c.focusRing, 1, m.radiusGroup);
+        paintAlertSurface(list, n, h, m, c.alertInfoBg, c.focusRing);
         break;
     case SurfaceRole.alertSuccess:
-        list.fillRoundedRect(n.x, n.y, n.w, n.h, m.radiusGroup, c.alertSuccessBg);
-        list.fillRoundedRect(n.x, n.y + 4, 3, max(0f, n.h - 8), 1.5f, c.success);
-        list.strokeRect(n.x, n.y, n.w, n.h, c.success, 1, m.radiusGroup);
+        paintAlertSurface(list, n, h, m, c.alertSuccessBg, c.success);
         break;
     case SurfaceRole.alertWarning:
-        list.fillRoundedRect(n.x, n.y, n.w, n.h, m.radiusGroup, c.alertWarningBg);
-        list.fillRoundedRect(n.x, n.y + 4, 3, max(0f, n.h - 8), 1.5f, c.warning);
-        list.strokeRect(n.x, n.y, n.w, n.h, c.warning, 1, m.radiusGroup);
+        paintAlertSurface(list, n, h, m, c.alertWarningBg, c.warning);
         break;
     case SurfaceRole.alertDestructive:
-        list.fillRoundedRect(n.x, n.y, n.w, n.h, m.radiusGroup, c.alertDestructiveBg);
-        list.fillRoundedRect(n.x, n.y + 4, 3, max(0f, n.h - 8), 1.5f, c.destructive);
-        list.strokeRect(n.x, n.y, n.w, n.h, c.destructive, 1, m.radiusGroup);
+        paintAlertSurface(list, n, h, m, c.alertDestructiveBg, c.destructive);
         break;
     case SurfaceRole.highlightTarget:
         list.fillRoundedRect(n.x, n.y, n.w, n.h, m.radiusGroup, c.highlightTint);
