@@ -127,17 +127,20 @@ Widget WindowCaptionButtons(bool isMaximized, ClickHandler onMinimize,
         .width(btnW).height(btnH).margin(0)
         .cursor(CursorShape.Default)
         .hitTestRole(HitTestRole.minimizeButton);
+    minBtn = hintSurface(minBtn, SurfaceRole.listRow, false, 0f);
     auto maxBtn = VectorIconButton(isMaximized ? &iconWinRestore : &iconWinMaximize,
         onMaximizeRestore, ButtonVariant.plain, false, btnW, 12, SurfaceRole.listRow,
         isMaximized ? "Restore" : "Maximize")
         .width(btnW).height(btnH).margin(0)
         .cursor(CursorShape.Default)
         .hitTestRole(HitTestRole.maximizeButton);
+    maxBtn = hintSurface(maxBtn, SurfaceRole.listRow, false, 0f);
     auto closeBtn = VectorIconButton(&iconWinClose, onClose, ButtonVariant.plain,
         false, btnW, 12, SurfaceRole.windowCloseHover, "Close")
         .width(btnW).height(btnH).margin(0)
         .cursor(CursorShape.Default)
         .hitTestRole(HitTestRole.closeButton);
+    closeBtn = hintSurface(closeBtn, SurfaceRole.windowCloseHover, false, 0f);
     return HStack(minBtn, maxBtn, closeBtn)
         .spacing(0)
         .height(btnH)
@@ -294,4 +297,94 @@ unittest
         capCount++;
     }
     assert(capCount == 3);
+}
+
+unittest
+{
+    import dui.app;
+    import dui.display.text : Label;
+    import std.math : abs;
+
+    static int maxRgbDiff(ColorRgba a, ColorRgba b) @safe @nogc pure nothrow
+    {
+        const int dr = abs(cast(int) a.r - cast(int) b.r);
+        const int dg = abs(cast(int) a.g - cast(int) b.g);
+        const int db = abs(cast(int) a.b - cast(int) b.b);
+        return dr > dg ? (dr > db ? dr : db) : (dg > db ? dg : db);
+    }
+
+    static bool hasHoverFillAt(ref DisplayList list, float x, float y, float w, float h, ColorRgba expected)
+    {
+        foreach (ref cmd; list.cmds)
+        {
+            if (cmd.op == DrawOp.FillRoundedRect && cmd.color == expected
+                && abs(cmd.x - x) < 1f && abs(cmd.y - y) < 1f
+                && abs(cmd.w - w) < 1f && abs(cmd.h - h) < 1f)
+                return true;
+        }
+        return false;
+    }
+
+    foreach (mode; [ThemeMode.light, ThemeMode.dark])
+    {
+        // WindowTitleBar rimless Minimize & Maximize hover fill + clearHover()
+        DuiApp barApp;
+        barApp.theme.reset(mode);
+        barApp.init((ref UiBuilder ui) @trusted {
+            WindowControlActions wa;
+            wa.onMinimize = () @safe {};
+            wa.onMaximizeRestore = () @safe {};
+            wa.onClose = () @safe {};
+            return WindowTitleBar(WindowChromeMode.rimless, [Label("App", LabelStyle.title3)], null, wa);
+        }, new SoftwareBackend(800, 80));
+        barApp.dew.resize(800, 80);
+        barApp.frame();
+        const cols = barApp.theme.current.colors;
+        assert(maxRgbDiff(cols.hoverBackground, cols.toolbarBackground) >= 10);
+
+        const bar = barApp.dew.ui.store[barApp.dew.root];
+        size_t checked = 0;
+        for (NodeId c = bar.firstChild; c.valid; c = barApp.dew.ui.store[c].nextSibling)
+        {
+            const n = barApp.dew.ui.store[c];
+            const tip = barApp.paintHints.lookup(c).tooltipText;
+            if (tip != "Minimize" && tip != "Maximize")
+                continue;
+            barApp.pointer(mouseMove(n.x + n.w * 0.5f, n.y + n.h * 0.5f));
+            barApp.frame();
+            assert(barApp.hoveredNode == c);
+            assert(hasHoverFillAt(barApp.dew.list, n.x, n.y, n.w, n.h, cols.hoverBackground));
+            barApp.clearHover();
+            barApp.frame();
+            assert(!hasHoverFillAt(barApp.dew.list, n.x, n.y, n.w, n.h, cols.hoverBackground));
+            checked++;
+        }
+        assert(checked == 2);
+
+        // WindowCaptionButtons flush cells hover fill + clearHover()
+        DuiApp capApp;
+        capApp.theme.reset(mode);
+        capApp.init((ref UiBuilder ui) @trusted {
+            return WindowCaptionButtons(false, () @safe {}, () @safe {}, () @safe {});
+        }, new SoftwareBackend(200, 48));
+        capApp.dew.resize(200, 48);
+        capApp.frame();
+        const capRoot = capApp.dew.ui.store[capApp.dew.root];
+        size_t capChecked = 0;
+        for (NodeId c = capRoot.firstChild; c.valid; c = capApp.dew.ui.store[c].nextSibling)
+        {
+            const n = capApp.dew.ui.store[c];
+            if (n.hitRole != HitTestRole.minimizeButton && n.hitRole != HitTestRole.maximizeButton)
+                continue;
+            capApp.pointer(mouseMove(n.x + n.w * 0.5f, n.y + n.h * 0.5f));
+            capApp.frame();
+            assert(capApp.hoveredNode == c);
+            assert(hasHoverFillAt(capApp.dew.list, n.x, n.y, n.w, n.h, cols.hoverBackground));
+            capApp.clearHover();
+            capApp.frame();
+            assert(!hasHoverFillAt(capApp.dew.list, n.x, n.y, n.w, n.h, cols.hoverBackground));
+            capChecked++;
+        }
+        assert(capChecked == 2);
+    }
 }

@@ -768,7 +768,7 @@ private ThemeTokens lightTokens() @safe @nogc pure nothrow
     t.colors.onDestructive = ColorRgba.rgb(255, 255, 255);
     t.colors.textFieldBackground = ColorRgba.rgb(255, 255, 255);
     t.colors.searchFieldBackground = ColorRgba.rgb(241, 241, 245);
-    t.colors.selectedContentBackground = ColorRgba.rgb(228, 228, 236);
+    t.colors.selectedContentBackground = ColorRgba.rgb(220, 223, 233);
     t.colors.selectedText = ColorRgba.rgb(18, 18, 22);
     t.colors.checkboxStroke = ColorRgba.rgb(161, 161, 174);
     t.colors.checkboxFill = ColorRgba.rgb(24, 24, 29);
@@ -780,8 +780,8 @@ private ThemeTokens lightTokens() @safe @nogc pure nothrow
     t.colors.cardBorder = ColorRgba.rgb(224, 224, 232);
     t.colors.popoverBackground = ColorRgba.rgb(255, 255, 255);
     t.colors.mutedBackground = ColorRgba.rgb(239, 239, 244);
-    t.colors.hoverBackground = ColorRgba.rgb(238, 238, 244);
-    t.colors.pressedBackground = ColorRgba.rgb(224, 224, 232);
+    t.colors.hoverBackground = ColorRgba.rgb(226, 228, 236);
+    t.colors.pressedBackground = ColorRgba.rgb(212, 215, 226);
     t.colors.disabledBackground = ColorRgba.rgb(241, 241, 245);
     t.colors.disabledLabel = ColorRgba.rgb(156, 156, 168);
     t.colors.success = ColorRgba.rgb(22, 163, 74);

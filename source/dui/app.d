@@ -307,6 +307,8 @@ struct DuiApp
         else if (theme.animating)
             theme.tickWallClock();
         anims.tick();
+        if (ink.hasActive())
+            ink.tick(dtMs > 0 ? dtMs : -1f);
         tooltips.tick(dtMs);
         if (needsRebuild)
             rebuild();
@@ -725,6 +727,18 @@ struct DuiApp
         skipNextLayout = false;
     }
 
+    void clearHover() @safe
+    {
+        hoveredNode = NodeId.init;
+        pressedNode = NodeId.init;
+        lastPointerX = -1;
+        lastPointerY = -1;
+        ink.updatePointerHover(0, 0f);
+        ink.cancelAllActive();
+        tooltips.dismiss();
+        hoverFlyouts.dismissImmediate();
+    }
+
     void requestRebuild() @safe @nogc nothrow
     {
         needsRebuild = true;
@@ -760,7 +774,10 @@ private NodeId hitTestInteractive(ref NodeStore store, NodeId id, float px, floa
         return found;
 
     if (inside && (n.kind == NodeKind.Button || n.kind == NodeKind.TextField
-            || n.kind == NodeKind.CheckBox || n.onClick !is null || n.onPointer !is null))
+            || n.kind == NodeKind.CheckBox || n.onClick !is null || n.onPointer !is null
+            || n.hitRole == HitTestRole.minimizeButton
+            || n.hitRole == HitTestRole.maximizeButton
+            || n.hitRole == HitTestRole.closeButton))
         return id;
     return NodeId.init;
 }

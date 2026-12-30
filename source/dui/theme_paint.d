@@ -627,16 +627,16 @@ private void paintSurfaceRole(ref DisplayList list, ref Node n, const ref NodePa
         list.strokeRect(n.x, n.y, n.w, n.h, c.controlBorder, 1, r);
         break;
     case SurfaceRole.listRow:
+        if (pressed && hovered)
+            list.fillRoundedRect(n.x, n.y, n.w, n.h, r, c.pressedBackground);
+        else if (hovered)
+            list.fillRoundedRect(n.x, n.y, n.w, n.h, r, c.hoverBackground);
         if (ink !is null)
         {
             const tint = tokens.interaction.stateLayerColor.a > 0 ? tokens.interaction.stateLayerColor : c.label;
             ink.paintNodeInk(list, inkKeyForNode(n.x, n.y, n.w, n.h), n.x, n.y, n.w, n.h, r,
                 tint, focused, hovered, pressed, tokens.interaction);
         }
-        else if (pressed)
-            list.fillRoundedRect(n.x, n.y, n.w, n.h, r, c.pressedBackground);
-        else if (hovered)
-            list.fillRoundedRect(n.x, n.y, n.w, n.h, r, c.hoverBackground);
         break;
     case SurfaceRole.listRowSelected:
         {
@@ -647,7 +647,10 @@ private void paintSurfaceRole(ref DisplayList list, ref Node n, const ref NodePa
             const pillCol = (effC.enabled && (effC.targets & (ChromaTarget.focusRing | ChromaTarget.border | ChromaTarget.icon)))
                 ? applyChromaToLuma(ColorRgba.rgb(156, 163, 175), effC.chroma, effC.strength)
                 : c.focusRing;
-            list.fillRoundedRect(n.x, n.y, n.w, n.h, r, selBg);
+            const rowBg = (pressed && hovered)
+                ? c.pressedBackground
+                : (hovered ? lerpColor(selBg, c.label, 0.05f) : selBg);
+            list.fillRoundedRect(n.x, n.y, n.w, n.h, r, rowBg);
             if (ink !is null)
             {
                 const tint = tokens.interaction.stateLayerColor.a > 0 ? tokens.interaction.stateLayerColor : c.selectedText;
@@ -664,20 +667,22 @@ private void paintSurfaceRole(ref DisplayList list, ref Node n, const ref NodePa
         list.strokeRect(n.x, n.y, n.w, n.h, c.controlBorder, 1, r);
         break;
     case SurfaceRole.tabInactive:
+        if (pressed && hovered)
+            list.fillRoundedRect(n.x, n.y, n.w, n.h, r, c.pressedBackground);
+        else if (hovered)
+            list.fillRoundedRect(n.x, n.y, n.w, n.h, r, c.hoverBackground);
         if (ink !is null)
         {
             const tint = tokens.interaction.stateLayerColor.a > 0 ? tokens.interaction.stateLayerColor : c.label;
             ink.paintNodeInk(list, inkKeyForNode(n.x, n.y, n.w, n.h), n.x, n.y, n.w, n.h, r,
                 tint, focused, hovered, pressed, tokens.interaction);
         }
-        else if (hovered)
-            list.fillRoundedRect(n.x, n.y, n.w, n.h, r, c.hoverBackground);
         break;
     case SurfaceRole.controlButton:
         {
-            const bg = (ink is null)
-                ? (pressed ? c.pressedBackground : (hovered ? c.hoverBackground : c.controlBackground))
-                : c.controlBackground;
+            const bg = (pressed && hovered)
+                ? c.pressedBackground
+                : (hovered ? c.hoverBackground : c.controlBackground);
             list.fillRoundedRect(n.x, n.y, n.w, n.h, r, bg);
             if (ink !is null)
             {

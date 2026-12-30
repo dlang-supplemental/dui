@@ -4,6 +4,16 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2026-12-30
 
+=== Visible hover colors on rimless caption buttons, sidebar rows, and tabs (0.8.9)
+
+* Fixed `SurfaceRole.listRow`, `SurfaceRole.tabInactive`, and `SurfaceRole.controlButton` in `dui.theme_paint` bypassing `hoverBackground` / `pressedBackground` whenever `InkController` was attached (which `DuiApp.themedFrame()` always passes). They now paint `hoverBackground` / `pressedBackground` directly and layer ink feedback on top.
+* Updated `SurfaceRole.listRowSelected` to shift subtly on hover and press.
+* Increased light-mode contrast in `lightTokens()` for `hoverBackground` (`226, 228, 236`), `selectedContentBackground` (`220, 223, 233`), and `pressedBackground` (`212, 215, 226`) so hover is clearly distinct from `sidebarBackground` and `toolbarBackground`.
+* Set flush `radiusOverride = 0f` on `WindowCaptionButtons` cells so hover/press fills cover the full edge-to-edge caption button hit box.
+* Added `DuiApp.clearHover()`, ticked `ink` inside `DuiApp.frame()`, and matched caption button `HitTestRole`s in `hitTestInteractive`.
+* Added hover/clearHover regression unit tests in `dui.layout.chrome` and `dui.navigation.sidebar` covering both light and dark modes.
+* Synced `VERSION`, `DUI_VERSION`, and `dub.sdl` to `0.8.9`.
+
 === Clip alert left accent bar to rounded corners & require `dew ~>0.1.28` (0.8.8)
 
 * Fixed `SurfaceRole.alertInfo`, `alertSuccess`, `alertWarning`, and `alertDestructive` in `dui.theme_paint` drawing their left accent bar without a rounded clip, which caused the bar to spill outside the top-left and bottom-left rounded corners. Added `paintAlertSurface` using `emitRoundedClipPush` + `list.fillRect(n.x, n.y, 4f, n.h, accent)`.

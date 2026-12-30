@@ -633,5 +633,47 @@ unittest
             assert(plainApp.tap(rows[expected].cx, rows[expected].cy));
             assert(plainActive.value == expected);
         }
+
+        // 5. Verify hovering unselected NavRow paints hoverBackground distinct from sidebarBackground
+        {
+            import dui.theme : ThemeMode;
+            foreach (mode; [ThemeMode.light, ThemeMode.dark])
+            {
+                State!size_t hoverActive = State!size_t(0);
+                DuiApp hoverApp;
+                hoverApp.theme.reset(mode);
+                hoverApp.bind(hoverActive);
+                hoverApp.init((ref UiBuilder ui) {
+                    return Sidebar(["Home", "Tools", "Environments", "Storage"], hoverActive, 220f);
+                }, new SoftwareBackend(220, 400));
+                hoverApp.dew.resize(220, 400);
+                hoverApp.frame();
+                const cols = hoverApp.theme.current.colors;
+                const int dr = cast(int) abs(cast(int) cols.hoverBackground.r - cast(int) cols.sidebarBackground.r);
+                const int dg = cast(int) abs(cast(int) cols.hoverBackground.g - cast(int) cols.sidebarBackground.g);
+                const int db = cast(int) abs(cast(int) cols.hoverBackground.b - cast(int) cols.sidebarBackground.b);
+                const int maxDiff = dr > dg ? (dr > db ? dr : db) : (dg > db ? dg : db);
+                assert(maxDiff >= 10);
+
+                auto rows = collectClickableRows(hoverApp.dew.ui.store);
+                assert(rows.length == 4);
+                hoverApp.pointer(mouseMove(rows[1].cx, rows[1].cy));
+                hoverApp.frame();
+                assert(hoverApp.hoveredNode.valid);
+                bool sawHoverFill = false;
+                foreach (ref cmd; hoverApp.dew.list.cmds)
+                    if (cmd.op == DrawOp.FillRoundedRect && cmd.color == cols.hoverBackground)
+                        sawHoverFill = true;
+                assert(sawHoverFill);
+
+                hoverApp.clearHover();
+                hoverApp.frame();
+                bool sawHoverAfterClear = false;
+                foreach (ref cmd; hoverApp.dew.list.cmds)
+                    if (cmd.op == DrawOp.FillRoundedRect && cmd.color == cols.hoverBackground)
+                        sawHoverAfterClear = true;
+                assert(!sawHoverAfterClear);
+            }
+        }
     }
 }
