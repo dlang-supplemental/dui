@@ -634,9 +634,9 @@ struct DuiApp
         lastPointerY = ev.y;
         if (scrollbars.isAutoScrolling())
             scrollbars.cancelAutoScroll();
-        if (overlays.isOpen() && overlays.handleWheel(ev))
+        if (overlays.isOpen() && overlays.handleWheel(ev, scrollbars.wheelStepPx))
             return true;
-        if (hoverFlyouts.isVisible() && hoverFlyouts.handleWheel(ev))
+        if (hoverFlyouts.isVisible() && hoverFlyouts.handleWheel(ev, scrollbars.wheelStepPx))
             return true;
         if (dew.wheel(ev))
             return true;

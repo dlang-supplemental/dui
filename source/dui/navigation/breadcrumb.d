@@ -2,11 +2,13 @@
 module dui.navigation.breadcrumb;
 
 import dew;
+import dew.layout : measureText;
 import dui.controls.button : StyledButton, VectorIconButton;
 import dui.display.text : Label, VectorIcon;
 import dui.navigation.router : NavSemantics, isNavController;
 import dui.theme : ButtonVariant, LabelStyle;
-import dui.theme_paint : SurfaceRole, hintSurface;
+import dui.theme_paint : SurfaceRole, hintCenteredText, hintSurface;
+import std.math : ceil;
 
 private ClickHandler makeBreadcrumbHandler(void delegate(size_t) @safe cb, size_t idx) @safe
 {
@@ -19,18 +21,24 @@ private ClickHandler makeBreadcrumbHandler(void delegate(size_t) @safe cb, size_
 /// Clickable breadcrumb trail (`Home / Section / Page`).
 Widget Breadcrumb(const(char)[][] crumbs, void delegate(size_t) @safe onSelect = null) @safe
 {
+    enum float crumbPadX = 6f;
     Widget[] items;
     foreach (idx, crumb; crumbs)
     {
         if (idx > 0)
             items ~= VectorIcon(&iconChevronRight, 13);
         if (idx + 1 == crumbs.length)
-            items ~= Label(crumb, LabelStyle.headline);
+            items ~= Label(crumb, LabelStyle.headline).paddingXY(crumbPadX, 0);
         else
-            items ~= StyledButton(crumb, ButtonVariant.plain, makeBreadcrumbHandler(onSelect, idx))
-                .height(24).paddingXY(6, 2);
+        {
+            const float btnW = ceil(measureText(crumb, 13, false)) + crumbPadX * 2f;
+            items ~= hintCenteredText(
+                StyledButton(crumb, ButtonVariant.plain, makeBreadcrumbHandler(onSelect, idx))
+                    .height(24).paddingXY(crumbPadX, 2).width(btnW).minWidth(btnW).margin(0),
+                true);
+        }
     }
-    return HStack(items).spacing(4).alignItems(AlignItems.Center);
+    return HStack(items).spacing(0).alignItems(AlignItems.Center);
 }
 
 /// Standard page navigation header bar: Back arrow button + optional Forward + clickable breadcrumb trail.
@@ -149,4 +157,36 @@ unittest
     }, new SoftwareBackend(420, 64));
     histApp.frame();
     assert(hist.canBack() && !hist.canForward());
+
+    // Compact ancestor button width, centered text hint, and symmetric chevron spacing.
+    {
+        import std.math : fabs;
+
+        NodeId homeId, chevronId, settingsId;
+        foreach (i, ref n; histApp.dew.ui.store.nodes)
+        {
+            if (n.kind == NodeKind.Button && n.text == "Home")
+                homeId = NodeId(cast(uint) i);
+            else if (n.kind == NodeKind.Icon && n.icon is &iconChevronRight)
+                chevronId = NodeId(cast(uint) i);
+            else if (n.kind == NodeKind.Text && n.text == "Settings")
+                settingsId = NodeId(cast(uint) i);
+        }
+        assert(homeId.valid && chevronId.valid && settingsId.valid);
+        const home = histApp.dew.ui.store[homeId];
+        const chev = histApp.dew.ui.store[chevronId];
+        const settings = histApp.dew.ui.store[settingsId];
+
+        const float homeTextW = measureText("Home", 13, false);
+        assert(home.w <= ceil(homeTextW) + 16f, "Home breadcrumb button should not keep StyledButton slack");
+        assert(histApp.paintHints.lookup(homeId).centerText, "Home breadcrumb button text must be centered");
+
+        const float homeTextRight = home.x + (home.w + homeTextW) * 0.5f;
+        const float settingsTextLeft = settings.x + settings.padX;
+        const float chevCenter = chev.x + chev.w * 0.5f;
+        const float leftGap = chevCenter - homeTextRight;
+        const float rightGap = settingsTextLeft - chevCenter;
+        assert(fabs(leftGap - rightGap) <= 2.0f, "Chevron should be symmetric between Home and Settings");
+        assert((settingsTextLeft - homeTextRight) <= 28.0f, "Total gap between Home and Settings should be compact");
+    }
 }

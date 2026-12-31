@@ -269,7 +269,7 @@ struct OverlayManager
         return router.dispatchTextInput(overlayBuilder.store, overlayRoot, ev);
     }
 
-    bool handleWheel(WheelEvent ev) @safe
+    bool handleWheel(WheelEvent ev, float wheelStepPx = 108.0f) @safe
     {
         if (!isOpen() || !bounds.valid)
             return false;
@@ -277,7 +277,7 @@ struct OverlayManager
             && ev.y >= bounds.y && ev.y <= bounds.y + bounds.h;
         if (!inside)
             return false;
-        return wheelScroll(overlayBuilder.store, ev.x, ev.y, -ev.dy * 36.0f);
+        return wheelScroll(overlayBuilder.store, ev.x, ev.y, -ev.dy * wheelStepPx);
     }
 
 private:
@@ -585,7 +585,7 @@ struct HoverFlyoutController
         return false;
     }
 
-    bool handleWheel(WheelEvent ev) @safe
+    bool handleWheel(WheelEvent ev, float wheelStepPx = 108.0f) @safe
     {
         if (!isVisible() || !bounds.valid || !activeIsGroup)
             return false;
@@ -593,7 +593,7 @@ struct HoverFlyoutController
             && ev.y >= bounds.y && ev.y <= bounds.y + bounds.h;
         if (!inside)
             return false;
-        return wheelScroll(flyoutBuilder.store, ev.x, ev.y, -ev.dy * 42.0f);
+        return wheelScroll(flyoutBuilder.store, ev.x, ev.y, -ev.dy * wheelStepPx);
     }
 
 private:
