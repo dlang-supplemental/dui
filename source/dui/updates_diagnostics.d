@@ -12,6 +12,7 @@ import dui.layout.stack : ButtonWrap, Card;
 import dui.navigation.deep_link;
 import dui.state;
 import dui.theme;
+import dui.theme_paint : hintSurface, hintTooltip, SurfaceRole;
 
 /// Immutable UI snapshot projected into `UpdatesDiagnosticsSection`.
 struct UpdatesDiagnosticsModel
@@ -26,6 +27,8 @@ struct UpdatesDiagnosticsModel
     string latestVersion;
     string managedCommand;
     string releaseNotesUrl;
+    string lastKnownGoodRepoUrl;
+    string[] cascadeTrace;
     bool canApply;
     bool busy;
     float downloadProgress = -1f;
@@ -114,6 +117,23 @@ Widget UpdatesDiagnosticsSection(
     if (m.managedCommand.length)
         updateKids ~= Label("Upgrade command: " ~ m.managedCommand, LabelStyle.caption).wrap(true).width(Length.percent(100));
 
+    if (m.cascadeTrace.length)
+    {
+        string joined;
+        foreach (i, step; m.cascadeTrace)
+            joined ~= (i ? " -> " : "") ~ step;
+        updateKids ~= Label("Sources: " ~ joined, LabelStyle.caption).wrap(true).width(Length.percent(100));
+    }
+
+    if (m.updateStatus == "error" && m.lastKnownGoodRepoUrl.length)
+    {
+        updateKids ~= Alert(
+            "Autoupdate failed",
+            "Could not update automatically. Download manually from: " ~ m.lastKnownGoodRepoUrl,
+            AlertVariant.warning
+        );
+    }
+
     Widget[] updateBtns;
     updateBtns ~= StyledButton(
         m.busy ? "Checking..." : "Check for updates",
@@ -133,6 +153,10 @@ Widget UpdatesDiagnosticsSection(
     if (m.releaseNotesUrl.length && actions.onOpenReleaseNotes !is null)
     {
         updateBtns ~= StyledButton("View release", ButtonVariant.plain, actions.onOpenReleaseNotes);
+    }
+    else if (m.updateStatus == "error" && m.lastKnownGoodRepoUrl.length && actions.onOpenReleaseNotes !is null)
+    {
+        updateBtns ~= StyledButton("Open repository", ButtonVariant.bordered, actions.onOpenReleaseNotes);
     }
     updateKids ~= ButtonWrap(updateBtns, null, 0f, 8f);
     updateKids ~= SwitchControl(autoCheckEnabled, "Check automatically on startup");
@@ -201,6 +225,115 @@ Widget UpdatesDiagnosticsSection(
         .alignItems(AlignItems.Stretch);
 }
 
+/**
+ * Clickable toolbar/header status button for autoupdate states.
+ * Returns `Widget.init` (check `.id.valid`) when there is nothing actionable to surface.
+ * Zero-network pure UI scaffolding — pair with an external updater such as `app-essentials`.
+ */
+Widget UpdateStatusButton(
+    in UpdatesDiagnosticsModel m,
+    ClickHandler onClick,
+    bool compact = false
+) @trusted
+{
+    auto latest = stripLeadingV(m.latestVersion);
+    switch (m.updateStatus)
+    {
+    case "update_available":
+    case "managed_externally":
+        {
+            auto lbl = latest.length
+                ? (compact ? ("v" ~ latest) : ("Update v" ~ latest))
+                : (compact ? "Update" : "Update available");
+            auto tip = latest.length
+                ? ("Click to update to v" ~ latest)
+                : "Click to install the available update";
+            return hintTooltip(
+                StyledButton(lbl, ButtonVariant.accent, onClick, onClick is null),
+                tip
+            );
+        }
+    case "downloading":
+    case "ready_to_apply":
+        return hintTooltip(
+            StyledButton(compact ? "Updating…" : "Updating…", ButtonVariant.secondary, null, true),
+            m.statusMessage.length ? m.statusMessage : "Downloading and verifying update…"
+        );
+    case "error":
+        {
+            auto tip = m.lastKnownGoodRepoUrl.length
+                ? ("Autoupdate failed. Open " ~ m.lastKnownGoodRepoUrl ~ " or Updates & Diagnostics.")
+                : "Autoupdate failed. Click to open Updates & Diagnostics.";
+            return hintTooltip(
+                StyledButton(compact ? "Update err" : "Update failed", ButtonVariant.bordered, onClick, onClick is null),
+                tip
+            );
+        }
+    default:
+        return Widget.init;
+    }
+}
+
+/**
+ * Actionable notification banner for available updates or autoupdate failures (with repo fallback).
+ * Returns `Widget.init` (check `.id.valid`) when no banner should be shown.
+ * Zero-network pure UI scaffolding — pair with an external updater such as `app-essentials`.
+ */
+Widget UpdateNotificationBanner(
+    in UpdatesDiagnosticsModel m,
+    ClickHandler onInstall,
+    ClickHandler onOpenRepo = null,
+    ClickHandler onDismiss = null
+) @trusted
+{
+    if (m.updateStatus != "update_available"
+        && m.updateStatus != "managed_externally"
+        && m.updateStatus != "error")
+        return Widget.init;
+
+    const appLabel = m.appName.length ? m.appName : "Application";
+    const curVer = stripLeadingV(m.currentVersion);
+    const latVer = stripLeadingV(m.latestVersion);
+
+    if (m.updateStatus == "error")
+    {
+        auto target = m.lastKnownGoodRepoUrl.length ? m.lastKnownGoodRepoUrl : "the project repository";
+        Widget[] rowKids = [
+            Label("Autoupdate failed — download manually from " ~ target, LabelStyle.headline)
+                .wrap(true).flexGrow(1).minWidth(0),
+        ];
+        if (onOpenRepo !is null)
+            rowKids ~= StyledButton("Open repository", ButtonVariant.bordered, onOpenRepo).margin(0);
+        if (onInstall !is null)
+            rowKids ~= StyledButton("Retry", ButtonVariant.secondary, onInstall).margin(0);
+        if (onDismiss !is null)
+            rowKids ~= StyledButton("Dismiss", ButtonVariant.plain, onDismiss).margin(0);
+        return hintSurface(
+            HStack(rowKids).spacing(8).paddingXY(14, 8).alignItems(AlignItems.Center).width(Length.percent(100)),
+            SurfaceRole.alertWarning,
+            true
+        );
+    }
+
+    auto headline = latVer.length
+        ? (appLabel ~ " v" ~ latVer ~ " is available (you have v" ~ curVer ~ ").")
+        : (appLabel ~ " update is available.");
+    Widget[] rowKids = [
+        Label(headline, LabelStyle.headline).wrap(true).flexGrow(1).minWidth(0),
+    ];
+    if (onInstall !is null)
+        rowKids ~= StyledButton("Update…", ButtonVariant.accent, onInstall).margin(0);
+    if (onOpenRepo !is null)
+        rowKids ~= StyledButton("Release notes", ButtonVariant.bordered, onOpenRepo).margin(0);
+    if (onDismiss !is null)
+        rowKids ~= StyledButton("Dismiss", ButtonVariant.plain, onDismiss).margin(0);
+    return hintSurface(
+        HStack(rowKids).spacing(8).paddingXY(14, 8).alignItems(AlignItems.Center).width(Length.percent(100)),
+        SurfaceRole.alertInfo,
+        true
+    );
+}
+
 unittest
 {
     import dui.app;
@@ -257,4 +390,79 @@ unittest
     app.theme.setMode(ThemeMode.dark);
     app.frame(250f);
     assert(app.dew.list.cmds.length > 0);
+
+    // Verify UpdateStatusButton & UpdateNotificationBanner states and callbacks
+    {
+        UpdatesDiagnosticsModel upToDate;
+        upToDate.appName = "DemoDui";
+        upToDate.currentVersion = "0.9.6";
+        upToDate.updateStatus = "up_to_date";
+
+        UiBuilder ub0;
+        beginUi(ub0);
+        assert(!UpdateStatusButton(upToDate, () {}).id.valid);
+        assert(!UpdateNotificationBanner(upToDate, () {}).id.valid);
+        endUi();
+
+        // Available update state
+        UpdatesDiagnosticsModel avail;
+        avail.appName = "DemoDui";
+        avail.currentVersion = "0.9.6";
+        avail.latestVersion = "0.9.7";
+        avail.updateStatus = "update_available";
+        avail.releaseNotesUrl = "https://github.com/dev-centr/demo/releases/tag/v0.9.7";
+        bool btnHit, bannerInstall, bannerNotes, bannerDismiss;
+        DuiApp availApp;
+        availApp.init((ref UiBuilder ui) @trusted {
+            return VStack(
+                UpdateStatusButton(avail, () @safe { btnHit = true; }),
+                UpdateNotificationBanner(avail,
+                    () @safe { bannerInstall = true; },
+                    () @safe { bannerNotes = true; },
+                    () @safe { bannerDismiss = true; })
+            ).spacing(8).padding(12).width(Length.percent(100));
+        }, new SoftwareBackend(720, 240));
+        availApp.dew.resize(720, 240);
+        availApp.frame();
+        foreach (ref n; availApp.dew.ui.store.nodes)
+        {
+            if (n.kind != NodeKind.Button) continue;
+            const cx = n.x + n.w * 0.5f;
+            const cy = n.y + n.h * 0.5f;
+            if (n.text == "Update v0.9.7") availApp.tap(cx, cy);
+            else if (n.text == "Update…") availApp.tap(cx, cy);
+            else if (n.text == "Release notes") availApp.tap(cx, cy);
+            else if (n.text == "Dismiss") availApp.tap(cx, cy);
+        }
+        assert(btnHit && bannerInstall && bannerNotes && bannerDismiss);
+
+        // Error state with fallback repo URL
+        UpdatesDiagnosticsModel errM;
+        errM.appName = "DemoDui";
+        errM.currentVersion = "0.9.6";
+        errM.updateStatus = "error";
+        errM.lastKnownGoodRepoUrl = "https://github.com/dev-centr/demo/releases";
+        bool errBtn, errOpen, errRetry;
+        DuiApp errApp;
+        errApp.init((ref UiBuilder ui) @trusted {
+            return VStack(
+                UpdateStatusButton(errM, () @safe { errBtn = true; }),
+                UpdateNotificationBanner(errM,
+                    () @safe { errRetry = true; },
+                    () @safe { errOpen = true; })
+            ).spacing(8).padding(12).width(Length.percent(100));
+        }, new SoftwareBackend(720, 240));
+        errApp.dew.resize(720, 240);
+        errApp.frame();
+        foreach (ref n; errApp.dew.ui.store.nodes)
+        {
+            if (n.kind != NodeKind.Button) continue;
+            const cx = n.x + n.w * 0.5f;
+            const cy = n.y + n.h * 0.5f;
+            if (n.text == "Update failed") errApp.tap(cx, cy);
+            else if (n.text == "Open repository") errApp.tap(cx, cy);
+            else if (n.text == "Retry") errApp.tap(cx, cy);
+        }
+        assert(errBtn && errOpen && errRetry);
+    }
 }
