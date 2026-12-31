@@ -334,6 +334,7 @@ struct DuiApp
             layoutTree(dew.ui.store, dew.root, dew.width, dew.height);
         skipNextLayout = false;
         scrollbars.restoreAnchoredScrolls(dew.ui.store, dew.root);
+        clampScrollViews(dew.ui.store);
         scrollbars.resolvePendingScrollTo(dew.ui.store, dew.root);
         if (tooltips.needsAnchorSync)
             tooltips.syncAfterLayout(dew.ui.store, dew.root, paintHints, lastPointerX, lastPointerY);

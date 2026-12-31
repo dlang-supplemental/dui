@@ -2,7 +2,9 @@
 module dui.navigation.deep_link;
 
 import dew;
+import dew.layout : shiftSubtree;
 import dui.theme_paint : SurfaceRole, hintSurface;
+import std.math : fabs, isFinite;
 
 /// Tracks an active setting deep-link target and transient highlight timer.
 struct DeepLinkController
@@ -85,22 +87,31 @@ bool resolveDeepLinkScroll(ref NodeStore store, NodeId scrollViewId, const(char)
     if (desired < 0)
         desired = 0;
 
-    float contentBottom = sv.y;
+    float contentBottom = sv.y + sv.padY;
     for (auto c = sv.firstChild; c.valid; c = store[c].nextSibling)
     {
-        const b = store[c].y + store[c].h;
-        if (b > contentBottom)
+        const b = store[c].y + store[c].h + store[c].marginBottom + sv.scrollY + sv.overscrollY;
+        if (isFinite(b) && b > contentBottom)
             contentBottom = b;
     }
-    const extent = (contentBottom + sv.scrollY - sv.y) + sv.padY;
-    const maxOff = extent > sv.h ? (extent - sv.h) : 0f;
+    const extent = (contentBottom - sv.y) + sv.padY;
+    const maxOff = (sv.h > 0 && isFinite(extent) && extent > sv.h) ? (extent - sv.h) : 0f;
+    if (!isFinite(desired))
+        desired = 0f;
     if (desired > maxOff)
         desired = maxOff;
 
     if (desired == scrollY)
         return false;
+    const float oldS = sv.scrollY;
+    const float delta = desired - oldS;
     scrollY = desired;
     sv.scrollY = desired;
+    if (fabs(delta) > 1e-4f)
+    {
+        for (auto c = sv.firstChild; c.valid; c = store[c].nextSibling)
+            shiftSubtree(store, c, 0, -delta);
+    }
     return true;
 }
 

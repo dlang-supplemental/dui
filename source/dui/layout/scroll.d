@@ -10,7 +10,7 @@ import dui.state : State;
 import dui.anim : easeInOutSigmoid;
 import dew.probe : findNodeByAnchor;
 import std.algorithm : clamp, max, min;
-import std.math : copysign, exp, fabs;
+import std.math : copysign, exp, fabs, isFinite;
 import std.string : strip, toLower;
 
 /// Overscroll bounceback physics model (opt-in; off by default on desktop).
@@ -162,6 +162,7 @@ struct ScrollbarController
     private OverscrollState[] _overscrolls;
     private int _dragIdx = -1;
     private AutoScrollState _auto;
+    private bool _needsAnchoredRestore;
 
     bool hasOverscroll() const @safe @nogc pure nothrow
     {
@@ -268,14 +269,7 @@ struct ScrollbarController
     bool smoothWheelScroll(ref NodeStore store, float x, float y, float deltaY,
         float durationMs = 100.0f) @safe nothrow
     {
-        NodeId best;
-        foreach (i, ref n; store.nodes)
-        {
-            if (n.kind != NodeKind.ScrollView)
-                continue;
-            if (x >= n.x && x <= n.x + n.w && y >= n.y && y <= n.y + n.h)
-                best = NodeId(cast(uint) i);
-        }
+        const NodeId best = findScrollViewAt(store, x, y);
         if (!best.valid)
             return false;
         const float maxS = maxScrollYFor(store, best);
@@ -378,7 +372,10 @@ struct ScrollbarController
             a.elapsedMs += dtMs;
             const float t = clamp(a.elapsedMs / max(1.0f, a.durationMs), 0.0f, 1.0f);
             const float eased = a.sigmoid ? easeInOutSigmoid(t) : t;
-            const float nextY = a.startScrollY + (a.targetScrollY - a.startScrollY) * eased;
+            const float maxS = maxScrollYFor(store, a.scrollNode);
+            a.targetScrollY = isFinite(a.targetScrollY) ? clamp(a.targetScrollY, 0.0f, maxS) : 0.0f;
+            const float rawY = a.startScrollY + (a.targetScrollY - a.startScrollY) * eased;
+            const float nextY = isFinite(rawY) ? clamp(rawY, 0.0f, maxS) : 0.0f;
             applyScrollY(store, a.scrollNode, nextY);
             anyMoved = true;
             if (t >= 1.0f)
@@ -525,6 +522,7 @@ struct ScrollbarController
     /// scrolls and user-scrolled containers) so rebuilds never reset scroll positions to 0.
     void retainAnchoredScrolls(ref NodeStore store) @trusted
     {
+        _needsAnchoredRestore = true;
         foreach (i, ref n; store.nodes)
         {
             if (n.kind == NodeKind.ScrollView && n.anchorId.length)
@@ -546,6 +544,9 @@ struct ScrollbarController
     /// to the rebuilt scroll view nodes (rebuilds otherwise cancel smooth scrolls).
     void restoreAnchoredScrolls(ref NodeStore store, NodeId root) @trusted
     {
+        if (!_needsAnchoredRestore)
+            return;
+        _needsAnchoredRestore = false;
         foreach (anchor, y; _retainedScroll)
         {
             auto sv = findNodeByAnchor(store, root, anchor);
@@ -984,9 +985,11 @@ private:
     {
         if (!svId.valid || svId.index >= store.length)
             return;
+        const float maxS = maxScrollYFor(store, svId);
+        const float target = isFinite(nextScrollY) ? clamp(nextScrollY, 0.0f, maxS) : 0.0f;
         const float oldS = store[svId].scrollY;
-        const float delta = nextScrollY - oldS;
-        store[svId].scrollY = nextScrollY;
+        const float delta = target - oldS;
+        store[svId].scrollY = target;
         if (fabs(delta) < 1e-4f)
             return;
         for (auto c = store[svId].firstChild; c.valid; c = store[c].nextSibling)
@@ -1008,19 +1011,7 @@ private:
 
     static NodeId findMiddleScrollView(ref NodeStore store, float x, float y) @safe @nogc nothrow
     {
-        NodeId best;
-        foreach (i, ref n; store.nodes)
-        {
-            if (n.kind != NodeKind.ScrollView || !n.middleClickScroll)
-                continue;
-            if (x >= n.x && x <= n.x + n.w && y >= n.y && y <= n.y + n.h)
-            {
-                const id = NodeId(cast(uint) i);
-                if (maxScrollYFor(store, id) > 1.0f)
-                    best = id;
-            }
-        }
-        return best;
+        return findScrollViewAt(store, x, y, true);
     }
 }
 
@@ -1198,25 +1189,51 @@ unittest
         assert(samples[i] >= samples[i - 1] - 0.01f);
 }
 
+private NodeId findScrollViewAt(ref NodeStore store, float x, float y,
+    bool middleClickOnly = false) @safe @nogc nothrow
+{
+    NodeId bestScrollable;
+    float bestScrollableArea = float.max;
+    NodeId bestAny;
+    float bestAnyArea = float.max;
+    foreach (i, ref n; store.nodes)
+    {
+        if (n.kind != NodeKind.ScrollView || n.w <= 0 || n.h <= 0)
+            continue;
+        if (middleClickOnly && !n.middleClickScroll)
+            continue;
+        if (x < n.x || x > n.x + n.w || y < n.y || y > n.y + n.h)
+            continue;
+        const id = NodeId(cast(uint) i);
+        const float area = n.w * n.h;
+        if (area < bestAnyArea)
+        {
+            bestAnyArea = area;
+            bestAny = id;
+        }
+        const float minScroll = middleClickOnly ? 1.0f : 0.01f;
+        if (maxScrollYFor(store, id) > minScroll && area < bestScrollableArea)
+        {
+            bestScrollableArea = area;
+            bestScrollable = id;
+        }
+    }
+    if (bestScrollable.valid)
+        return bestScrollable;
+    return middleClickOnly ? NodeId.init : bestAny;
+}
+
 /// Shared scroll helper (in-place mutation of `ScrollView.scrollY` without triggering tree rebuild!).
 bool wheelScroll(ref NodeStore store, float x, float y, float deltaY) @safe @nogc nothrow
 {
-    NodeId best;
-    foreach (i, ref n; store.nodes)
-    {
-        if (n.kind != NodeKind.ScrollView)
-            continue;
-        if (x >= n.x && x <= n.x + n.w && y >= n.y && y <= n.y + n.h)
-            best = NodeId(cast(uint) i);
-    }
+    const NodeId best = findScrollViewAt(store, x, y);
     if (!best.valid)
         return false;
     const maxS = maxScrollYFor(store, best);
     const oldS = store[best].scrollY;
-    float next = oldS + deltaY;
-    if (next < 0) next = 0;
-    if (next > maxS) next = maxS;
-    if (next == oldS)
+    const float rawNext = isFinite(oldS + deltaY) ? (oldS + deltaY) : 0.0f;
+    const float next = clamp(rawNext, 0.0f, maxS);
+    if (fabs(next - oldS) < 1e-4f)
         return false;
     store[best].scrollY = next;
     const float delta = next - oldS;
@@ -1225,19 +1242,47 @@ bool wheelScroll(ref NodeStore store, float x, float y, float deltaY) @safe @nog
     return true;
 }
 
+/// Clamp every `ScrollView.scrollY` in `store` to `[0, maxScrollYFor]` and keep children aligned.
+void clampScrollViews(ref NodeStore store) @safe @nogc nothrow
+{
+    foreach (i, ref n; store.nodes)
+    {
+        if (n.kind != NodeKind.ScrollView)
+            continue;
+        const id = NodeId(cast(uint) i);
+        const float maxS = maxScrollYFor(store, id);
+        if (!isFinite(n.scrollY))
+        {
+            n.scrollY = 0.0f;
+            continue;
+        }
+        const float clamped = clamp(n.scrollY, 0.0f, maxS);
+        const float delta = clamped - n.scrollY;
+        if (fabs(delta) <= 1e-4f)
+            continue;
+        n.scrollY = clamped;
+        for (auto c = n.firstChild; c.valid; c = store[c].nextSibling)
+            shiftSubtree(store, c, 0, -delta);
+    }
+}
+
 float maxScrollYFor(ref NodeStore store, NodeId svId) @safe @nogc nothrow
 {
-    if (!svId.valid)
+    if (!svId.valid || svId.index >= store.length)
         return 0;
     ref Node sv = store[svId];
+    if (sv.h <= 0 || !isFinite(sv.h))
+        return 0;
     float contentBottom = sv.y + sv.padY;
     for (auto c = sv.firstChild; c.valid; c = store[c].nextSibling)
     {
-        const b = store[c].y + store[c].h + sv.scrollY;
-        if (b > contentBottom)
+        const b = store[c].y + store[c].h + store[c].marginBottom + sv.scrollY + sv.overscrollY;
+        if (isFinite(b) && b > contentBottom)
             contentBottom = b;
     }
     const contentH = contentBottom - sv.y + sv.padY;
+    if (!isFinite(contentH))
+        return 0;
     const availH = sv.h;
     return contentH > availH ? (contentH - availH) : 0;
 }
@@ -1253,4 +1298,198 @@ Widget ScrollPanel(ref State!float scrollY, float viewportHeight, Widget[] kids.
         .padding(8)
         .alignItems(AlignItems.Stretch);
     return hintSurface(sv, SurfaceRole.none);
+}
+
+unittest
+{
+    import dew.backend.software : SoftwareBackend;
+    import dui.app : DuiApp;
+
+    NodeId findFirstScrollView(ref NodeStore store) @safe
+    {
+        foreach (i, ref n; store.nodes)
+            if (n.kind == NodeKind.ScrollView)
+                return NodeId(cast(uint) i);
+        return NodeId.init;
+    }
+
+    // 1. Repeated mouse-wheel scrolling past the end stays clamped (instant and smooth modes).
+    foreach (smooth; [false, true])
+    {
+        DuiApp app;
+        app.scrollbars.smoothWheelEnabled = smooth;
+        app.scrollbars.wheelStepPx = 108f;
+        app.init((ref UiBuilder ui) {
+            Widget[] rows;
+            foreach (_; 0 .. 20)
+                rows ~= Container().height(30).width(Length.percent(100));
+            return ScrollView(VStack(rows).spacing(0).width(Length.percent(100)))
+                .width(300).height(200).clipContent(true);
+        }, new SoftwareBackend(320, 220));
+        app.dew.resize(320, 220);
+        app.frame();
+
+        const svId = findFirstScrollView(app.dew.ui.store);
+        assert(svId.valid);
+        const float maxS = maxScrollYFor(app.dew.ui.store, svId);
+        assert(maxS > 350f && maxS < 450f);
+
+        foreach (_; 0 .. 50)
+        {
+            app.wheel(wheelEvent(150, 100, 0, -1f));
+            if (smooth)
+            {
+                foreach (__; 0 .. 10)
+                {
+                    if (app.scrollbars.tickSmoothScroll(app.dew.ui.store, 20f))
+                        app.markLayoutValid();
+                }
+            }
+            app.frame();
+            const float sy = app.dew.ui.store[svId].scrollY;
+            assert(isFinite(sy) && sy >= -0.01f && sy <= maxS + 0.5f);
+        }
+        assert(fabs(app.dew.ui.store[svId].scrollY - maxS) < 0.5f);
+
+        foreach (_; 0 .. 50)
+        {
+            app.wheel(wheelEvent(150, 100, 0, 1f));
+            if (smooth)
+            {
+                foreach (__; 0 .. 10)
+                {
+                    if (app.scrollbars.tickSmoothScroll(app.dew.ui.store, 20f))
+                        app.markLayoutValid();
+                }
+            }
+            app.frame();
+            const float sy = app.dew.ui.store[svId].scrollY;
+            assert(isFinite(sy) && sy >= -0.01f && sy <= maxS + 0.5f);
+        }
+        assert(fabs(app.dew.ui.store[svId].scrollY) < 0.5f);
+    }
+
+    // 2. Oversized .scrollOffset(0, 99999f) (e.g. ScrollPanel) clamps on frame() and aligns last child bottom.
+    {
+        State!float scrollY = State!float(99999f);
+        DuiApp app;
+        app.bind(scrollY);
+        app.init((ref UiBuilder ui) {
+            Widget[] rows;
+            foreach (_; 0 .. 10)
+                rows ~= Container().height(40).width(Length.percent(100));
+            return ScrollPanel(scrollY, 200f, VStack(rows).spacing(0).width(Length.percent(100)));
+        }, new SoftwareBackend(300, 220));
+        app.dew.resize(300, 220);
+        app.frame();
+
+        const svId = findFirstScrollView(app.dew.ui.store);
+        assert(svId.valid);
+        ref Node sv = app.dew.ui.store[svId];
+        const float maxS = maxScrollYFor(app.dew.ui.store, svId);
+        assert(fabs(sv.scrollY - maxS) < 0.5f);
+        const child = sv.firstChild;
+        assert(child.valid);
+        const float childBottom = app.dew.ui.store[child].y + app.dew.ui.store[child].h;
+        assert(fabs(childBottom - (sv.y + sv.h - sv.padY)) < 0.5f);
+    }
+
+    // 3. Viewport growth / content shrink clamps retained scrollY to the new smaller maxScroll.
+    {
+        State!int rowCount = State!int(20);
+        DuiApp app;
+        app.bind(rowCount);
+        app.scrollbars.smoothWheelEnabled = false;
+        app.scrollbars.wheelStepPx = 100f;
+        app.init((ref UiBuilder ui) {
+            Widget[] rows;
+            foreach (_; 0 .. rowCount.value)
+                rows ~= Container().height(30).width(Length.percent(100));
+            return ScrollView(VStack(rows).spacing(0).width(Length.percent(100)))
+                .anchorId("shrink-test").width(300).height(200).clipContent(true);
+        }, new SoftwareBackend(300, 200));
+        app.dew.resize(300, 200);
+        app.frame();
+
+        foreach (_; 0 .. 10)
+            app.wheel(wheelEvent(150, 100, 0, -1f));
+        app.frame();
+        assert(fabs(app.dew.ui.store[findFirstScrollView(app.dew.ui.store)].scrollY - 400f) < 0.5f);
+
+        rowCount = 10; // content height = 300, viewport = 200 -> maxS = 100
+        app.frame();
+        const svShrink = findFirstScrollView(app.dew.ui.store);
+        assert(fabs(app.dew.ui.store[svShrink].scrollY - 100f) < 0.5f);
+
+        rowCount = 4; // content height = 120, viewport = 200 -> maxS = 0
+        app.frame();
+        const svFit = findFirstScrollView(app.dew.ui.store);
+        assert(fabs(app.dew.ui.store[svFit].scrollY) < 0.5f);
+    }
+
+    // 4. Anchored ScrollView restores once on rebuild and then advances freely on subsequent wheel events.
+    {
+        DuiApp app;
+        app.scrollbars.smoothWheelEnabled = false;
+        app.scrollbars.wheelStepPx = 100f;
+        app.init((ref UiBuilder ui) {
+            Widget[] rows;
+            foreach (_; 0 .. 20)
+                rows ~= Container().height(30).width(Length.percent(100));
+            return ScrollView(VStack(rows).spacing(0).width(Length.percent(100)))
+                .anchorId("anchored-advance").width(300).height(200).clipContent(true);
+        }, new SoftwareBackend(300, 200));
+        app.dew.resize(300, 200);
+        app.frame();
+
+        assert(app.wheel(wheelEvent(150, 100, 0, -1f)));
+        app.frame();
+        assert(fabs(app.dew.ui.store[findFirstScrollView(app.dew.ui.store)].scrollY - 100f) < 0.5f);
+
+        app.requestRebuild();
+        app.frame();
+        assert(fabs(app.dew.ui.store[findFirstScrollView(app.dew.ui.store)].scrollY - 100f) < 0.5f);
+
+        assert(app.wheel(wheelEvent(150, 100, 0, -1f)));
+        app.frame();
+        assert(fabs(app.dew.ui.store[findFirstScrollView(app.dew.ui.store)].scrollY - 200f) < 0.5f);
+    }
+
+    // 5. Nested ScrollView hit-testing prefers innermost scrollable view and falls back to outer when inner fits.
+    {
+        UiBuilder ui;
+        beginUi(ui);
+        scope (exit)
+            endUi();
+
+        Widget[] innerRows;
+        foreach (_; 0 .. 10)
+            innerRows ~= Container().height(30).width(Length.percent(100));
+        auto innerScrollable = ScrollView(VStack(innerRows).spacing(0).width(Length.percent(100)))
+            .width(200).height(100).clipContent(true);
+
+        auto innerFits = ScrollView(Container().height(40).width(Length.percent(100)))
+            .width(200).height(100).clipContent(true);
+
+        auto outer = ScrollView(
+            VStack(
+                innerScrollable,
+                innerFits,
+                Container().height(400).width(Length.percent(100))
+            ).spacing(0).width(Length.percent(100))
+        ).width(300).height(250).clipContent(true);
+
+        import dew.layout : layoutTree;
+        layoutTree(ui.store, outer.id, 300, 250);
+
+        // Over innerScrollable -> scrolls inner, not outer.
+        assert(wheelScroll(ui.store, 50, 50, 50f));
+        assert(fabs(ui.store[innerScrollable.id].scrollY - 50f) < 0.5f);
+        assert(fabs(ui.store[outer.id].scrollY) < 0.5f);
+
+        // Over innerFits (non-scrollable) -> passes through to outer.
+        assert(wheelScroll(ui.store, 50, 150, 50f));
+        assert(fabs(ui.store[innerFits.id].scrollY) < 0.5f);
+        assert(fabs(ui.store[outer.id].scrollY - 50f) < 0.5f);
+    }
 }
