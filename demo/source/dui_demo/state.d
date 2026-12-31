@@ -363,7 +363,7 @@ void saveDemoConfig(const ref DemoConfig cfg) @trusted
 /// Complete mutable state for a running DUI Demo instance.
 final class DemoAppState
 {
-    PageNavigator!DemoSection nav;
+    TreeNavigator!DemoSection nav;
     DeepLinkController deepLink;
     SettingsShellState settingsShell;
     RenderPolicy renderPolicy;
@@ -465,6 +465,15 @@ final class DemoAppState
         app.bind(lottieLoop);
         app.bind(lottieThemeTint);
         onRequestRebuild = () @trusted { app.requestRebuild(); };
+        nav.attach(app, (DemoSection sec) @safe {
+            const int oldIdx = lastSectionIdx;
+            const int newIdx = cast(int) sec;
+            lastSectionIdx = newIdx;
+            if (onSectionChanged !is null && oldIdx != newIdx)
+                onSectionChanged(oldIdx, newIdx);
+            if (onRequestRebuild !is null)
+                onRequestRebuild();
+        });
     }
 
     DemoSection currentSection() const @safe @nogc pure nothrow
@@ -476,19 +485,23 @@ final class DemoAppState
     {
         const int oldIdx = cast(int) nav.currentRoute();
         const int newIdx = cast(int) sec;
-        nav.navigate(sec, sec == DemoSection.overview ? ["Showcase"] : ["Showcase", demoSectionLabels[cast(size_t) sec]]);
         lastSectionIdx = oldIdx;
-        if (onSectionChanged !is null && oldIdx != newIdx)
-            onSectionChanged(oldIdx, newIdx);
-        if (onRequestRebuild !is null)
-            onRequestRebuild();
+        nav.selectBranch(sec, sec == DemoSection.overview ? "Showcase" : demoSectionLabels[cast(size_t) sec]);
+        if (nav.onNodeChanged is null)
+        {
+            lastSectionIdx = newIdx;
+            if (onSectionChanged !is null && oldIdx != newIdx)
+                onSectionChanged(oldIdx, newIdx);
+            if (onRequestRebuild !is null)
+                onRequestRebuild();
+        }
     }
 
     void deepLinkToSetting(string catId, string anchorId) @safe
     {
         deepLink.jumpTo(anchorId, () @safe {
-            nav.navigate(DemoSection.settings, ["Showcase", "Settings"]);
             settingsShell.selectCategory(catId);
+            nav.selectBranch(DemoSection.settings, "Settings");
         });
         if (onRequestRebuild !is null)
             onRequestRebuild();

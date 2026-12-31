@@ -149,23 +149,10 @@ Widget buildDemoShell(ref DuiApp app, DemoAppState st) @trusted
     Widget[] topKids;
     if (cur != DemoSection.overview)
     {
-        const(char)[][] crumbs = ["Showcase", demoSectionLabels[cast(size_t) cur]];
-        topKids ~= BreadcrumbBar(
-            crumbs,
-            (size_t idx) @safe {
-                if (idx == 0) st.goSection(DemoSection.overview);
-            },
-            () @safe {
-                st.nav.back();
-                if (st.onRequestRebuild !is null) st.onRequestRebuild();
-            },
-            st.nav.canBack(),
-            () @safe {
-                st.nav.forward();
-                if (st.onRequestRebuild !is null) st.onRequestRebuild();
-            },
-            st.nav.canForward()
-        );
+        topKids ~= BreadcrumbBar(st.nav, () @safe {
+            if (st.onRequestRebuild !is null)
+                st.onRequestRebuild();
+        });
         topKids ~= FlushSeparator(false);
     }
 
@@ -712,7 +699,7 @@ private Widget buildCollectionsAndCharts(DemoAppState st) @trusted
         ["StyledButton", "dui.controls", "Interactive"],
         ["MetricStatCard", "dui.display", "Projection"],
         ["ThreePane", "dui.layout", "Spatial"],
-        ["PageNavigator", "dui.navigation", "Routing"],
+        ["TreeNavigator", "dui.navigation", "Routing"],
         ["Dialog", "dui.overlays", "Detached Z"],
     ];
 
@@ -1409,7 +1396,7 @@ Widget buildSettingsView(ref DuiApp app, DemoAppState st) @trusted
     SettingsChromeActions chrome;
     chrome.title = "Settings";
     chrome.appBadge = "";
-    chrome.onBack = () @safe { st.goSection(DemoSection.overview); };
+    chrome.onBack = () @safe { st.nav.up(); };
     chrome.isDark = st.isDark;
     chrome.onToggleLightDark = null;
 

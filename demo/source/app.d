@@ -535,8 +535,8 @@ int main(string[] args)
             t.isDaemon = true;
             t.start();
         };
-        host.onNavBack = () @trusted { st.nav.back(); app.requestRebuild(); };
-        host.onNavForward = () @trusted { st.nav.forward(); app.requestRebuild(); };
+        host.onNavBack = () @trusted { st.nav.up(); app.requestRebuild(); };
+        host.onNavForward = () @trusted { st.nav.down(); app.requestRebuild(); };
 
         updateLaunchSplash(0.92f, "Presenting window…");
         if (!host.create("DUI Demo " ~ duiVersion, 1280, 820))
