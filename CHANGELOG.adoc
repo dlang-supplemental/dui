@@ -4,6 +4,17 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2026-12-31
 
+=== Clamp ScrollView bounds, fix anchored scroll restore, and add conformance snapshot adapter (0.8.12)
+
+* Fixed unbounded `ScrollView` mouse-wheel / offset scrolling by clamping offsets to `[0, maxScrollYFor]` with `isFinite` guards in `clampScrollViews` (called from `DuiApp.themedFrame()`), `ScrollbarController.applyScrollY`, `tickSmoothScroll`, and `wheelScroll`.
+* Fixed `maxScrollYFor` in `dui.layout.scroll` to guard out-of-bounds indices and non-positive/non-finite heights, and to include `marginBottom` and `overscrollY`.
+* Fixed nested `ScrollView` hit-testing via `findScrollViewAt` (smallest-area scrollable container under the pointer, falling back to smallest containing `ScrollView` when none are scrollable and not middle-click-only) across `smoothWheelScroll`, `wheelScroll`, and `findMiddleScrollView`.
+* Gated `ScrollbarController.restoreAnchoredScrolls` on a `_needsAnchoredRestore` flag set in `retainAnchoredScrolls` so live mouse-wheel scrolling on anchored `ScrollView`s is no longer snapped back on subsequent frames without a rebuild.
+* Updated `resolveDeepLinkScroll` in `dui.navigation.deep_link` to include `marginBottom` / `overscrollY` in `maxOff`, guard non-finite values, and shift children via `shiftSubtree` so `maxScrollYFor` stays in sync.
+* Added regression unit tests covering instant and smooth wheel clamping, oversized `.scrollOffset` (`ScrollPanel`), viewport/content shrink, anchored scroll advancement after rebuild, and nested `ScrollView` hit-testing.
+* Included the `dui.conformance` `ui-check` snapshot adapter and contrast, chroma, and stretch defaults (commit `89c0429`).
+* Synced `VERSION`, `DUI_VERSION`, and `dub.sdl` to `0.8.12`.
+
 === Switch dui-demo to DUB app-essentials ~>0.2.0 (0.8.11)
 
 * Replaced the raw git-SHA `app-essentials` pin in `demo/dub.sdl` with `~>0.2.0` from `code.dlang.org`.
