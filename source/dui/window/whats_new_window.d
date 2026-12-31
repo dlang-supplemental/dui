@@ -606,11 +606,14 @@ version (Windows)
                 }
                 break;
             case WM_APP_FRAME_TICK:
-                if (pacer !is null)
-                    pacer.acknowledgeTick();
-                if (app.tickAnimations())
-                    invalidate();
-                syncPacer();
+                {
+                    scope (exit)
+                        if (pacer !is null)
+                            pacer.acknowledgeTick();
+                    if (app.tickAnimations())
+                        invalidate();
+                    syncPacer();
+                }
                 return 0;
             case WM_MOUSEWHEEL:
                 {

@@ -15,6 +15,7 @@ import dui.layout.split : isSplitResizing;
 import dui.load_flight_recorder;
 import dui.load_metrics;
 import dui.state;
+import dui.text_edit : TextEditState;
 import dui.theme;
 import dui.theme_paint;
 
@@ -140,6 +141,8 @@ struct DuiApp
     private string _pendingShotZone;
     private uint _pendingShotFrames;
     private float _autoReportX, _autoReportY, _autoReportW, _autoReportH;
+    private bool _lastCaretVisible = true;
+    private NodeId _lastCaretNode;
 
     /// Arm a one-shot post-load screenshot capture that waits until all automatic loading
     /// overlays clear and `delayCleanFrames` clean frames have rendered.
@@ -212,6 +215,31 @@ struct DuiApp
         skipNextLayout = false;
     }
 
+    private bool caretNeedsShimmer() const @safe nothrow
+    {
+        if (!dew.focused.valid || dew.focused.index >= dew.ui.store.length)
+            return false;
+        if (dew.ui.store.nodes[dew.focused.index].kind != NodeKind.TextField)
+            return false;
+        const h = paintHints.lookup(dew.focused);
+        const eff = h.hasCaretStyle ? h.caretStyle : theme.current.caret;
+        return eff.shimmer;
+    }
+
+    private bool currentCaretVisible() const @trusted nothrow
+    {
+        if (!dew.focused.valid || dew.focused.index >= dew.ui.store.length)
+            return true;
+        if (dew.ui.store.nodes[dew.focused.index].kind != NodeKind.TextField)
+            return true;
+        const h = paintHints.lookup(dew.focused);
+        if (h.editStatePtr == 0)
+            return true;
+        const eff = h.hasCaretStyle ? h.caretStyle : theme.current.caret;
+        auto es = cast(const TextEditState) cast(const void*) h.editStatePtr;
+        return es !is null ? es.caretVisible(eff.blink, eff.blinkHoldMs, eff.blinkPeriodMs) : true;
+    }
+
     private bool hasActiveCaretAnimation() const @safe nothrow
     {
         if (!dew.focused.valid || dew.focused.index >= dew.ui.store.length)
@@ -221,6 +249,18 @@ struct DuiApp
         const h = paintHints.lookup(dew.focused);
         const eff = h.hasCaretStyle ? h.caretStyle : theme.current.caret;
         return eff.blink || eff.shimmer;
+    }
+
+    /// True only when a high-frequency (60+ Hz VBlank) animation needs pacing.
+    /// Plain blink-only text carets use a low-frequency timer and flip-check instead.
+    bool needsVBlankPacer() const @safe
+    {
+        return theme.animating || anims.hasActive()
+            || ink.hasActive()
+            || scrollbars.hasActiveAnimations() || scrollbars.isAutoScrolling()
+            || scrollbars.hasPendingScrollTo()
+            || paintHints.hasLiveAnimations
+            || caretNeedsShimmer() || revealAnimating();
     }
 
     bool hasActiveAnimations() const @safe
@@ -292,8 +332,28 @@ struct DuiApp
                 markLayoutValid();
             changed = true;
         }
-        if (hasActiveCaretAnimation())
+        if (caretNeedsShimmer())
+        {
+            if (!needsRebuild)
+                markLayoutValid();
             changed = true;
+        }
+        else if (hasActiveCaretAnimation())
+        {
+            const vis = currentCaretVisible();
+            if (vis != _lastCaretVisible || dew.focused != _lastCaretNode)
+            {
+                _lastCaretVisible = vis;
+                _lastCaretNode = dew.focused;
+                if (!needsRebuild)
+                    markLayoutValid();
+                changed = true;
+            }
+        }
+        else
+        {
+            _lastCaretNode = NodeId.init;
+        }
         if (paintHints.hasLiveAnimations)
             changed = true;
         return changed;
@@ -343,6 +403,15 @@ struct DuiApp
         dew.list.renderPolicy = dew.renderPolicy;
         dew.list.clearColor = theme.current.colors.windowBackground;
         dew.list.hasClearColor = true;
+        if (hasActiveCaretAnimation())
+        {
+            _lastCaretNode = dew.focused;
+            _lastCaretVisible = currentCaretVisible();
+        }
+        else
+        {
+            _lastCaretNode = NodeId.init;
+        }
         auto interaction = PaintInteractionState(dew.focused, hoveredNode, pressedNode, dew.focusVisible, &ink);
         paintThemedTree(dew.ui.store, dew.root, dew.list, theme.current, paintHints, interaction);
         if (topTintGlow.enabled && dew.width > 1f && topTintGlow.blendHeightPx > 1f)
@@ -1093,4 +1162,51 @@ unittest
     assert(capturedW == 160 && capturedH == 120);
     assert(capturedPng.length > 32);
     assert(capturedPng[0 .. 8] == [0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A]);
+}
+
+unittest
+{
+    import dui.caret : CaretStyle;
+    import dui.controls.text : boundTextField;
+    import dui.theme_paint : hintCaret;
+
+    // Plain blinking caret does not request VBlank pacing and skips redundant repaints while held visible.
+    {
+        State!string txt;
+        DuiApp app;
+        app.bind(txt);
+        app.init((ref UiBuilder ui) => boundTextField(txt, "Search…"), new SoftwareBackend(240, 80));
+        app.dew.resize(240, 80);
+        app.frame();
+        NodeId tfId;
+        foreach (i, ref n; app.dew.ui.store.nodes)
+            if (n.kind == NodeKind.TextField)
+                tfId = NodeId(cast(uint) i);
+        assert(tfId.valid);
+        app.dew.focus(tfId, true);
+        app.frame();
+        assert(app.hasActiveAnimations());
+        assert(!app.needsVBlankPacer());
+        assert(!app.tickAnimations());
+    }
+
+    // Shimmering caret requests VBlank pacing and advances every tick.
+    {
+        State!string txt;
+        DuiApp app;
+        app.bind(txt);
+        app.init((ref UiBuilder ui) => hintCaret(boundTextField(txt, "Search…"), CaretStyle.shimmering()),
+            new SoftwareBackend(240, 80));
+        app.dew.resize(240, 80);
+        app.frame();
+        NodeId tfId;
+        foreach (i, ref n; app.dew.ui.store.nodes)
+            if (n.kind == NodeKind.TextField)
+                tfId = NodeId(cast(uint) i);
+        assert(tfId.valid);
+        app.dew.focus(tfId, true);
+        app.frame();
+        assert(app.needsVBlankPacer());
+        assert(app.tickAnimations());
+    }
 }
