@@ -692,6 +692,7 @@ Widget CompoundModeToggle(string groupId, const(SegmentItem)[] items, size_t act
             .width(rs.totalW)
             .height(style.height)
             .margin(0)
+            .anchorId("compound-toggle-group")
             .alignItems(AlignItems.Center);
         rowBox = hintPostPaint(rowBox, makeCompoundRowBorderPainter(style.showOuterBorder, rowTL, rowTR, rowBR, rowBL));
         rowWidgets[rIdx] = rowBox;
@@ -718,6 +719,7 @@ Widget CompoundModeToggle(string groupId, const(SegmentItem)[] items, size_t act
         .width(maxRowW)
         .marginTop(4f)
         .marginBottom(4f)
+        .anchorId("compound-toggle-group")
         .alignItems(AlignItems.Start);
 }
 

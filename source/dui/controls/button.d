@@ -26,16 +26,16 @@ Widget StyledButton(const(char)[] label, ButtonVariant variant = ButtonVariant.a
     ClickHandler onClick = null, bool disabled = false, bool selected = false) @safe
 {
     const isBold = variant == ButtonVariant.accent || variant == ButtonVariant.destructive;
-    // Match dew's Button auto-width contract (`text + padX*2 + 16`) so containers never under-allocate.
-    const float textW = isBold
-        ? max(measureText(label, 13, false), measureText(label, 13, true))
-        : measureText(label, 13, false);
+    // Match dew's Button auto-width contract (`text + padX*2 + 16`) using max(regular, bold)
+    // so variant changes between plain/bordered/secondary/accent never jitter neighbors.
+    const float textW = max(measureText(label, 13, false), measureText(label, 13, true));
     const minW = ceil(textW) + 24 + 16;
     auto w = Button(label)
         .fontSize(13)
         .bold(isBold)
         .paddingXY(12, 6)
         .height(32)
+        .width(minW)
         .minWidth(minW);
     w = applyButtonBase(w, disabled);
     if (!disabled && onClick !is null)
@@ -132,6 +132,7 @@ Widget IconLabelButton(const(IconGlyph)* glyph, const(char)[] label, ClickHandle
         .spacing(6)
         .paddingXY(10, 5)
         .height(30)
+        .width(minW)
         .minWidth(minW)
         .alignItems(AlignItems.Center)
         .justifyContent(JustifyContent.Center);

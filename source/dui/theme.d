@@ -210,7 +210,7 @@ struct ThemeTokens
 /// Return a copy of `base` with `accent` chroma applied only to the targeted semantic slots.
 ThemeTokens applyChromaAccent(ThemeTokens base, ChromaAccent accent) @safe @nogc pure nothrow
 {
-    import dui.color : applyChromaToLuma;
+    import dui.color : applyChromaToLuma, ensureMinContrast;
     ThemeTokens out_ = base;
     out_.chroma = accent;
     if (!accent.enabled || accent.targets == ChromaTarget.none || accent.strength <= 0.0f)
@@ -223,10 +223,20 @@ ThemeTokens applyChromaAccent(ThemeTokens base, ChromaAccent accent) @safe @nogc
         out_.colors.cardBorder = applyChromaToLuma(out_.colors.cardBorder, accent.chroma, s * 0.45f);
         out_.colors.meterTrackBorder = applyChromaToLuma(out_.colors.meterTrackBorder, accent.chroma, s * 0.65f);
     }
+    if (accent.targets & ChromaTarget.selection)
+    {
+        out_.colors.selectedContentBackground = applyChromaToLuma(out_.colors.selectedContentBackground, accent.chroma, s * 0.55f);
+        const hTint = applyChromaToLuma(ColorRgba.rgb(96, 165, 250), accent.chroma, s);
+        out_.colors.highlightTint = ColorRgba(hTint.r, hTint.g, hTint.b, out_.colors.highlightTint.a);
+    }
     if (accent.targets & ChromaTarget.text)
     {
-        out_.colors.selectedText = applyChromaToLuma(out_.colors.selectedText, accent.chroma, s * 0.78f);
-        out_.colors.link = applyChromaToLuma(out_.colors.link, accent.chroma, s);
+        auto selTxt = applyChromaToLuma(out_.colors.selectedText, accent.chroma, s * 0.78f);
+        out_.colors.selectedText = ensureMinContrast(selTxt, out_.colors.selectedContentBackground, 4.5f);
+        auto lnk = applyChromaToLuma(out_.colors.link, accent.chroma, s);
+        lnk = ensureMinContrast(lnk, out_.colors.windowBackground, 4.5f);
+        lnk = ensureMinContrast(lnk, out_.colors.cardBackground, 4.5f);
+        out_.colors.link = lnk;
     }
     if (accent.targets & ChromaTarget.fill)
     {
@@ -237,13 +247,10 @@ ThemeTokens applyChromaAccent(ThemeTokens base, ChromaAccent accent) @safe @nogc
     }
     if (accent.targets & ChromaTarget.focusRing)
     {
-        out_.colors.focusRing = applyChromaToLuma(out_.colors.focusRing, accent.chroma, s);
-    }
-    if (accent.targets & ChromaTarget.selection)
-    {
-        out_.colors.selectedContentBackground = applyChromaToLuma(out_.colors.selectedContentBackground, accent.chroma, s * 0.55f);
-        const hTint = applyChromaToLuma(ColorRgba.rgb(96, 165, 250), accent.chroma, s);
-        out_.colors.highlightTint = ColorRgba(hTint.r, hTint.g, hTint.b, out_.colors.highlightTint.a);
+        auto ring = applyChromaToLuma(out_.colors.focusRing, accent.chroma, s);
+        ring = ensureMinContrast(ring, out_.colors.windowBackground, 3.0f);
+        ring = ensureMinContrast(ring, out_.colors.cardBackground, 3.0f);
+        out_.colors.focusRing = ring;
     }
     return out_;
 }
@@ -756,21 +763,21 @@ private ThemeTokens lightTokens() @safe @nogc pure nothrow
     t.colors.label = ColorRgba.rgb(18, 18, 22);
     t.colors.settingLabel = ColorRgba.rgb(63, 63, 70);
     t.colors.secondaryLabel = ColorRgba.rgb(82, 82, 92);
-    t.colors.tertiaryLabel = ColorRgba.rgb(113, 113, 126);
-    t.colors.quaternaryLabel = ColorRgba.rgb(156, 156, 168);
+    t.colors.tertiaryLabel = ColorRgba.rgb(98, 98, 112);
+    t.colors.quaternaryLabel = ColorRgba.rgb(112, 112, 126);
     t.colors.separator = ColorRgba.rgb(226, 226, 232);
     t.colors.accent = ColorRgba.rgb(24, 24, 29);
     t.colors.accentPressed = ColorRgba.rgb(42, 42, 50);
     t.colors.onAccent = ColorRgba.rgb(250, 250, 252);
     t.colors.controlBorder = ColorRgba.rgb(224, 224, 232);
     t.colors.focusRing = ColorRgba.rgb(59, 130, 246);
-    t.colors.destructive = ColorRgba.rgb(220, 38, 38);
+    t.colors.destructive = ColorRgba.rgb(200, 32, 32);
     t.colors.onDestructive = ColorRgba.rgb(255, 255, 255);
     t.colors.textFieldBackground = ColorRgba.rgb(255, 255, 255);
     t.colors.searchFieldBackground = ColorRgba.rgb(241, 241, 245);
     t.colors.selectedContentBackground = ColorRgba.rgb(220, 223, 233);
     t.colors.selectedText = ColorRgba.rgb(18, 18, 22);
-    t.colors.checkboxStroke = ColorRgba.rgb(161, 161, 174);
+    t.colors.checkboxStroke = ColorRgba.rgb(130, 130, 144);
     t.colors.checkboxFill = ColorRgba.rgb(24, 24, 29);
     t.colors.switchTrackOff = ColorRgba.rgb(212, 212, 220);
     t.colors.switchTrackOn = ColorRgba.rgb(24, 24, 29);
@@ -815,21 +822,21 @@ private ThemeTokens darkTokens() @safe @nogc pure nothrow
     t.colors.label = ColorRgba.rgb(245, 245, 248);
     t.colors.settingLabel = ColorRgba.rgb(209, 213, 219);
     t.colors.secondaryLabel = ColorRgba.rgb(166, 166, 178);
-    t.colors.tertiaryLabel = ColorRgba.rgb(142, 142, 158);
-    t.colors.quaternaryLabel = ColorRgba.rgb(88, 88, 100);
+    t.colors.tertiaryLabel = ColorRgba.rgb(150, 150, 166);
+    t.colors.quaternaryLabel = ColorRgba.rgb(134, 134, 150);
     t.colors.separator = ColorRgba.rgb(44, 44, 52);
     t.colors.accent = ColorRgba.rgb(242, 242, 246);
     t.colors.accentPressed = ColorRgba.rgb(214, 214, 222);
     t.colors.onAccent = ColorRgba.rgb(15, 15, 18);
     t.colors.controlBorder = ColorRgba.rgb(62, 62, 74);
     t.colors.focusRing = ColorRgba.rgb(96, 165, 250);
-    t.colors.destructive = ColorRgba.rgb(239, 68, 68);
+    t.colors.destructive = ColorRgba.rgb(208, 42, 42);
     t.colors.onDestructive = ColorRgba.rgb(255, 255, 255);
     t.colors.textFieldBackground = ColorRgba.rgb(24, 24, 29);
     t.colors.searchFieldBackground = ColorRgba.rgb(24, 24, 29);
     t.colors.selectedContentBackground = ColorRgba.rgb(46, 46, 56);
     t.colors.selectedText = ColorRgba.rgb(248, 248, 252);
-    t.colors.checkboxStroke = ColorRgba.rgb(92, 92, 106);
+    t.colors.checkboxStroke = ColorRgba.rgb(112, 112, 128);
     t.colors.checkboxFill = ColorRgba.rgb(242, 242, 246);
     t.colors.switchTrackOff = ColorRgba.rgb(46, 46, 56);
     t.colors.switchTrackOn = ColorRgba.rgb(242, 242, 246);

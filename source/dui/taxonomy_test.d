@@ -17,6 +17,7 @@ private enum string[] allowedRootModules = [
     "clipboard.d",
     "color.d",
     "color_settings.d",
+    "conformance.d",
     "engine_defaults.d",
     "focus.d",
     "gesture.d",

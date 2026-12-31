@@ -243,7 +243,9 @@ Widget SwitchControl(ref State!bool on, const(char)[] label = null) @trusted
 /// Checkbox bound to `State!bool`.
 Widget boundCheckBox(ref State!bool flag, const(char)[] label) @safe
 {
+    const float iw = 22f + 8f + ceil(measureText(label, 13, false)) + 16f;
     return CheckBox(label, flag.value)
+        .width(iw)
         .cursor(CursorShape.Pointer)
         .onClick(() { flag = !flag.value; });
 }

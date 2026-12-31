@@ -16,6 +16,7 @@ public import dui.app;
 public import dui.caret;
 public import dui.clipboard;
 public import dui.color;
+public import dui.conformance;
 public import dui.engine_defaults;
 public import dui.focus;
 public import dui.gesture;

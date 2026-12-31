@@ -312,6 +312,42 @@ ColorRgba applyPerceptualTint(ColorRgba baseNeutral, ColorRgba seed,
     return oklchToRgb(Oklch(base.l, max(base.c, targetC), src.h, base.a));
 }
 
+/// Adjust `fg`'s perceptual OKLCH lightness (preserving hue and chroma as much as possible)
+/// until `contrastRatio(result, bg) >= minRatio`. Returns `fg` unchanged if it already passes.
+ColorRgba ensureMinContrast(ColorRgba fg, ColorRgba bg, float minRatio) @safe @nogc pure nothrow
+{
+    if (contrastRatio(fg, bg) >= minRatio)
+        return fg;
+    const auto base = rgbToOklch(fg);
+    const bool bgIsLight = wcagLuminance(bg) > 0.179f;
+    float lo = bgIsLight ? 0.0f : base.l;
+    float hi = bgIsLight ? base.l : 1.0f;
+    ColorRgba best = bgIsLight ? ColorRgba(0, 0, 0, fg.a) : ColorRgba(255, 255, 255, fg.a);
+    if (contrastRatio(best, bg) < minRatio)
+        return best;
+    foreach (_; 0 .. 14)
+    {
+        const float mid = (lo + hi) * 0.5f;
+        const cand = oklchToRgb(Oklch(mid, base.c, base.h, base.a));
+        if (contrastRatio(cand, bg) >= minRatio)
+        {
+            best = cand;
+            if (bgIsLight)
+                lo = mid;
+            else
+                hi = mid;
+        }
+        else
+        {
+            if (bgIsLight)
+                hi = mid;
+            else
+                lo = mid;
+        }
+    }
+    return best;
+}
+
 unittest
 {
     // Round-trip accuracy across representative sRGB colors (<= 1 LSB per channel).
