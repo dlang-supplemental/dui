@@ -2,6 +2,17 @@
 
 See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlang-supplemental Docs Hub Changelog].
 
+== 2026-12-31
+
+=== TreeNavigator, HistoryNavigator, UpdateStatusButton, and single-instance raise (0.8.10)
+
+* Separated hierarchical navigation from temporal history in `dui.navigation.router`: added `NavSemantics` (`hierarchy` / `history`), the `isNavController` concept, and `TreeNavigator(Node)` as the default hierarchical controller (`selectBranch`, `push`, `replaceLeaf`, `up`, `down`, `selectCrumb`, optional `allowForwardDescent`).
+* Renamed `PageNavigator(Route)` to `HistoryNavigator(Route)` with `onCrumbSelect`, `selectCrumb`, and contextual `backTooltip()` / `forwardTooltip()` (keeping a deprecated `PageNavigator` migration alias), and updated `NavStack` to satisfy `isNavController`.
+* Extended `BreadcrumbBar` in `dui.navigation.breadcrumb` with optional tooltips, `alwaysShowForward`, `trailing` widgets, and `heightPx`, plus a controller-bound `BreadcrumbBar(nav)` overload that adapts forward-button visibility to `NavSemantics`.
+* Added `UpdateStatusButton`, `UpdateNotificationBanner`, and cascade/fallback UI fields in `dui.updates_diagnostics`.
+* Added `dui.window.single_instance` foreground raise and pulse glow helper.
+* Rewired `dui-demo` to `TreeNavigator` and `BreadcrumbBar(st.nav, ...)`, and synced `VERSION`, `DUI_VERSION`, and `dub.sdl` to `0.8.10`.
+
 == 2026-12-30
 
 === Visible hover colors on rimless caption buttons, sidebar rows, and tabs (0.8.9)
