@@ -4,6 +4,11 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2026-12-31
 
+=== Switch dui-demo to DUB app-essentials ~>0.2.0 (0.8.11)
+
+* Replaced the raw git-SHA `app-essentials` pin in `demo/dub.sdl` with `~>0.2.0` from `code.dlang.org`.
+* Bumped `demo/dub.sdl` `dew` requirement to `~>0.1.28` to match `dui`, and synced `VERSION`, `DUI_VERSION`, and `dub.sdl` to `0.8.11`.
+
 === TreeNavigator, HistoryNavigator, UpdateStatusButton, and single-instance raise (0.8.10)
 
 * Separated hierarchical navigation from temporal history in `dui.navigation.router`: added `NavSemantics` (`hierarchy` / `history`), the `isNavController` concept, and `TreeNavigator(Node)` as the default hierarchical controller (`selectBranch`, `push`, `replaceLeaf`, `up`, `down`, `selectCrumb`, optional `allowForwardDescent`).

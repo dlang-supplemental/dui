@@ -13,9 +13,9 @@ stringImportPaths ".." "." "assets/icons"
 copyFiles "assets/icons/dui-demo.ico"
 
 dependency "dui" path=".."
-dependency "dew" version="~>0.1.25"
+dependency "dew" version="~>0.1.28"
 dependency "tgc" version="~>0.2.0"
-dependency "app-essentials" repository="git+https://github.com/dev-centr/app-essentials.git" version="ea359818b357652d000018c0b19161c1534e892d"
+dependency "app-essentials" version="~>0.2.0"
 
 configuration "windowed" {
 	targetType "executable"
