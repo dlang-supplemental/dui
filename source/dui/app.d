@@ -18,6 +18,8 @@ import dui.state;
 import dui.text_edit : TextEditState;
 import dui.theme;
 import dui.theme_paint;
+import dew.isolate.renderer : publishRendererFrame;
+import dew.isolate.launch : isolateRendererActive;
 
 alias RootBuilder = Widget delegate(ref UiBuilder ui) @safe;
 alias OverlayBuilder = Widget delegate(ref UiBuilder ui, float w, float h) @safe;
@@ -457,6 +459,7 @@ struct DuiApp
         dew.list.applyContentScale(dew.effectiveScale);
         if (dew.backend !is null)
             dew.backend.present(dew.list, cast(uint) dew.physicalWidth, cast(uint) dew.physicalHeight);
+        publishIsolateFrameIfRenderer();
 
         if (_pendingShotFrames > 0 && onPostLoadScreenshot !is null
             && !loadRegistry.hasActiveAutoOverlay())
@@ -478,6 +481,19 @@ struct DuiApp
                     }
                 }
             }
+        }
+    }
+
+    private void publishIsolateFrameIfRenderer() @safe
+    {
+        if (!isolateRendererActive() || dew.backend is null)
+            return;
+        if (auto sb = cast(ScreenshotBackend) dew.backend)
+        {
+            ubyte[] rgba;
+            uint w, h;
+            if (sb.captureRgba(rgba, w, h) && rgba.length)
+                publishRendererFrame(rgba, w, h);
         }
     }
 

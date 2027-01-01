@@ -4,6 +4,12 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2026-12-31
 
+=== Window-host split hooks (0.8.13)
+
+* Added `dui.window.process_split` so a GUI process can run as the thin host or as the renderer.
+* `DuiApp.frame` publishes the last frame when this process is the renderer.
+* Depends on `dew` `~>0.1.29`.
+
 === Clamp ScrollView bounds, fix anchored scroll restore, and add conformance snapshot adapter (0.8.12)
 
 * Fixed unbounded `ScrollView` mouse-wheel / offset scrolling by clamping offsets to `[0, maxScrollYFor]` with `isFinite` guards in `clampScrollViews` (called from `DuiApp.themedFrame()`), `ScrollbarController.applyScrollY`, `tickSmoothScroll`, and `wheelScroll`.
