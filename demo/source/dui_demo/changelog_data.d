@@ -9,6 +9,28 @@ alias ChangelogRelease = WhatsNewRelease;
 
 static immutable ChangelogRelease[] demoChangelogReleases = [
     ChangelogRelease(
+        "0.8.26",
+        "Primary buttons use the quiet muted fill. Dark mode stays dark, light mode stays light, and secondary buttons sit on a darker fill.",
+        "GitHub",
+        "https://github.com/dlang-supplemental/dui/releases/tag/v0.8.26",
+        [
+            ChangelogHighlight(
+                "square",
+                "Low-contrast primary buttons",
+                "The default primary button uses the muted fill and normal label color. Dark mode no longer paints a near-white primary.",
+                "",
+                ""
+            ),
+            ChangelogHighlight(
+                "layers",
+                "Darker secondary buttons",
+                "Secondary buttons keep the quiet outline and use a darker fill than the primary.",
+                "",
+                ""
+            ),
+        ]
+    ),
+    ChangelogRelease(
         "0.8.25",
         "Collapsed sidebar group menus join the hovered icon, drop the repeated icon, and keep their text steady while they fade in.",
         "GitHub",

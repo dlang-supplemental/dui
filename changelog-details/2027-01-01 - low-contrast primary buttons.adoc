@@ -1,0 +1,11 @@
+= 2027-01-01
+:hide-page:
+:navtree-parent: changelog.adoc
+
+== Low-contrast primary buttons
+
+The default primary button used a near-white fill in dark mode after the accent token was mixed into the control. That fill is high contrast against the dark window, and it is the opposite of a low-contrast control.
+
+Primary buttons now use the same muted fill, quiet outline, and normal label color as the previous secondary button. The primary label stays bold. Dark mode therefore draws a dark primary, and light mode draws a light primary.
+
+Secondary buttons keep the quiet outline and label, and they sit on a darker fill than the primary so the two roles remain separate. Accent chips and selected compound segments use the same primary fill.

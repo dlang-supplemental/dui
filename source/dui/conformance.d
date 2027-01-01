@@ -7,7 +7,7 @@ import dew.inspect : auditLayout, LayoutIssue, LayoutIssueKind;
 import dew.layout : measureText, wrapTextLines;
 import dui.app : DuiApp;
 import dui.color : applyChromaToLuma, contrastRatio;
-import dui.theme : ButtonVariant, ChromaAccent, ChromaTarget, LabelStyle, Theme, ThemeColors, ThemeMode, ThemeTokens, tintedControlPaint;
+import dui.theme : ButtonVariant, ChromaAccent, ChromaTarget, LabelStyle, Theme, ThemeColors, ThemeMode, ThemeTokens, primaryControlPaint, secondaryControlPaint, tintedControlPaint;
 import dui.theme_paint : NodePaintHint, paintThemedTree, PaintInteractionState, SurfaceRole;
 import std.algorithm : max, min;
 import std.array : Appender, appender;
@@ -170,8 +170,10 @@ TokenPairDef[] collectThemeTokenPairs(const ref ThemeTokens tokens) @safe
         TokenPairDef("secondaryLabel on sidebarBackground", "secondaryLabel", "sidebarBackground", c.secondaryLabel, bgSide, "text", 12f, 400),
         TokenPairDef("onAccent on accent", "onAccent", "accent", c.onAccent, bgAcc, "text", 13f, 700),
         TokenPairDef("onDestructive on destructive", "onDestructive", "destructive", c.onDestructive, bgDest, "text", 13f, 700),
-        TokenPairDef("label on tinted accent control", "label", "tintedAccent", c.label,
-            blendOver(tintedControlPaint(c, c.accent).bg, bgWin), "text", 13f, 700),
+        TokenPairDef("label on primary control", "label", "primaryControl", c.label,
+            blendOver(primaryControlPaint(c).bg, bgWin), "text", 13f, 700),
+        TokenPairDef("label on secondary control", "label", "secondaryControl", c.label,
+            blendOver(secondaryControlPaint(c).bg, bgWin), "text", 13f, 400),
         TokenPairDef("label on tinted destructive control", "label", "tintedDestructive", c.label,
             blendOver(tintedControlPaint(c, c.destructive).bg, bgWin), "text", 13f, 700),
         TokenPairDef("selectedText on selectedContentBackground", "selectedText", "selectedContentBackground", c.selectedText, bgSel, "text", 13f, 400),
@@ -264,7 +266,7 @@ private SurfaceFillResult surfaceBgFor(const ref Node n, const ref NodePaintHint
     case SurfaceRole.badge:
         return SurfaceFillResult(true, blendOver(c.mutedBackground, parentBg));
     case SurfaceRole.badgeAccent:
-        return SurfaceFillResult(true, blendOver(tintedControlPaint(c, c.accent).bg, parentBg));
+        return SurfaceFillResult(true, blendOver(primaryControlPaint(c).bg, parentBg));
     case SurfaceRole.progressFill:
     case SurfaceRole.tooltip:
         return SurfaceFillResult(true, blendOver(c.accent, parentBg));
@@ -341,18 +343,14 @@ private void resolveButtonColors(const ref Node n, const ref NodePaintHint h,
     case ButtonVariant.accent:
         {
             hasBg = true;
-            ColorRgba tint = c.accent;
-            const effAccent = effectiveChroma(h, tokens);
-            if (effAccent.enabled && (effAccent.targets & ChromaTarget.fill))
-                tint = applyChromaToLuma(tint, effAccent.chroma, effAccent.strength * 0.85f);
-            auto paint = tintedControlPaint(c, tint);
+            auto paint = primaryControlPaint(c);
             bg = paint.bg;
             fg = paint.fg;
         }
         break;
     case ButtonVariant.secondary:
         hasBg = true;
-        bg = h.selected ? c.selectedContentBackground : c.mutedBackground;
+        bg = h.selected ? c.selectedContentBackground : secondaryControlPaint(c).bg;
         fg = h.selected ? c.selectedText : c.label;
         break;
     case ButtonVariant.destructive:

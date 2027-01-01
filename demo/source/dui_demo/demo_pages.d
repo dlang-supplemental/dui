@@ -266,7 +266,7 @@ private Widget buildButtons(ref DuiApp app, DemoAppState st) @trusted
     auto countBadge = Badge(format("Clicks: %s", sh.clickCount.value), BadgeVariant.secondary);
 
     Widget[] variantsRow = [
-        StyledButton("Accent", ButtonVariant.accent, () @safe { sh.clickCount = sh.clickCount.value + 1; sh.lastAction = "Accent clicked"; }),
+        StyledButton("Primary", ButtonVariant.accent, () @safe { sh.clickCount = sh.clickCount.value + 1; sh.lastAction = "Primary clicked"; }),
         StyledButton("Secondary", ButtonVariant.secondary, () @safe { sh.clickCount = sh.clickCount.value + 1; sh.lastAction = "Secondary clicked"; }),
         StyledButton("Bordered", ButtonVariant.bordered, () @safe { sh.clickCount = sh.clickCount.value + 1; sh.lastAction = "Bordered clicked"; }),
         StyledButton("Plain", ButtonVariant.plain, () @safe { sh.clickCount = sh.clickCount.value + 1; sh.lastAction = "Plain clicked"; }),

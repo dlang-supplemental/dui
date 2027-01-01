@@ -521,13 +521,13 @@ private CustomPaintFn makeCompoundCellPainter(bool isActive, bool accentActiveFi
         const c = tokens.colors;
         ColorRgba bg;
         if (isActive)
-            bg = accentActiveFill ? tintedControlPaint(c, c.accent).bg : c.selectedContentBackground;
+            bg = accentActiveFill ? primaryControlPaint(c).bg : c.selectedContentBackground;
         else
             bg = lerpColor(c.controlBackground, c.mutedBackground, 0.45f);
         list.fillCornerRoundedRect(x, y, w, h, rTL, rTR, rBR, rBL, bg);
         if (isActive && showEdgeBar && h >= 16f && w >= 16f)
         {
-            const barCol = accentActiveFill ? tintedControlPaint(c, c.accent).border : c.focusRing;
+            const barCol = accentActiveFill ? primaryControlPaint(c).border : c.focusRing;
             list.fillRoundedRect(x + 5f, y + 6f, 3f, h - 12f, 1.5f, barCol);
         }
     };

@@ -52,6 +52,7 @@ struct ThemeColors
     ColorRgba cardBorder;
     ColorRgba popoverBackground;
     ColorRgba mutedBackground;
+    ColorRgba secondaryControlBackground;
     ColorRgba hoverBackground;
     ColorRgba pressedBackground;
     ColorRgba disabledBackground;
@@ -353,8 +354,7 @@ ColorRgba lerpColor(ColorRgba a, ColorRgba b, float t) @safe @nogc pure nothrow
     return ColorRgba(lerpU(a.r, b.r), lerpU(a.g, b.g), lerpU(a.b, b.b), lerpU(a.a, b.a));
 }
 
-/// Quiet action-control colors: the muted secondary fill, a tint overlay,
-/// and an outline mixed toward that tint at about the secondary border contrast.
+/// Quiet action-control colors: a muted fill, an outline, and the normal label.
 struct TintedControlPaint
 {
     ColorRgba bg;
@@ -362,6 +362,32 @@ struct TintedControlPaint
     ColorRgba fg;
 }
 
+/// Primary / accent button paint: the quiet muted fill that used to be secondary.
+TintedControlPaint primaryControlPaint(const ref ThemeColors c,
+    bool hovered = false, bool pressed = false) @safe @nogc pure nothrow
+{
+    TintedControlPaint p;
+    p.bg = pressed ? c.pressedBackground : (hovered ? c.hoverBackground : c.mutedBackground);
+    p.border = c.controlBorder;
+    p.fg = c.label;
+    return p;
+}
+
+/// Secondary button paint: a darker fill than the primary, same quiet outline.
+TintedControlPaint secondaryControlPaint(const ref ThemeColors c,
+    bool hovered = false, bool pressed = false) @safe @nogc pure nothrow
+{
+    TintedControlPaint p;
+    p.bg = pressed ? c.mutedBackground
+        : (hovered ? lerpColor(c.secondaryControlBackground, c.mutedBackground, 0.55f)
+            : c.secondaryControlBackground);
+    p.border = c.controlBorder;
+    p.fg = c.label;
+    return p;
+}
+
+/// Quiet action-control colors: the muted fill, a tint overlay,
+/// and an outline mixed toward that tint at about the secondary border contrast.
 TintedControlPaint tintedControlPaint(const ref ThemeColors c, ColorRgba tint,
     bool hovered = false, bool pressed = false) @safe @nogc pure nothrow
 {
@@ -408,6 +434,7 @@ ThemeColors lerpThemeColors(ThemeColors from, ThemeColors to, float t) @safe @no
     out_.cardBorder = lerpColor(from.cardBorder, to.cardBorder, t);
     out_.popoverBackground = lerpColor(from.popoverBackground, to.popoverBackground, t);
     out_.mutedBackground = lerpColor(from.mutedBackground, to.mutedBackground, t);
+    out_.secondaryControlBackground = lerpColor(from.secondaryControlBackground, to.secondaryControlBackground, t);
     out_.hoverBackground = lerpColor(from.hoverBackground, to.hoverBackground, t);
     out_.pressedBackground = lerpColor(from.pressedBackground, to.pressedBackground, t);
     out_.disabledBackground = lerpColor(from.disabledBackground, to.disabledBackground, t);
@@ -819,6 +846,7 @@ private ThemeTokens lightTokens() @safe @nogc pure nothrow
     t.colors.cardBorder = ColorRgba.rgb(224, 224, 232);
     t.colors.popoverBackground = ColorRgba.rgb(255, 255, 255);
     t.colors.mutedBackground = ColorRgba.rgb(239, 239, 244);
+    t.colors.secondaryControlBackground = ColorRgba.rgb(220, 222, 230);
     t.colors.hoverBackground = ColorRgba.rgb(226, 228, 236);
     t.colors.pressedBackground = ColorRgba.rgb(212, 215, 226);
     t.colors.disabledBackground = ColorRgba.rgb(241, 241, 245);
@@ -878,6 +906,7 @@ private ThemeTokens darkTokens() @safe @nogc pure nothrow
     t.colors.cardBorder = ColorRgba.rgb(44, 44, 52);
     t.colors.popoverBackground = ColorRgba.rgb(28, 28, 34);
     t.colors.mutedBackground = ColorRgba.rgb(30, 30, 36);
+    t.colors.secondaryControlBackground = ColorRgba.rgb(22, 22, 27);
     t.colors.hoverBackground = ColorRgba.rgb(42, 42, 50);
     t.colors.pressedBackground = ColorRgba.rgb(52, 52, 62);
     t.colors.disabledBackground = ColorRgba.rgb(26, 26, 32);

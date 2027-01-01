@@ -1021,7 +1021,7 @@ unittest
 
     app.dew.resize(200, 80);
     app.frame();
-    const expected = tintedControlPaint(app.theme.current.colors, app.theme.current.colors.accent).bg;
+    const expected = primaryControlPaint(app.theme.current.colors).bg;
     bool sawPrimary;
     foreach (ref cmd; app.dew.list.cmds)
     {

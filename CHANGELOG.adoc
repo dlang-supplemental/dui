@@ -4,6 +4,12 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2027-01-01
 
+=== Low-contrast primary buttons (0.8.26)
+
+* Primary buttons now use the quiet muted fill that secondary buttons used before. Dark mode keeps a dark primary, and light mode keeps a light primary. Secondary buttons use a darker fill so the two roles stay distinct.
+* Detail: xref:changelog-details/2027-01-01 - low-contrast primary buttons.adoc[Low-contrast primary buttons].
+* Synced `VERSION`, `DUI_VERSION`, `dub.sdl`, and `demo/dub.sdl` to `0.8.26`.
+
 === Compact sidebar flyout joins the group button (0.8.25)
 
 * Hovering a collapsed sidebar group now outlines that group button and joins the outline to the flyout. The flyout title no longer repeats the group icon. Flyout text is painted once at full opacity and then faded, so the letters stay stable during the hover animation.

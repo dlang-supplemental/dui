@@ -619,7 +619,7 @@ private void paintSurfaceRole(ref DisplayList list, ref Node n, const ref NodePa
         break;
     case SurfaceRole.badgeAccent:
         {
-            auto paint = tintedControlPaint(c, c.accent, hovered, pressed);
+            auto paint = primaryControlPaint(c, hovered, pressed);
             list.fillRoundedRect(n.x, n.y, n.w, n.h, r, paint.bg);
             list.strokeRect(n.x, n.y, n.w, n.h, paint.border, 1, r);
         }
@@ -876,23 +876,21 @@ private void paintButtonNode(ref DisplayList list, ref Node n, const ref NodePai
     {
     case ButtonVariant.accent:
         {
-            ColorRgba tint = c.accent;
-            const effAccent = effectiveChroma(h, tokens);
-            if (effAccent.enabled && (effAccent.targets & ChromaTarget.fill))
-                tint = applyChromaToLuma(tint, effAccent.chroma, effAccent.strength * 0.85f);
-            auto paint = tintedControlPaint(c, tint, hovered, pressed);
-            bg = paint.bg;
-            borderCol = paint.border;
-            fg = paint.fg;
+            auto paint = primaryControlPaint(c, hovered, pressed);
+            bg = h.selected ? c.selectedContentBackground : paint.bg;
+            borderCol = h.selected ? c.focusRing : paint.border;
+            fg = h.selected ? c.selectedText : paint.fg;
             drawBorder = true;
         }
         break;
     case ButtonVariant.secondary:
-        bg = h.selected ? c.selectedContentBackground
-            : (pressed ? c.pressedBackground : (hovered ? c.hoverBackground : c.mutedBackground));
-        borderCol = h.selected ? c.focusRing : c.controlBorder;
-        fg = h.selected ? c.selectedText : c.label;
-        drawBorder = true;
+        {
+            auto paint = secondaryControlPaint(c, hovered, pressed);
+            bg = h.selected ? c.selectedContentBackground : paint.bg;
+            borderCol = h.selected ? c.focusRing : paint.border;
+            fg = h.selected ? c.selectedText : paint.fg;
+            drawBorder = true;
+        }
         break;
     case ButtonVariant.destructive:
         {
