@@ -4,7 +4,9 @@ module dui.window.process_split;
 public import dew.isolate.launch : IsolateLaunch, IsolateRole, isolateRendererActive,
     maybeRunWindowHost, parseIsolateLaunch;
 public import dew.isolate.renderer : attachRendererPublisher, closeRendererPublisher,
-    hideRendererWindow, pollRendererInput, publishRendererFrame;
+    pollRendererInput, publishRendererFrame;
+version (Windows)
+    public import dew.isolate.renderer : hideRendererWindow;
 public import dew.isolate.frame : IsolateChrome, IsolateInput, IsolateInputKind;
 
 /// Call at the start of a GUI `main`. Returns `int.min` when this process should continue as the app/renderer.
