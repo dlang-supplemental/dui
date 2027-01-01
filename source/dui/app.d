@@ -535,7 +535,7 @@ struct DuiApp
         }
         scrollbars.paint(dew.ui.store, dew.list, theme.current.colors, lastPointerX, lastPointerY);
         if (hoverFlyouts.isVisible() && buildHoverFlyout !is null)
-            hoverFlyouts.render(buildHoverFlyout, dew.width, dew.height, dew.list, theme.current, interaction);
+            hoverFlyouts.render(buildHoverFlyout, dew.width, dew.height, dew.list, theme.current, interaction, dew.renderPolicy);
         if (overlays.isOpen() && buildOverlay !is null)
             overlays.renderOverlay(buildOverlay, dew.width, dew.height, dew.list, theme.current, interaction);
         paintAutoLoadOverlay();

@@ -673,6 +673,27 @@ version (Windows)
         }
     }
 }
+
+version (Windows)
+{
+    private DuiWin32DibBackend gFlyoutRaster;
+
+    private bool rasterHoverFlyout(ref DisplayList list, uint w, uint h,
+        ref ubyte[] rgba, out uint outW, out uint outH) @trusted
+    {
+        if (gFlyoutRaster is null)
+            gFlyoutRaster = new DuiWin32DibBackend();
+        gFlyoutRaster.translucentBackdrop = false;
+        gFlyoutRaster.present(list, w, h);
+        return gFlyoutRaster.captureRgba(rgba, outW, outH);
+    }
+
+    shared static this()
+    {
+        import dui.overlays.manager : setHoverFlyoutRasterizer;
+        setHoverFlyoutRasterizer(&rasterHoverFlyout);
+    }
+}
 else
 {
     void setDuiWin32MeasureScale(float) @safe @nogc nothrow {}

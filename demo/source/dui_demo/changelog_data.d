@@ -9,6 +9,28 @@ alias ChangelogRelease = WhatsNewRelease;
 
 static immutable ChangelogRelease[] demoChangelogReleases = [
     ChangelogRelease(
+        "0.8.25",
+        "Collapsed sidebar group menus join the hovered icon, drop the repeated icon, and keep their text steady while they fade in.",
+        "GitHub",
+        "https://github.com/dlang-supplemental/dui/releases/tag/v0.8.25",
+        [
+            ChangelogHighlight(
+                "layout",
+                "Group flyout joins the rail icon",
+                "Hovering a collapsed group outlines that button and connects the outline to the menu.",
+                "",
+                ""
+            ),
+            ChangelogHighlight(
+                "layers",
+                "Steady flyout text",
+                "The hover menu keeps the same lettering while it fades in, and the title no longer repeats the group icon.",
+                "",
+                ""
+            ),
+        ]
+    ),
+    ChangelogRelease(
         "0.8.24",
         "Back from Settings returns to a fully painted Overview, and the bottom-bar version is an underlined App Updater link.",
         "GitHub",

@@ -475,10 +475,10 @@ Widget buildSidebarHoverFlyout(const(SidebarEntry)[] entries, string flyoutId,
                     }
                 }
                 Widget[] kids = [
-                    HStack(
-                        e.group_.icon !is null ? VectorIcon(e.group_.icon, 15) : Container().width(0).height(0),
-                        Label(e.group_.title, LabelStyle.headline).margin(0)
-                    ).spacing(6).paddingXY(6, 4).width(Length.percent(100)).alignItems(AlignItems.Center),
+                    Label(e.group_.title, LabelStyle.headline)
+                        .margin(0)
+                        .paddingXY(6, 4)
+                        .width(Length.percent(100)),
                     Separator(false),
                     ScrollView(
                         VStack(rows).spacing(2).width(Length.percent(100)).alignItems(AlignItems.Stretch)

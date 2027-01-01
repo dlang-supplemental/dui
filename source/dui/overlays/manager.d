@@ -2,10 +2,23 @@
 module dui.overlays.manager;
 
 import dew;
+import dew.backend.software : SoftwareBackend;
 import dui.layout.scroll : wheelScroll;
 import dui.theme;
 import dui.theme_paint;
 import std.algorithm : max, min;
+
+/// Rasterize a fully opaque flyout display list to RGBA8. Hosts install a
+/// ClearType-capable rasterizer; otherwise the software backend is used.
+alias HoverFlyoutRasterizer = bool function(ref DisplayList list, uint w, uint h,
+    ref ubyte[] rgba, out uint outW, out uint outH) @trusted;
+
+private __gshared HoverFlyoutRasterizer gHoverFlyoutRasterizer;
+
+void setHoverFlyoutRasterizer(HoverFlyoutRasterizer rasterizer) @trusted
+{
+    gHoverFlyoutRasterizer = rasterizer;
+}
 
 struct OverlayRect
 {
@@ -332,6 +345,16 @@ struct HoverFlyoutController
     NodeId flyoutHovered;
     NodeId flyoutPressed;
 
+    private ubyte[] cachePixels;
+    private uint cacheW, cacheH;
+    private string cacheId;
+    private uint cacheHover = uint.max;
+    private uint cachePress = uint.max;
+    private float cacheScrollY = -1f;
+    private ColorRgba cacheBg;
+    private ColorRgba cacheBorder;
+    private SoftwareBackend softRaster;
+
     bool isVisible() const @safe @nogc pure nothrow
     {
         return activeId.length > 0 && opacity > 0.01f;
@@ -358,6 +381,13 @@ struct HoverFlyoutController
         flyoutBuilder.store.clear();
         flyoutHints.clear();
         bounds = OverlayRect.init;
+        cachePixels = null;
+        cacheW = 0;
+        cacheH = 0;
+        cacheId = null;
+        cacheHover = uint.max;
+        cachePress = uint.max;
+        cacheScrollY = -1f;
     }
 
     void beginFadeOut() @safe nothrow
@@ -492,7 +522,8 @@ struct HoverFlyoutController
 
     void render(Widget delegate(ref UiBuilder ui, float w, float h) @safe contentBuilder,
         float viewportW, float viewportH, ref DisplayList list,
-        const ref ThemeTokens tokens, PaintInteractionState interaction) @safe
+        const ref ThemeTokens tokens, PaintInteractionState interaction,
+        RenderPolicy renderPolicy = RenderPolicy.init) @safe
     {
         if (!isVisible() || contentBuilder is null)
             return;
@@ -538,6 +569,19 @@ struct HoverFlyoutController
 
         import dew.layout : layoutTree;
         layoutTree(flyoutBuilder.store, flyoutRoot, pw, ph);
+
+        const scrollY = flyoutScrollY();
+        const hoverIdx = flyoutHovered.valid ? flyoutHovered.index : uint.max;
+        const pressIdx = flyoutPressed.valid ? flyoutPressed.index : uint.max;
+        const cacheHit = cachePixels.length && cacheId == activeId
+            && cacheW == cast(uint)(pw + 0.5f) && cacheH == cast(uint)(ph + 0.5f)
+            && cacheHover == hoverIdx && cachePress == pressIdx
+            && cacheScrollY == scrollY
+            && cacheBg == tokens.colors.popoverBackground
+            && cacheBorder == tokens.colors.cardBorder;
+        if (!cacheHit)
+            rebuildFlyoutCache(pw, ph, tokens, interaction, renderPolicy, scrollY, hoverIdx, pressIdx);
+
         OverlayManager.shiftSubtree(flyoutBuilder.store, flyoutRoot, px, py);
 
         const bool useOp = opacity < 0.999f;
@@ -548,8 +592,81 @@ struct HoverFlyoutController
                 list.popOpacity();
 
         list.fillRoundedRect(px + 2, py + 4, pw, ph, 8f, ColorRgba(0, 0, 0, 44));
+        if (cachePixels.length)
+            list.imageBlit(px, py, pw, ph, cacheW, cacheH, cachePixels, 1f, ImageFit.stretch, 0.5f, 0.5f, 1f, 8f);
+        else
+        {
+            auto ovInteraction = PaintInteractionState(interaction.focused, flyoutHovered, flyoutPressed);
+            paintThemedTree(flyoutBuilder.store, flyoutRoot, list, tokens, flyoutHints, ovInteraction);
+        }
+        if (activeIsGroup)
+            paintGroupFlyoutLink(list, tokens);
+    }
+
+    private float flyoutScrollY() @safe
+    {
+        if (!flyoutRoot.valid)
+            return 0f;
+        foreach (ref n; flyoutBuilder.store.nodes)
+            if (n.kind == NodeKind.ScrollView)
+                return n.scrollY;
+        return 0f;
+    }
+
+    private void rebuildFlyoutCache(float pw, float ph, const ref ThemeTokens tokens,
+        PaintInteractionState interaction, RenderPolicy renderPolicy,
+        float scrollY, uint hoverIdx, uint pressIdx) @trusted
+    {
+        const uint rw = max(1u, cast(uint)(pw + 0.5f));
+        const uint rh = max(1u, cast(uint)(ph + 0.5f));
+        DisplayList flyoutList;
+        flyoutList.clear();
+        flyoutList.hasClearColor = true;
+        flyoutList.clearColor = tokens.colors.popoverBackground;
+        flyoutList.renderPolicy = renderPolicy;
         auto ovInteraction = PaintInteractionState(interaction.focused, flyoutHovered, flyoutPressed);
-        paintThemedTree(flyoutBuilder.store, flyoutRoot, list, tokens, flyoutHints, ovInteraction);
+        paintThemedTree(flyoutBuilder.store, flyoutRoot, flyoutList, tokens, flyoutHints, ovInteraction);
+
+        bool ok = false;
+        if (gHoverFlyoutRasterizer !is null)
+            ok = gHoverFlyoutRasterizer(flyoutList, rw, rh, cachePixels, cacheW, cacheH);
+        if (!ok)
+        {
+            if (softRaster is null)
+                softRaster = new SoftwareBackend(rw, rh);
+            softRaster.present(flyoutList, rw, rh);
+            ok = softRaster.captureRgba(cachePixels, cacheW, cacheH);
+        }
+        if (!ok)
+        {
+            cachePixels = null;
+            return;
+        }
+        cacheId = activeId;
+        cacheHover = hoverIdx;
+        cachePress = pressIdx;
+        cacheScrollY = scrollY;
+        cacheBg = tokens.colors.popoverBackground;
+        cacheBorder = tokens.colors.cardBorder;
+    }
+
+    /// Stroke the hovered group button and join that outline to the flyout.
+    private void paintGroupFlyoutLink(ref DisplayList list, const ref ThemeTokens tokens) @safe
+    {
+        auto stroke = tokens.colors.checkboxStroke;
+        auto fill = tokens.colors.popoverBackground;
+        list.strokeRoundedRect(anchorX - 1f, anchorY - 1f, anchorW + 2f, anchorH + 2f, 9f, stroke, 1.5f);
+
+        const bool flyoutOnRight = bounds.x >= anchorX + anchorW - 1f;
+        const float neckL = flyoutOnRight ? (anchorX + anchorW) : (bounds.x + bounds.w);
+        const float neckR = flyoutOnRight ? bounds.x : anchorX;
+        if (neckR <= neckL + 0.5f)
+            return;
+        const float neckT = anchorY + 6f;
+        const float neckB = anchorY + anchorH - 6f;
+        list.fillRect(neckL - 1f, neckT, (neckR - neckL) + 2f, max(2f, neckB - neckT), fill);
+        list.line(neckL - 1f, neckT, neckR + 1f, neckT, 1.5f, stroke);
+        list.line(neckL - 1f, neckB, neckR + 1f, neckB, 1.5f, stroke);
     }
 
     bool handlePointer(ref PointerRouter router, PointerEvent ev) @safe

@@ -1,0 +1,9 @@
+= 2027-01-01
+:hide-page:
+:navtree-parent: changelog.adoc
+
+== Compact sidebar flyout joins the group button
+
+A collapsed sidebar group opens a flyout after a short hover. The flyout sat beside the rail with a gap, repeated the group icon above the item list, and faded by redrawing every letter at a new alpha. Windows then switched those letters from ClearType to a grayscale alpha path, so the text changed weight while the menu appeared.
+
+The hovered group button now keeps a visible outline, and a short neck joins that outline to the flyout. The flyout header shows the group title only. The menu is rasterized once at full opacity and composited with the fade, so the pre-rendered text stays put while the panel appears or leaves.

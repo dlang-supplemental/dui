@@ -4,6 +4,12 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2027-01-01
 
+=== Compact sidebar flyout joins the group button (0.8.25)
+
+* Hovering a collapsed sidebar group now outlines that group button and joins the outline to the flyout. The flyout title no longer repeats the group icon. Flyout text is painted once at full opacity and then faded, so the letters stay stable during the hover animation.
+* Detail: xref:changelog-details/2027-01-01 - compact sidebar flyout joins the group button.adoc[Compact sidebar flyout joins the group button].
+* Synced `VERSION`, `DUI_VERSION`, `dub.sdl`, and `demo/dub.sdl` to `0.8.25`.
+
 === Settings back no longer leaves a dimmed home (0.8.24)
 
 * Returning from Settings to Overview no longer leaves the home page faded. Page-transition progress now rebuilds the tree each frame, so the fade finishes instead of freezing on the first dark frame. The overview button says Rendering settings. The bottom-bar version is an underlined link that opens App Updater.
