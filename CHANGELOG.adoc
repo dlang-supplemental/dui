@@ -4,6 +4,13 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2027-01-01
 
+=== IDE terminal is not a file-manager launch (0.8.21)
+
+* A CLI started from Cursor, VS Code, or another ConPTY terminal no longer opens the file-manager notice. Those sessions also leave the process alone on the console, which used to look like an Explorer double-click.
+* A file-manager start that Windows hands to Windows Terminal still shows the notice. A public shim between Explorer and the tool still counts as a file-manager launch.
+* Detail: xref:changelog-details/2027-01-01 - IDE terminal is not a file-manager launch.adoc[IDE terminal is not a file-manager launch].
+* Synced `VERSION`, `DUI_VERSION`, `dub.sdl`, and `demo/dub.sdl` to `0.8.21`.
+
 === Untinted app borders (0.8.20)
 
 * Chroma tint no longer rewrites shared border tokens, so window frames, cards, text fields, meters, and charts keep their neutral outlines.

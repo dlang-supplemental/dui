@@ -1,0 +1,7 @@
+= 2027-01-01
+
+== IDE terminal is not a file-manager launch
+
+`dui.cli_launch` used to treat any Windows process that was alone on its console as a file-manager start. Cursor and other IDE terminals run commands on a ConPTY, and the root process of that ConPTY is also alone on the console with stdout attached to it. Those commands then opened the notice window even though a terminal was already showing the output.
+
+The detector now treats a ConPTY (`PseudoConsoleWindow`) as a watched terminal unless a file manager is in the ancestry and no shell sits in between. An IDE or agent host in the ancestry, `CURSOR_AGENT`, `VSCODE_PID`, or `TERM_PROGRAM=vscode` also counts as a watched terminal. A file-manager start that Windows opens in Windows Terminal still shows the notice, including when a public shim sits between Explorer and the tool.

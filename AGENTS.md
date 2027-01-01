@@ -10,7 +10,7 @@
 - Agent usage guide (modern MCP alternatives): `skills/dui/SKILL.md` and `docs/agent-guide.adoc`
 - Shared engine defaults: `dui.engine_defaults` (`defaults-v0.1.kdl` with `inherit` links + `duiEngineDefaultsSchemaJson`)
 - What's new: `dui.whats_new` cards + `dui.window.whats_new_window` edgeless close-only popup (`showWhatsNewWindow`)
-- File-manager CLI launch: `dui.cli_launch` + `dui.window.cli_launch_window`. Wrap a CLI `main` with `runCliWithLaunchWindow`, or a service with `runServiceWithLaunchWindow`. The notice runs in its own process and stays after the command exits. It follows the system theme and has no theme button. Name a designated GUI by window title only; do not add a button that launches it. Non-D CLIs can call `tools/cli-notice` and should not wait for that helper to exit.
+- File-manager CLI launch: `dui.cli_launch` + `dui.window.cli_launch_window`. Wrap a CLI `main` with `runCliWithLaunchWindow`, or a service with `runServiceWithLaunchWindow`. A Cursor or other ConPTY terminal launch is not a file-manager launch. The notice runs in its own process and stays after the command exits. It follows the system theme and has no theme button. Name a designated GUI by window title only; do not add a button that launches it. Non-D CLIs can call `tools/cli-notice` and should not wait for that helper to exit.
 - Scrolling: `wheelStepPx = 108`, non-diminishing boundary clamp, opt-in Apple/Android overscroll bounceback (`dui.layout.scroll`)
 
 ## Module Organization & Taxonomy Rules (enforced by `source/dui/taxonomy_test.d`)
