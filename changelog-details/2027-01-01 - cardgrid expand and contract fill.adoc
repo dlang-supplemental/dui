@@ -1,0 +1,9 @@
+= 2027-01-01
+:hide-page:
+:navtree-parent: changelog.adoc
+
+== CardGrid expand and contract fill
+
+`CardGrid` wrapped each card in a container and asked the row to stretch, but the wrapper kept `AlignItems.Start`. The wrapper grew to the row height while the card chrome stayed at content height, so Explore buttons in a row sat at different heights. Incomplete rows also inserted empty spacers, which kept cards at full-row column width.
+
+`CardGrid` now takes `CardGridFill`. The default is `expand`: wrappers stretch, cards fill the row height, and a short or single-item row shares leftover width. `CardGridFill.contract` keeps content height and the older column-width spacers. DUI Demo's Browse by Category grid uses expand.

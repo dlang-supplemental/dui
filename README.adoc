@@ -41,7 +41,7 @@ endif::[]
 
 | `dui.controls` | Direct user manipulation: buttons, links, text fields, text areas, checkboxes, switches, radios, sliders, steppers, dropdowns, segmented toggles, chips, tag clouds, color/font-size pickers (`button`, `text`, `toggle`, `slider`, `select`, `pickers`)
 | `dui.display` | Read-only projections & visualizations: labels, vector icons, badges, status visuals, alerts, KPI cards, meters, progress/capacity bars, placeholders, charts, waveforms, collections (`ListView`, `ListBox`, `DataTable`, `TreeView`)
-| `dui.layout` | Spatial framing & containers: `Col`, `Row`, `Card`, `GroupBox`, `SettingRow`, `Separator`, `CardGrid`, `SplitPane`, `ThreePane`, `ScrollPanel`/scrollbars, `Expander`/`Accordion`/`RevealBody`, `WindowTitleBar`/`Toolbar`/`StatusBar`
+| `dui.layout` | Spatial framing & containers: `Col`, `Row`, `Card`, `GroupBox`, `SettingRow`, `Separator`, `CardGrid` (`CardGridFill.expand` default; `contract` keeps content size), `SplitPane`, `ThreePane`, `ScrollPanel`/scrollbars, `Expander`/`Accordion`/`RevealBody`, `WindowTitleBar`/`Toolbar`/`StatusBar`
 | `dui.navigation` | Route/view switching & anchors: `TabBar`, `TabView`, `PageStack`, `Sidebar`, `Breadcrumb`, `BreadcrumbBar`, `NavStack`, `PageNavigator`, `DeepLinkController`
 | `dui.overlays` | Detached Z-layer surfaces: `OverlayManager`, `Dialog`, `PopupMenu`, context menus, `TooltipController`, `Tooltip`
 |===

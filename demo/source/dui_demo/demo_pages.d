@@ -229,7 +229,7 @@ private Widget buildOverview(DemoAppState st) @trusted
         jumpCard("Selects & Pickers", "Segmented groups, combo boxes, tag clouds, color wheel, font size.", DemoSection.selects, &duiIconSliders),
         jumpCard("Display & Status", "Typography, badges, circular checks, LEDs, meters, capacity, skeletons.", DemoSection.display, &duiIconActivity),
         jumpCard("Collections & Charts", "Lists, DataTable, TreeView, 13 chart types, waveforms, SPL card.", DemoSection.collectionsCharts, &duiIconChart),
-        jumpCard("Layout & Containers", "Cards, GroupBox, CardGrid, SplitPane, ThreePane, Expander, Accordion.", DemoSection.layout, &duiIconGrid),
+        jumpCard("Layout & Containers", "Cards, GroupBox, CardGrid expand/contract fill, SplitPane, ThreePane, Expander, Accordion.", DemoSection.layout, &duiIconGrid),
         jumpCard("Nav & Overlays", "Tabs, breadcrumbs, launch splash, dialogs, menus, tooltips, companion.", DemoSection.navOverlays, &duiIconEnvironments),
         jumpCard("Settings & Diagnostics", "Embedded SettingsShell, 2D rendering policy, What's New, updater.", DemoSection.settings, &duiIconSettings),
     ];

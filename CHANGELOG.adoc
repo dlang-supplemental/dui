@@ -10,6 +10,11 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 * Detail: xref:changelog-details/2027-01-01 - stock chrome icons and updater bar.adoc[Stock chrome icons and updater bar].
 * Synced `VERSION`, `DUI_VERSION`, `dub.sdl`, and `demo/dub.sdl` to `0.8.23`.
 
+=== CardGrid expand and contract fill
+
+* `CardGrid` now fills each row by default: peer cards share the row height, and a short last row — including a single remaining card — stretches across the leftover width. Pass `CardGridFill.contract` to keep content height and full-row column widths. DUI Demo's Browse by Category cards use the expand default.
+* Detail: xref:changelog-details/2027-01-01 - cardgrid expand and contract fill.adoc[CardGrid expand and contract fill].
+
 === What's new close-button hover
 
 * The What's new close control uses a 32px hit box with no extra vertical margin, and the popup clears the red hover fill when the pointer leaves the button, the caption, or the window.
