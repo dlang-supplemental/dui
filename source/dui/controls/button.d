@@ -277,7 +277,9 @@ Widget RecordButton(bool recording, ClickHandler onClick, float size = 44f) @saf
 
         // Outer tactile ring
         list.fillRoundedRect(cx - r, cy - r, r * 2f, r * 2f, r, c.controlBackground);
-        list.strokeRect(cx - r, cy - r, r * 2f, r * 2f, isRec ? c.recordAccent : c.controlBorder, isRec ? 2f : 1.5f, r);
+        list.strokeRect(cx - r, cy - r, r * 2f, r * 2f,
+            isRec ? c.recordAccent : chromaButtonBorder(c.controlBorder, tokens.chroma),
+            isRec ? 2f : 1.5f, r);
 
         if (isRec)
         {

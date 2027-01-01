@@ -1,0 +1,7 @@
+= 2027-01-01
+
+== Untinted app borders
+
+`applyChromaAccent` used to rewrite `controlBorder`, `cardBorder`, and `meterTrackBorder` whenever `ChromaTarget.border` was set. Those tokens also paint the native window frame, cards, text fields, meters, and charts, so a brand chroma accent tinted every outline in the app.
+
+Border chroma now stays on the accent record and is applied when DUI paints button outlines, button-group chrome, and outline chips. Shared border tokens stay at their luma values, so app borders stay untinted by default. Accent and destructive buttons still mix their decorator outline toward the action tint.

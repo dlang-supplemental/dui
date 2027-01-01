@@ -598,7 +598,8 @@ Widget AccentColorSelector(bool enabled, ColorRgba currentColor, ColorPickerStat
             list.fillRoundedRect(x, y, w, h, 5f, tokens.colors.mutedBackground);
             list.line(x + 6f, y + h - 6f, x + w - 6f, y + 6f, 1.8f, tokens.colors.secondaryLabel);
             list.strokeRect(x, y, w, h,
-                !enabled ? tokens.colors.focusRing : tokens.colors.controlBorder,
+                !enabled ? tokens.colors.focusRing
+                    : chromaButtonBorder(tokens.colors.controlBorder, tokens.chroma),
                 !enabled ? 2f : 1f, 5f);
         }
     );
@@ -653,7 +654,9 @@ Widget AccentColorSelector(bool enabled, ColorRgba currentColor, ColorPickerStat
             if (enabled && !matchedPreset)
                 list.fillCircle(cx, cy, 3.8f, currentColor);
             list.strokeRect(x, y, w, h,
-                (wheelOpen || (enabled && !matchedPreset)) ? tokens.colors.focusRing : tokens.colors.controlBorder,
+                (wheelOpen || (enabled && !matchedPreset))
+                    ? tokens.colors.focusRing
+                    : chromaButtonBorder(tokens.colors.controlBorder, tokens.chroma),
                 (wheelOpen || (enabled && !matchedPreset)) ? 2f : 1f, 5f);
         }
     );

@@ -632,7 +632,8 @@ private void paintSurfaceRole(ref DisplayList list, ref Node n, const ref NodePa
         }
         break;
     case SurfaceRole.badgeOutline:
-        list.strokeRect(n.x, n.y, n.w, n.h, c.controlBorder, 1, r);
+        list.strokeRect(n.x, n.y, n.w, n.h,
+            chromaButtonBorder(c.controlBorder, effectiveChroma(h, tokens)), 1, r);
         break;
     case SurfaceRole.listRow:
         if (pressed && hovered)
@@ -699,7 +700,8 @@ private void paintSurfaceRole(ref DisplayList list, ref Node n, const ref NodePa
                     tint, focused, hovered, pressed, tokens.interaction);
             }
             if (h.border)
-                list.strokeRect(n.x, n.y, n.w, n.h, c.controlBorder, 1, r);
+                list.strokeRect(n.x, n.y, n.w, n.h,
+                    chromaButtonBorder(c.controlBorder, effectiveChroma(h, tokens)), 1, r);
         }
         break;
     case SurfaceRole.divider:
@@ -951,8 +953,8 @@ private void paintButtonNode(ref DisplayList list, ref Node n, const ref NodePai
     const effC = effectiveChroma(h, tokens);
     if (effC.enabled)
     {
-        if (drawBorder && (effC.targets & ChromaTarget.border))
-            borderCol = applyChromaToLuma(borderCol, effC.chroma, effC.strength * 0.85f);
+        if (drawBorder)
+            borderCol = chromaButtonBorder(borderCol, effC);
         if (effC.targets & ChromaTarget.text)
             fg = applyChromaToLuma(fg, effC.chroma, effC.strength * 0.85f);
         if (drawBg && (effC.targets & ChromaTarget.fill) && h.selected
@@ -1598,4 +1600,54 @@ unittest
     DisplayList selDl;
     paintThemedTree(sbUi.store, rootCol.id, selDl, Theme.light().tokens, sbHints);
     assertNoBoldText(selDl, "selectable controls");
+}
+
+unittest
+{
+    import dew.layout : layoutTree;
+    import dui.controls.button : StyledButton;
+
+    const magenta = ColorRgba.rgb(224, 36, 154);
+    auto tokens = applyChromaAccent(Theme.dark().tokens,
+        ChromaAccent(true, magenta, ChromaTarget.chromeOutline, 0.85f));
+    const buttonBorder = chromaButtonBorder(tokens.colors.controlBorder, tokens.chroma);
+    assert(buttonBorder != tokens.colors.controlBorder);
+
+    UiBuilder ui;
+    ThemePaintHints hints;
+    beginUi(ui);
+    beginPaintHints(hints);
+    auto btn = StyledButton("Save", ButtonVariant.bordered);
+    auto field = TextField("abc").width(120).height(28);
+    auto card = Container().width(140).height(48);
+    hintSurface(card, SurfaceRole.card, true);
+    auto root = VStack(btn, field, card).width(180).alignItems(AlignItems.Start);
+    layoutTree(ui.store, root.id, 180, 160);
+    endPaintHints();
+    endUi();
+
+    DisplayList list;
+    paintThemedTree(ui.store, root.id, list, tokens, hints);
+
+    bool sawButtonBorder;
+    bool sawFieldBorder;
+    bool sawCardBorder;
+    bool sawTintedFieldOrCard;
+    foreach (ref cmd; list.cmds)
+    {
+        if (cmd.op != DrawOp.StrokeRect)
+            continue;
+        if (cmd.color == buttonBorder)
+            sawButtonBorder = true;
+        if (cmd.color == tokens.colors.controlBorder)
+            sawFieldBorder = true;
+        if (cmd.color == tokens.colors.cardBorder)
+            sawCardBorder = true;
+        if (cmd.color == buttonBorder && (cmd.w == 120f || cmd.w == 140f))
+            sawTintedFieldOrCard = true;
+    }
+    assert(sawButtonBorder);
+    assert(sawFieldBorder);
+    assert(sawCardBorder);
+    assert(!sawTintedFieldOrCard);
 }

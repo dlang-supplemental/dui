@@ -139,8 +139,11 @@ Widget SegmentedControl(const(char)[][] options, ref State!size_t selectedIndex)
         }
         list.fillRoundedRect(x + pillX, y + outerPad, pillW, max(4.0f, h - outerPad * 2f),
             pillRad, c.controlBackground);
+        const trackBorder = chromaButtonBorder(c.controlBorder, tokens.chroma);
+        if (trackBorder != c.controlBorder)
+            list.strokeRect(x, y, w, h, trackBorder, 1.0f, tokens.metrics.radiusControl);
         list.strokeRoundedRect(x + pillX, y + outerPad, pillW, max(4.0f, h - outerPad * 2f),
-            pillRad, c.controlBorder, 1.0f);
+            pillRad, trackBorder, 1.0f);
     });
     if (springActive)
         row = hintLiveAnimation(row);
@@ -536,7 +539,8 @@ private CustomPaintFn makeCompoundRowBorderPainter(bool showBorder,
     return (ref DisplayList list, const ref ThemeTokens tokens, float x, float y, float w, float h) @safe
     {
         if (showBorder)
-            list.strokeCornerRoundedRect(x, y, w, h, rTL, rTR, rBR, rBL, tokens.colors.controlBorder, 1f);
+            list.strokeCornerRoundedRect(x, y, w, h, rTL, rTR, rBR, rBL,
+                chromaButtonBorder(tokens.colors.controlBorder, tokens.chroma), 1f);
     };
 }
 
@@ -998,8 +1002,11 @@ Widget ModeThroggle(string toggleId, const(ModeOption)[] options, size_t activeI
             const thumbH = max(16f, h - outerPad * 2f);
             const r = thumbH * 0.5f;
             list.fillRoundedRect(thumbX, thumbY, thumbW, thumbH, r, tokens.colors.controlBackground);
+            const trackBorder = chromaButtonBorder(tokens.colors.controlBorder, tokens.chroma);
+            if (trackBorder != tokens.colors.controlBorder)
+                list.strokeRect(x, y, w, h, trackBorder, 1.0f, 14f);
             list.strokeBorders(thumbX, thumbY, thumbW, thumbH, r, [
-                BorderLayer.solid(tokens.colors.controlBorder, 1f, 0f),
+                BorderLayer.solid(trackBorder, 1f, 0f),
                 BorderLayer.gradient(ColorRgba(255, 255, 255, 48), ColorRgba(255, 255, 255, 0), 1f, 90f, 1f),
             ]);
         });

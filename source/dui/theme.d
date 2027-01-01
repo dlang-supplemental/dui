@@ -119,6 +119,8 @@ struct ThemeMetrics
 }
 
 /// Bitflags selecting which monochrome luma control slots receive a `ChromaAccent` tint.
+/// `border` tints button outlines and button-group chrome at paint time. Card, field,
+/// meter, chart, and window borders keep their untinted tokens.
 enum ChromaTarget : uint
 {
     none          = 0,
@@ -207,7 +209,18 @@ struct ThemeTokens
     InteractionStyle interaction;
 }
 
+/// Tint a button border from `accent` when `ChromaTarget.border` is selected.
+ColorRgba chromaButtonBorder(ColorRgba border, ChromaAccent accent) @safe @nogc pure nothrow
+{
+    import dui.color : applyChromaToLuma;
+    if (!accent.enabled || !(accent.targets & ChromaTarget.border) || accent.strength <= 0.0f)
+        return border;
+    return applyChromaToLuma(border, accent.chroma, accent.strength * 0.85f);
+}
+
 /// Return a copy of `base` with `accent` chroma applied only to the targeted semantic slots.
+/// Border chroma is stored on `tokens.chroma` and applied to button outlines at paint time,
+/// so shared `controlBorder` / `cardBorder` tokens stay available for untinted app chrome.
 ThemeTokens applyChromaAccent(ThemeTokens base, ChromaAccent accent) @safe @nogc pure nothrow
 {
     import dui.color : applyChromaToLuma, ensureMinContrast;
@@ -217,12 +230,6 @@ ThemeTokens applyChromaAccent(ThemeTokens base, ChromaAccent accent) @safe @nogc
         return out_;
 
     const s = accent.strength;
-    if (accent.targets & ChromaTarget.border)
-    {
-        out_.colors.controlBorder = applyChromaToLuma(out_.colors.controlBorder, accent.chroma, s * 0.72f);
-        out_.colors.cardBorder = applyChromaToLuma(out_.colors.cardBorder, accent.chroma, s * 0.45f);
-        out_.colors.meterTrackBorder = applyChromaToLuma(out_.colors.meterTrackBorder, accent.chroma, s * 0.65f);
-    }
     if (accent.targets & ChromaTarget.selection)
     {
         out_.colors.selectedContentBackground = applyChromaToLuma(out_.colors.selectedContentBackground, accent.chroma, s * 0.55f);
@@ -951,4 +958,18 @@ unittest
     assert(ctrl.activePackId == "neutral-tinted");
     assert(ctrl.current.chroma.enabled);
     assert(!ctrl.useThemePack("does-not-exist"));
+}
+
+unittest
+{
+    const magenta = ColorRgba.rgb(224, 36, 154);
+    auto dark = Theme.dark().tokens;
+    auto tinted = applyChromaAccent(dark,
+        ChromaAccent(true, magenta, ChromaTarget.chromeOutline, 0.85f));
+    assert(tinted.chroma.enabled);
+    assert(tinted.colors.controlBorder == dark.colors.controlBorder);
+    assert(tinted.colors.cardBorder == dark.colors.cardBorder);
+    assert(tinted.colors.meterTrackBorder == dark.colors.meterTrackBorder);
+    assert(chromaButtonBorder(dark.colors.controlBorder, tinted.chroma) != dark.colors.controlBorder);
+    assert(chromaButtonBorder(dark.colors.controlBorder, ChromaAccent.init) == dark.colors.controlBorder);
 }

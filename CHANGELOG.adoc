@@ -4,6 +4,13 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2027-01-01
 
+=== Untinted app borders (0.8.20)
+
+* Chroma tint no longer rewrites shared border tokens, so window frames, cards, text fields, meters, and charts keep their neutral outlines.
+* Button outlines, button-group chrome, and outline chips still pick up chroma when `ChromaTarget.border` is selected.
+* Detail: xref:changelog-details/2027-01-01 - untinted app borders.adoc[Untinted app borders].
+* Synced `VERSION`, `DUI_VERSION`, `dub.sdl`, and `demo/dub.sdl` to `0.8.20`.
+
 === Tinted action buttons (0.8.19)
 
 * Accent and destructive buttons keep the quiet secondary fill and pick up a color tint on the fill and the outline. Label text stays the normal label color, so dark mode no longer inverts those buttons to a near-white block.
