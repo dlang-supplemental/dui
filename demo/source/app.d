@@ -103,6 +103,7 @@ private AppEssentials initEssentials(DemoAppState st) @trusted
     };
     st.onOpenLogFile = () @trusted { mgr.openLogFile(); };
     st.onOpenLogsFolder = () @trusted { mgr.openLogsFolder(); };
+    st.onOpenUpdaterGui = () @trusted { mgr.openUpdaterWindow(); };
     st.onCheckUpdates = () @trusted {
         import core.thread : Thread;
         st.updatesModel.busy = true;

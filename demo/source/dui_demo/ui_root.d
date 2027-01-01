@@ -16,7 +16,7 @@ Widget buildDemoRoot(ref DuiApp app, DemoAppState st) @trusted
     }
 
     Widget[] leftBar = [
-        VectorIcon(lucideLayers(), 18),
+        VectorIcon(&duiIconEnvironments, 18),
         Label("DUI Demo", LabelStyle.title3).margin(0),
     ];
 
@@ -50,6 +50,11 @@ Widget buildDemoRoot(ref DuiApp app, DemoAppState st) @trusted
             Label(leftStatus, LabelStyle.tertiary)
         ).spacing(6).alignItems(AlignItems.Center),
         HStack(
+            Hyperlink("v" ~ duiVersion, () @safe {
+                if (st.onOpenUpdaterGui !is null)
+                    st.onOpenUpdaterGui();
+            }, LabelStyle.tertiary),
+            Label("·", LabelStyle.tertiary),
             Label(st.isDark ? "Dark (stock)" : "Light (stock)", LabelStyle.tertiary),
             Label("·", LabelStyle.tertiary),
             Label("dew " ~ dewVersion, LabelStyle.tertiary)

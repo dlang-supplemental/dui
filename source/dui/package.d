@@ -22,6 +22,7 @@ public import dui.engine_defaults;
 public import dui.focus;
 public import dui.gesture;
 public import dui.hybrid;
+public import dui.icons;
 public import dui.icons_lucide;
 public import dui.ink;
 public import dui.load_catalog;

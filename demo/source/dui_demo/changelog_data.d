@@ -9,6 +9,28 @@ alias ChangelogRelease = WhatsNewRelease;
 
 static immutable ChangelogRelease[] demoChangelogReleases = [
     ChangelogRelease(
+        "0.8.23",
+        "The left panel uses the stock DevHome chrome icons without tint, and the bottom bar version opens App Updater.",
+        "GitHub",
+        "https://github.com/dlang-supplemental/dui/releases/tag/v0.8.23",
+        [
+            ChangelogHighlight(
+                "layers",
+                "Stock chrome icons",
+                "Showcase navigation uses the DevHome sidebar drawings in a single foreground color.",
+                "",
+                ""
+            ),
+            ChangelogHighlight(
+                "settings",
+                "Version opens App Updater",
+                "The bottom bar shows the current version. Click it to open the App Updater window.",
+                "",
+                ""
+            ),
+        ]
+    ),
+    ChangelogRelease(
         "0.8.22",
         "Helper windows follow the parent theme, close-button hover is solid red, sidebar rows keep hover fill, and Settings sits at the bottom of the sidebar.",
         "GitHub",

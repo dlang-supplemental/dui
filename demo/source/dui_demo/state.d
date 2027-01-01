@@ -400,6 +400,7 @@ final class DemoAppState
     void delegate(LaunchSplashConfig cfg) @trusted onLaunchSplashDemo;
     void delegate(RegisteredDemoVersion target) @trusted onSwitchDemoVersion;
     void delegate() @trusted onOpenDesigner;
+    void delegate() @trusted onOpenUpdaterGui;
     void delegate() @trusted onCloseWindow;
     void delegate() @trusted onVerboseChanged;
     void delegate() @trusted onThemeSync;

@@ -1,0 +1,9 @@
+= 2027-01-01
+:hide-page:
+:navtree-parent: changelog.adoc
+
+== Stock chrome icons and updater bar
+
+DUI Demo and other stock shells used Lucide outlines in the left panel. Those marks did not match the DevHome sidebar set. DUI now includes the same drawings with every layer bound to the foreground color, so the icons stay monochrome under theme tint.
+
+DUI Demo uses the new glyphs for showcase sections and the sidebar footer. The top bar stays brand plus theme toggle. The bottom bar shows the current version as a link. Clicking that version opens the App Updater window. Check for updates in Settings talks to the same user-session updater service.

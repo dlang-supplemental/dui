@@ -4,6 +4,12 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2027-01-01
 
+=== Stock chrome icons and updater bar (0.8.23)
+
+* DUI now ships the DevHome sidebar drawings as monochrome chrome icons. DUI Demo uses those glyphs in the left panel, keeps the version out of the top bar, and shows a clickable version in the bottom bar that opens the App Updater window.
+* Detail: xref:changelog-details/2027-01-01 - stock chrome icons and updater bar.adoc[Stock chrome icons and updater bar].
+* Synced `VERSION`, `DUI_VERSION`, `dub.sdl`, and `demo/dub.sdl` to `0.8.23`.
+
 === What's new close-button hover
 
 * The What's new close control uses a 32px hit box with no extra vertical margin, and the popup clears the red hover fill when the pointer leaves the button, the caption, or the window.

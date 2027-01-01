@@ -50,16 +50,16 @@ private const(IconGlyph)* sectionIcon(DemoSection s) @safe
 {
     final switch (s)
     {
-    case DemoSection.overview:          return lucideHouse();
-    case DemoSection.buttons:           return lucideSquareCheck();
-    case DemoSection.inputs:            return lucideType();
-    case DemoSection.selects:           return lucideSlidersHorizontal();
-    case DemoSection.display:           return lucideActivity();
-    case DemoSection.collectionsCharts: return lucideChartLine();
-    case DemoSection.layout:            return lucideLayoutGrid();
-    case DemoSection.navOverlays:       return lucideLayers();
-    case DemoSection.glassMotion:       return lucideSparkles();
-    case DemoSection.settings:          return lucideSettings();
+    case DemoSection.overview:          return &duiIconHome;
+    case DemoSection.buttons:           return &duiIconCheck;
+    case DemoSection.inputs:            return &duiIconType;
+    case DemoSection.selects:           return &duiIconSliders;
+    case DemoSection.display:           return &duiIconActivity;
+    case DemoSection.collectionsCharts: return &duiIconChart;
+    case DemoSection.layout:            return &duiIconGrid;
+    case DemoSection.navOverlays:       return &duiIconEnvironments;
+    case DemoSection.glassMotion:       return &duiIconInspect;
+    case DemoSection.settings:          return &duiIconSettings;
     }
 }
 
@@ -98,8 +98,8 @@ Widget buildDemoShell(ref DuiApp app, DemoAppState st) @trusted
     SidebarEntry[] entries = [
         SidebarEntry.item(coreItems[0]),
         SidebarEntry.separator(),
-        SidebarEntry.group(SidebarGroup("controls", "Controls & Display", lucideSlidersHorizontal(), coreItems[1 .. $])),
-        SidebarEntry.group(SidebarGroup("surfaces", "Layout & Motion", lucideLayoutGrid(), layoutItems)),
+        SidebarEntry.group(SidebarGroup("controls", "Controls & Display", &duiIconSliders, coreItems[1 .. $])),
+        SidebarEntry.group(SidebarGroup("surfaces", "Layout & Motion", &duiIconGrid, layoutItems)),
         SidebarEntry.separator(),
         SidebarEntry.item(systemItems[0]),
     ];
@@ -120,11 +120,11 @@ Widget buildDemoShell(ref DuiApp app, DemoAppState st) @trusted
     Widget[] sidebarFooter = st.showcase.sidebarCollapsed
         ? [
             VStack(
-                HStack(VectorIconButton(lucideWrench(), () @safe {
+                HStack(VectorIconButton(&duiIconTools, () @safe {
                         if (st.onOpenDesigner !is null) st.onOpenDesigner();
                     }, ButtonVariant.bordered, false, 36, 16, SurfaceRole.listRow, "Open DUI Designer"))
                     .width(Length.percent(100)).justifyContent(JustifyContent.Center),
-                HStack(VectorIconButton(lucideSettings(), () @safe {
+                HStack(VectorIconButton(&duiIconSettings, () @safe {
                         st.goSection(DemoSection.settings);
                     }, ButtonVariant.plain, false, 36, 16, SurfaceRole.listRow, "Settings",
                         IconMotionKind.spinOnce, &app.anims, "demo.settings.ic"))
@@ -134,11 +134,11 @@ Widget buildDemoShell(ref DuiApp app, DemoAppState st) @trusted
         : [
             VStack(
                 Separator(false),
-                IconLabelButton(lucideWrench(), "Open DUI Designer", () @safe {
+                IconLabelButton(&duiIconTools, "Open DUI Designer", () @safe {
                     if (st.onOpenDesigner !is null) st.onOpenDesigner();
                 }, ButtonVariant.bordered, false, 16, IconMotionKind.wiggleLeftRight, &app.anims, "demo.designer.ic")
                     .width(Length.percent(100)).anchorId("demo.open_designer"),
-                IconLabelButton(lucideSettings(), "Settings", () @safe {
+                IconLabelButton(&duiIconSettings, "Settings", () @safe {
                     st.goSection(DemoSection.settings);
                 }, ButtonVariant.plain, false, 16, IconMotionKind.spinOnce, &app.anims, "demo.settings.ic")
                     .width(Length.percent(100)).anchorId("demo.settings")
@@ -224,14 +224,14 @@ private Widget buildOverview(DemoAppState st) @trusted
     ).spacing(12).width(Length.percent(100)).alignItems(AlignItems.Stretch);
 
     Widget[] cards = [
-        jumpCard("Buttons & Actions", "Styled, icon, ghost, soft-close, split, dropdown, record, and links.", DemoSection.buttons, lucideSquareCheck()),
-        jumpCard("Inputs & Toggles", "Text fields, search, text areas, switches, checkboxes, radios, sliders.", DemoSection.inputs, lucideType()),
-        jumpCard("Selects & Pickers", "Segmented groups, combo boxes, tag clouds, color wheel, font size.", DemoSection.selects, lucideSlidersHorizontal()),
-        jumpCard("Display & Status", "Typography, badges, circular checks, LEDs, meters, capacity, skeletons.", DemoSection.display, lucideActivity()),
-        jumpCard("Collections & Charts", "Lists, DataTable, TreeView, 13 chart types, waveforms, SPL card.", DemoSection.collectionsCharts, lucideChartLine()),
-        jumpCard("Layout & Containers", "Cards, GroupBox, CardGrid, SplitPane, ThreePane, Expander, Accordion.", DemoSection.layout, lucideLayoutGrid()),
-        jumpCard("Nav & Overlays", "Tabs, breadcrumbs, launch splash, dialogs, menus, tooltips, companion.", DemoSection.navOverlays, lucideLayers()),
-        jumpCard("Settings & Diagnostics", "Embedded SettingsShell, 2D rendering policy, What's New, updater.", DemoSection.settings, lucideSettings()),
+        jumpCard("Buttons & Actions", "Styled, icon, ghost, soft-close, split, dropdown, record, and links.", DemoSection.buttons, &duiIconCheck),
+        jumpCard("Inputs & Toggles", "Text fields, search, text areas, switches, checkboxes, radios, sliders.", DemoSection.inputs, &duiIconType),
+        jumpCard("Selects & Pickers", "Segmented groups, combo boxes, tag clouds, color wheel, font size.", DemoSection.selects, &duiIconSliders),
+        jumpCard("Display & Status", "Typography, badges, circular checks, LEDs, meters, capacity, skeletons.", DemoSection.display, &duiIconActivity),
+        jumpCard("Collections & Charts", "Lists, DataTable, TreeView, 13 chart types, waveforms, SPL card.", DemoSection.collectionsCharts, &duiIconChart),
+        jumpCard("Layout & Containers", "Cards, GroupBox, CardGrid, SplitPane, ThreePane, Expander, Accordion.", DemoSection.layout, &duiIconGrid),
+        jumpCard("Nav & Overlays", "Tabs, breadcrumbs, launch splash, dialogs, menus, tooltips, companion.", DemoSection.navOverlays, &duiIconEnvironments),
+        jumpCard("Settings & Diagnostics", "Embedded SettingsShell, 2D rendering policy, What's New, updater.", DemoSection.settings, &duiIconSettings),
     ];
 
     return VStack(
