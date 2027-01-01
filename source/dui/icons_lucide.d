@@ -35,6 +35,7 @@ const(IconGlyph)* lucideMoon() @safe { return getCached("moon", import("lucide/m
 const(IconGlyph)* lucideSettings() @safe { return getCached("settings", import("lucide/settings.svg")); }
 const(IconGlyph)* lucideX() @safe { return getCached("x", import("lucide/x.svg")); }
 const(IconGlyph)* lucideExternalLink() @safe { return getCached("external-link", import("lucide/external-link.svg")); }
+const(IconGlyph)* lucideDownload() @safe { return getCached("download", import("lucide/download.svg")); }
 const(IconGlyph)* lucideChevronDown() @safe { return getCached("chevron-down", import("lucide/chevron-down.svg")); }
 const(IconGlyph)* lucideChevronRight() @safe { return getCached("chevron-right", import("lucide/chevron-right.svg")); }
 const(IconGlyph)* lucideChevronLeft() @safe { return getCached("chevron-left", import("lucide/chevron-left.svg")); }
@@ -100,6 +101,7 @@ unittest
     assert(lucideTrash() !is null && lucideTrash().layers.length > 0);
     assert(lucidePaintbrush() !is null && lucidePaintbrush().layers.length > 0);
     assert(lucideExternalLink() !is null && lucideExternalLink().layers.length > 0);
+    assert(lucideDownload() !is null && lucideDownload().layers.length > 0);
     assert(lucideRefreshCw() !is null && lucideRefreshCw().layers.length > 0);
     assert(lucideCircleArrowUp() !is null && lucideCircleArrowUp().layers.length >= 3);
     assert(lucideVideo() !is null && lucideVideo().layers.length > 0);

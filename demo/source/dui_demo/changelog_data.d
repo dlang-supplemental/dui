@@ -9,6 +9,21 @@ alias ChangelogRelease = WhatsNewRelease;
 
 static immutable ChangelogRelease[] demoChangelogReleases = [
     ChangelogRelease(
+        "0.8.35",
+        "Confirmation and message dialogs now use a themed DUI window instead of native OS chrome.",
+        "GitHub",
+        "https://github.com/dlang-supplemental/dui/releases/tag/v0.8.35",
+        [
+            ChangelogHighlight(
+                "layers",
+                "Themed confirmation windows",
+                "Yes/No and OK dialogs follow the app theme and DUI buttons. They still block until dismissed.",
+                "",
+                ""
+            ),
+        ]
+    ),
+    ChangelogRelease(
         "0.8.34",
         "What's new cards in Settings stay a readable width and sit in the center of a wide pane.",
         "GitHub",

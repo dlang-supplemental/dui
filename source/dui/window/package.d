@@ -21,6 +21,7 @@ public import dui.window.win32_cursor;
 public import dui.window.win32_host_backend;
 public import dui.window.win32_startup;
 public import dui.window.whats_new_window;
+public import dui.window.confirm_window;
 public import dui.window.attention_child;
 public import dui.window.process_split;
 public import dui.window.cli_launch_window;

@@ -4,6 +4,12 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2027-01-01
 
+=== Themed confirmation windows replace native dialogs (0.8.35)
+
+* Apps can open a blocking confirmation or message window that follows DUI theme tokens and component chrome. Native `MessageBox` cannot do that. File and folder pickers stay on the OS common item dialog. The Lucide download glyph is available for install actions.
+* Detail: xref:changelog-details/2027-01-01 - themed confirmation windows replace native dialogs.adoc[Themed confirmation windows replace native dialogs].
+* Synced `VERSION`, `DUI_VERSION`, `dub.sdl`, and `demo/dub.sdl` to `0.8.35`.
+
 === What's new Settings cards keep a readable width (0.8.34)
 
 * The in-settings What's new page caps its cards at a readable column and centers that group on a wide pane. Narrow panes still fill the available width. The edgeless What's new window is already narrower than the cap.

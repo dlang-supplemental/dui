@@ -1,0 +1,13 @@
+= 2027-01-01
+:hide-page:
+:navtree-parent: changelog.adoc
+
+== Themed confirmation windows replace native dialogs
+
+Windows `MessageBox` and similar native confirmation dialogs keep the operating-system chrome. They ignore DUI theme tokens, rounded dialog surfaces, and the same button styles the rest of the app uses. A light or dark DUI app therefore opened a dialog that looked like a different product.
+
+`dui.window.confirm_window` now owns that interaction. `showConfirmWindow` asks Yes or No. `showMessageWindow` shows an OK notice. Both calls block until the person dismisses the window, so existing `if (!confirm(...)) return;` call sites keep working. The window inherits the parent app theme, dims the parent while focused, and can be dragged from the title. Escape cancels. Enter accepts.
+
+File and folder pickers remain on the OS common item dialog so shell replacements such as RustyFiles can still intercept them.
+
+The Lucide download glyph is also available as `lucideDownload` for install actions.

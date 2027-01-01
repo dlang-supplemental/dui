@@ -24,6 +24,7 @@ Drive **DUI** applications with typed D code, `dub test --compiler=ldc2`, headle
   - Opt-in elastic overscroll bounceback (`overscrollBounceEnabled = false` on desktop; `OverscrollModel.appleRubberBand` or `OverscrollModel.androidStretch`).
 - **Inputs & Chrome:** `SearchField` (inline leading icon + clipped text inset), `TextEditState`, `RenderingSettingsCard`, `UpdatesDiagnosticsSection`.
 - **What's new:** `WhatsNewCards` for Settings revisit, and `showWhatsNewWindow` for the edgeless close-only launch popup. Card clicks open that highlight's release-notes section; nested `Open this setting` buttons keep their own hit target.
+- **Confirm / message:** `showConfirmWindow` and `showMessageWindow` in `dui.window.confirm_window`. Blocking themed windows. Use these instead of native `MessageBox`. File and folder pickers stay on the OS dialog.
 
 ## Agent Verification Workflow
 
