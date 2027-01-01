@@ -19,7 +19,7 @@ import dui.text_edit : TextEditState;
 import dui.theme;
 import dui.theme_paint;
 import dui.window.parent_theme;
-import dui.window.attention_child : attentionParentDimOverlay, attentionParentShadowOverlay;
+import dui.window.attention_child : attentionParentDimOverlay;
 import dew.isolate.renderer : publishRendererFrame;
 import dew.isolate.launch : isolateRendererActive;
 
@@ -593,19 +593,9 @@ struct DuiApp
         // Helper windows follow the parent theme and must stay undimmed.
         if (followsParentTheme || dew.width < 8f || dew.height < 8f)
             return;
-        if (attentionParentDimOverlay())
-        {
-            dew.list.fillRect(0f, 0f, dew.width, dew.height, theme.current.colors.backdrop);
+        if (!attentionParentDimOverlay())
             return;
-        }
-        if (!attentionParentShadowOverlay())
-            return;
-        const float edge = 22f;
-        const ubyte a = theme.mode == ThemeMode.dark ? 120 : 72;
-        dew.list.fillRect(0f, 0f, dew.width, edge, ColorRgba(0, 0, 0, a));
-        dew.list.fillRect(0f, dew.height - edge, dew.width, edge, ColorRgba(0, 0, 0, a));
-        dew.list.fillRect(0f, edge, edge, dew.height - edge * 2f, ColorRgba(0, 0, 0, a));
-        dew.list.fillRect(dew.width - edge, edge, edge, dew.height - edge * 2f, ColorRgba(0, 0, 0, a));
+        dew.list.fillRect(0f, 0f, dew.width, dew.height, theme.current.colors.backdrop);
     }
 
     private void paintAutoLoadOverlay() @safe
@@ -1384,6 +1374,7 @@ unittest
     parent.dew.resize(160, 80);
     parent.frame();
     const undimmed = sample(parentSw, 8, 8);
+    const undimmedEdge = sample(parentSw, 2, 2);
 
     setAttentionParentOverlaysForTest(true, false);
     parent.frame();
@@ -1401,9 +1392,12 @@ unittest
     assert(childPx.r == undimmed.r && childPx.g == undimmed.g && childPx.b == undimmed.b,
         "the attention child itself must stay undimmed");
 
-    setAttentionParentOverlaysForTest(false, false);
+    setAttentionParentOverlaysForTest(false, true);
     parent.frame();
     const restored = sample(parentSw, 8, 8);
     assert(restored.r == undimmed.r && restored.g == undimmed.g && restored.b == undimmed.b,
         "clearing the attention overlay restores the parent");
+    const edge = sample(parentSw, 2, 2);
+    assert(edge.r == undimmedEdge.r && edge.g == undimmedEdge.g && edge.b == undimmedEdge.b,
+        "clicking the parent must not paint a dark frame around the contents");
 }

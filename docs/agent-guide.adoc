@@ -35,7 +35,7 @@ A CLI that a person can start from a file manager wraps `main` with `dui.window.
 
 == What's new
 
-`import dui.whats_new` for `WhatsNewCards` in Settings, and `import dui.window.whats_new_window` for `showWhatsNewWindow`. The launch popup is edgeless and close-only. Card clicks open that highlight in the full release notes; nested **Open this setting** buttons keep their own hit target.
+`import dui.whats_new` for `WhatsNewCards` in Settings, and `import dui.window.whats_new_window` for `showWhatsNewWindow`. The launch popup is edgeless and close-only. Card clicks open that highlight in the full release notes; nested **Open this setting** buttons keep their own hit target. The parent dims while What's new is focused. Clicking the parent clears that dim. Do not paint an extra frame around the parent contents.
 
 == Confirmation and message windows
 

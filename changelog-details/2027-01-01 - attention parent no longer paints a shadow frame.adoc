@@ -1,0 +1,11 @@
+= 2027-01-01
+:hide-page:
+:navtree-parent: changelog.adoc
+
+== Parent stays clear after What's new loses focus
+
+What's new still dims the parent while that popup is focused. That dim is a full dark overlay, so the popup stands out.
+
+Clicking the parent clears the dim even if What's new stays open. After that click, the parent used to paint a dark band around all four edges of the window contents. That band was a shadow stand-in. It read as an extra frame around the Demo window and around the What's new page.
+
+The parent now returns to its normal paint as soon as the dim clears. Closing What's new still restores the parent.

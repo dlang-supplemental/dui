@@ -9,6 +9,21 @@ alias ChangelogRelease = WhatsNewRelease;
 
 static immutable ChangelogRelease[] demoChangelogReleases = [
     ChangelogRelease(
+        "0.8.36",
+        "Clicking the main window while What's new is open no longer draws a dark frame around the contents.",
+        "GitHub",
+        "https://github.com/dlang-supplemental/dui/releases/tag/v0.8.36",
+        [
+            ChangelogHighlight(
+                "layers",
+                "No dark frame after What's new loses focus",
+                "What's new still dims the main window while the popup is focused. Clicking the main window clears that dim. The window no longer paints a dark band around its edges.",
+                "",
+                ""
+            ),
+        ]
+    ),
+    ChangelogRelease(
         "0.8.35",
         "Confirmation and message dialogs now use a themed DUI window instead of native OS chrome.",
         "GitHub",

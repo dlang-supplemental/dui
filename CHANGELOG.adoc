@@ -4,6 +4,12 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2027-01-01
 
+=== Parent stays clear after What's new loses focus (0.8.36)
+
+* Clicking the parent while What's new is still open clears the dim. The parent no longer paints a dark band around its contents.
+* Detail: xref:changelog-details/2027-01-01 - attention parent no longer paints a shadow frame.adoc[Parent stays clear after What's new loses focus].
+* Synced `VERSION`, `DUI_VERSION`, `dub.sdl`, and `demo/dub.sdl` to `0.8.36`.
+
 === Themed confirmation windows replace native dialogs (0.8.35)
 
 * Apps can open a blocking confirmation or message window that follows DUI theme tokens and component chrome. Native `MessageBox` cannot do that. File and folder pickers stay on the OS common item dialog. The Lucide download glyph is available for install actions.

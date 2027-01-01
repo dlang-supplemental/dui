@@ -1,14 +1,12 @@
-/// Parent dim overlay and focus-aware shadow overlay for attention child windows.
+/// Parent dim overlay for attention child windows.
 ///
 /// Opening a child that should grab attention, such as What's new, dims the
 /// parent with a darkening overlay so the child stands out. Clicking the parent
 /// restores it even if the child is still open, as long as no attention child
-/// is focused. The restored parent paints an in-app shadow overlay instead of
-/// relying on expensive window-shadow compositing.
+/// is focused. Closing the child clears the dim.
 module dui.window.attention_child;
 
 private bool gDimOverlay;
-private bool gShadowOverlay;
 
 /// True when the parent should paint a darkening overlay under the attention child.
 bool attentionParentDimOverlay() @safe @nogc nothrow
@@ -16,18 +14,12 @@ bool attentionParentDimOverlay() @safe @nogc nothrow
     return gDimOverlay;
 }
 
-/// True when the parent should paint its in-app shadow overlay.
-bool attentionParentShadowOverlay() @safe @nogc nothrow
-{
-    return gShadowOverlay;
-}
-
 version (unittest)
 {
-    void setAttentionParentOverlaysForTest(bool dim, bool shadow) @safe @nogc nothrow
+    void setAttentionParentOverlaysForTest(bool dim, bool shadow = false) @safe @nogc nothrow
     {
         gDimOverlay = dim;
-        gShadowOverlay = shadow;
+        cast(void) shadow;
     }
 }
 
@@ -73,7 +65,6 @@ version (Windows)
     void endAttentionChild() @trusted nothrow
     {
         gDimOverlay = false;
-        gShadowOverlay = false;
         invalidateParent();
         unsubclassParent();
         gParent = null;
@@ -94,7 +85,6 @@ version (Windows)
     private void applyChildFocused() @trusted nothrow
     {
         gDimOverlay = true;
-        gShadowOverlay = false;
         invalidateParent();
     }
 
@@ -103,7 +93,6 @@ version (Windows)
         if (gParent is null)
             return;
         gDimOverlay = false;
-        gShadowOverlay = gChild !is null && IsWindow(gChild);
         invalidateParent();
     }
 
@@ -161,7 +150,6 @@ else
     void endAttentionChild() @safe nothrow
     {
         gDimOverlay = false;
-        gShadowOverlay = false;
     }
 
     void noteAttentionChildActivate(void* childHwnd, bool active) @safe nothrow
