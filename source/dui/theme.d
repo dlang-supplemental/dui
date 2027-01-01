@@ -346,6 +346,27 @@ ColorRgba lerpColor(ColorRgba a, ColorRgba b, float t) @safe @nogc pure nothrow
     return ColorRgba(lerpU(a.r, b.r), lerpU(a.g, b.g), lerpU(a.b, b.b), lerpU(a.a, b.a));
 }
 
+/// Quiet action-control colors: the muted secondary fill, a tint overlay,
+/// and an outline mixed toward that tint at about the secondary border contrast.
+struct TintedControlPaint
+{
+    ColorRgba bg;
+    ColorRgba border;
+    ColorRgba fg;
+}
+
+TintedControlPaint tintedControlPaint(const ref ThemeColors c, ColorRgba tint,
+    bool hovered = false, bool pressed = false) @safe @nogc pure nothrow
+{
+    auto base = pressed ? c.pressedBackground : (hovered ? c.hoverBackground : c.mutedBackground);
+    const float fillMix = pressed ? 0.32f : (hovered ? 0.26f : 0.20f);
+    TintedControlPaint p;
+    p.bg = lerpColor(base, tint, fillMix);
+    p.border = lerpColor(c.controlBorder, tint, 0.24f);
+    p.fg = c.label;
+    return p;
+}
+
 ThemeColors lerpThemeColors(ThemeColors from, ThemeColors to, float t) @safe @nogc pure nothrow
 {
     ThemeColors out_;

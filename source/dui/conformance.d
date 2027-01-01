@@ -7,7 +7,7 @@ import dew.inspect : auditLayout, LayoutIssue, LayoutIssueKind;
 import dew.layout : measureText, wrapTextLines;
 import dui.app : DuiApp;
 import dui.color : applyChromaToLuma, contrastRatio;
-import dui.theme : ButtonVariant, ChromaAccent, ChromaTarget, LabelStyle, Theme, ThemeColors, ThemeMode, ThemeTokens;
+import dui.theme : ButtonVariant, ChromaAccent, ChromaTarget, LabelStyle, Theme, ThemeColors, ThemeMode, ThemeTokens, tintedControlPaint;
 import dui.theme_paint : NodePaintHint, paintThemedTree, PaintInteractionState, SurfaceRole;
 import std.algorithm : max, min;
 import std.array : Appender, appender;
@@ -170,6 +170,10 @@ TokenPairDef[] collectThemeTokenPairs(const ref ThemeTokens tokens) @safe
         TokenPairDef("secondaryLabel on sidebarBackground", "secondaryLabel", "sidebarBackground", c.secondaryLabel, bgSide, "text", 12f, 400),
         TokenPairDef("onAccent on accent", "onAccent", "accent", c.onAccent, bgAcc, "text", 13f, 700),
         TokenPairDef("onDestructive on destructive", "onDestructive", "destructive", c.onDestructive, bgDest, "text", 13f, 700),
+        TokenPairDef("label on tinted accent control", "label", "tintedAccent", c.label,
+            blendOver(tintedControlPaint(c, c.accent).bg, bgWin), "text", 13f, 700),
+        TokenPairDef("label on tinted destructive control", "label", "tintedDestructive", c.label,
+            blendOver(tintedControlPaint(c, c.destructive).bg, bgWin), "text", 13f, 700),
         TokenPairDef("selectedText on selectedContentBackground", "selectedText", "selectedContentBackground", c.selectedText, bgSel, "text", 13f, 400),
         TokenPairDef("link on windowBackground", "link", "windowBackground", c.link, bgWin, "text", 13f, 400),
         TokenPairDef("link on cardBackground", "link", "cardBackground", c.link, bgCard, "text", 13f, 400),
@@ -260,11 +264,12 @@ private SurfaceFillResult surfaceBgFor(const ref Node n, const ref NodePaintHint
     case SurfaceRole.badge:
         return SurfaceFillResult(true, blendOver(c.mutedBackground, parentBg));
     case SurfaceRole.badgeAccent:
+        return SurfaceFillResult(true, blendOver(tintedControlPaint(c, c.accent).bg, parentBg));
     case SurfaceRole.progressFill:
     case SurfaceRole.tooltip:
         return SurfaceFillResult(true, blendOver(c.accent, parentBg));
     case SurfaceRole.badgeDestructive:
-        return SurfaceFillResult(true, blendOver(c.destructive, parentBg));
+        return SurfaceFillResult(true, blendOver(tintedControlPaint(c, c.destructive).bg, parentBg));
     case SurfaceRole.listRowSelected:
         {
             const effC = effectiveChroma(h, tokens);
@@ -334,9 +339,16 @@ private void resolveButtonColors(const ref Node n, const ref NodePaintHint h,
     final switch (variant)
     {
     case ButtonVariant.accent:
-        hasBg = true;
-        bg = c.accent;
-        fg = c.onAccent;
+        {
+            hasBg = true;
+            ColorRgba tint = c.accent;
+            const effAccent = effectiveChroma(h, tokens);
+            if (effAccent.enabled && (effAccent.targets & ChromaTarget.fill))
+                tint = applyChromaToLuma(tint, effAccent.chroma, effAccent.strength * 0.85f);
+            auto paint = tintedControlPaint(c, tint);
+            bg = paint.bg;
+            fg = paint.fg;
+        }
         break;
     case ButtonVariant.secondary:
         hasBg = true;
@@ -344,9 +356,12 @@ private void resolveButtonColors(const ref Node n, const ref NodePaintHint h,
         fg = h.selected ? c.selectedText : c.label;
         break;
     case ButtonVariant.destructive:
-        hasBg = true;
-        bg = c.destructive;
-        fg = c.onDestructive;
+        {
+            hasBg = true;
+            auto paint = tintedControlPaint(c, c.destructive);
+            bg = paint.bg;
+            fg = paint.fg;
+        }
         break;
     case ButtonVariant.plain:
         hasBg = h.selected;
@@ -375,7 +390,7 @@ private void resolveButtonColors(const ref Node n, const ref NodePaintHint h,
     {
         if (effC.targets & ChromaTarget.text)
             fg = applyChromaToLuma(fg, effC.chroma, effC.strength * 0.85f);
-        if (hasBg && (effC.targets & ChromaTarget.fill) && (variant == ButtonVariant.accent || h.selected))
+        if (hasBg && (effC.targets & ChromaTarget.fill) && h.selected && variant != ButtonVariant.accent)
             bg = applyChromaToLuma(bg, effC.chroma, effC.strength * 0.85f);
     }
     bg = blendOver(bg, parentBg);
@@ -683,11 +698,10 @@ string exportUiCheckSnapshotJson(ref DuiApp app, UiCheckSnapshotOptions opts = U
         {
             if (n.fgColorSet)
                 fg = blendOver(n.fgColor, nodeBg);
-            else if (parentSurface == SurfaceRole.badgeAccent || parentSurface == SurfaceRole.tooltip
-                || parentSurface == SurfaceRole.progressFill)
+            else if (parentSurface == SurfaceRole.badgeAccent || parentSurface == SurfaceRole.badgeDestructive)
+                fg = blendOver(tokens.colors.label, nodeBg);
+            else if (parentSurface == SurfaceRole.tooltip || parentSurface == SurfaceRole.progressFill)
                 fg = blendOver(tokens.colors.onAccent, nodeBg);
-            else if (parentSurface == SurfaceRole.badgeDestructive)
-                fg = blendOver(tokens.colors.onDestructive, nodeBg);
             else if (parentSurface == SurfaceRole.listRowSelected)
                 fg = blendOver(tokens.colors.selectedText, nodeBg);
             else if (disabled)

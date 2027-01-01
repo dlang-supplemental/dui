@@ -618,10 +618,18 @@ private void paintSurfaceRole(ref DisplayList list, ref Node n, const ref NodePa
         list.fillRoundedRect(n.x, n.y, n.w, n.h, r, c.mutedBackground);
         break;
     case SurfaceRole.badgeAccent:
-        list.fillRoundedRect(n.x, n.y, n.w, n.h, r, c.accent);
+        {
+            auto paint = tintedControlPaint(c, c.accent, hovered, pressed);
+            list.fillRoundedRect(n.x, n.y, n.w, n.h, r, paint.bg);
+            list.strokeRect(n.x, n.y, n.w, n.h, paint.border, 1, r);
+        }
         break;
     case SurfaceRole.badgeDestructive:
-        list.fillRoundedRect(n.x, n.y, n.w, n.h, r, c.destructive);
+        {
+            auto paint = tintedControlPaint(c, c.destructive, hovered, pressed);
+            list.fillRoundedRect(n.x, n.y, n.w, n.h, r, paint.bg);
+            list.strokeRect(n.x, n.y, n.w, n.h, paint.border, 1, r);
+        }
         break;
     case SurfaceRole.badgeOutline:
         list.strokeRect(n.x, n.y, n.w, n.h, c.controlBorder, 1, r);
@@ -856,10 +864,17 @@ private void paintButtonNode(ref DisplayList list, ref Node n, const ref NodePai
     final switch (variant)
     {
     case ButtonVariant.accent:
-        bg = pressed ? c.accentPressed : (hovered ? lerpColor(c.accent, c.accentPressed, 0.35f) : c.accent);
-        borderCol = c.accentPressed;
-        fg = c.onAccent;
-        drawBorder = true;
+        {
+            ColorRgba tint = c.accent;
+            const effAccent = effectiveChroma(h, tokens);
+            if (effAccent.enabled && (effAccent.targets & ChromaTarget.fill))
+                tint = applyChromaToLuma(tint, effAccent.chroma, effAccent.strength * 0.85f);
+            auto paint = tintedControlPaint(c, tint, hovered, pressed);
+            bg = paint.bg;
+            borderCol = paint.border;
+            fg = paint.fg;
+            drawBorder = true;
+        }
         break;
     case ButtonVariant.secondary:
         bg = h.selected ? c.selectedContentBackground
@@ -869,11 +884,13 @@ private void paintButtonNode(ref DisplayList list, ref Node n, const ref NodePai
         drawBorder = true;
         break;
     case ButtonVariant.destructive:
-        bg = pressed ? lerpColor(c.destructive, ColorRgba.rgb(0, 0, 0), 0.2f)
-            : (hovered ? lerpColor(c.destructive, ColorRgba.rgb(0, 0, 0), 0.1f) : c.destructive);
-        borderCol = c.destructive;
-        fg = c.onDestructive;
-        drawBorder = true;
+        {
+            auto paint = tintedControlPaint(c, c.destructive, hovered, pressed);
+            bg = paint.bg;
+            borderCol = paint.border;
+            fg = paint.fg;
+            drawBorder = true;
+        }
         break;
     case ButtonVariant.plain:
         if (h.selected)
@@ -938,14 +955,13 @@ private void paintButtonNode(ref DisplayList list, ref Node n, const ref NodePai
             borderCol = applyChromaToLuma(borderCol, effC.chroma, effC.strength * 0.85f);
         if (effC.targets & ChromaTarget.text)
             fg = applyChromaToLuma(fg, effC.chroma, effC.strength * 0.85f);
-        if (drawBg && (effC.targets & ChromaTarget.fill)
-            && (variant == ButtonVariant.accent || h.selected))
+        if (drawBg && (effC.targets & ChromaTarget.fill) && h.selected
+            && variant != ButtonVariant.accent)
             bg = applyChromaToLuma(bg, effC.chroma, effC.strength * 0.85f);
     }
 
     if (drawBg && tokens.interaction.enableElevationShadows
-        && (variant == ButtonVariant.accent || variant == ButtonVariant.destructive
-            || h.surfaceRole == SurfaceRole.card
+        && (h.surfaceRole == SurfaceRole.card
             || (variant == ButtonVariant.bordered && hovered)))
     {
         const float offY = pressed ? 1.0f : 2.0f;
@@ -1089,7 +1105,9 @@ private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList lis
             const effIc = effectiveChroma(h, tokens);
             if (effIc.enabled && (effIc.targets & ChromaTarget.icon))
                 pal.accent = applyChromaToLuma(pal.accent, effIc.chroma, effIc.strength);
-            if (h.surfaceRole == SurfaceRole.badgeAccent || h.surfaceRole == SurfaceRole.tooltip)
+            if (h.surfaceRole == SurfaceRole.badgeAccent)
+                pal.fg = c.label;
+            else if (h.surfaceRole == SurfaceRole.tooltip)
                 pal.fg = c.onAccent;
             if (closeHot)
                 pal.fg = ColorRgba.rgb(255, 255, 255);
@@ -1127,10 +1145,12 @@ private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList lis
         }
         else if (h.disabled)
             col = c.disabledLabel;
-        else if (h.surfaceRole == SurfaceRole.badgeAccent || h.surfaceRole == SurfaceRole.tooltip)
+        else if (h.surfaceRole == SurfaceRole.badgeAccent)
+            col = c.label;
+        else if (h.surfaceRole == SurfaceRole.tooltip)
             col = c.onAccent;
         else if (h.surfaceRole == SurfaceRole.badgeDestructive)
-            col = c.onDestructive;
+            col = c.label;
         else
         {
             const effTc = effectiveChroma(h, tokens);

@@ -932,10 +932,11 @@ unittest
 
     app.dew.resize(200, 80);
     app.frame();
+    const expected = tintedControlPaint(app.theme.current.colors, app.theme.current.colors.accent).bg;
     bool sawPrimary;
     foreach (ref cmd; app.dew.list.cmds)
     {
-        if (cmd.op == DrawOp.FillRoundedRect && cmd.color.r == app.theme.current.colors.accent.r)
+        if (cmd.op == DrawOp.FillRoundedRect && cmd.color == expected)
             sawPrimary = true;
     }
     assert(sawPrimary);

@@ -486,7 +486,7 @@ struct CompoundToggleStyle
     float maxWidth = 0f;
     bool showOuterBorder = true;
     bool showDividers = true;
-    /// When true, selected cell fills with `c.accent`/`c.onAccent`; when false, uses subtle selected surface + edge light.
+    /// When true, selected cell uses the tinted accent fill; when false, uses subtle selected surface + edge light.
     bool accentActiveFill = true;
     /// Draw a subtle left inset edge-light bar inside the selected segment.
     bool showSelectedEdgeBar = false;
@@ -518,13 +518,13 @@ private CustomPaintFn makeCompoundCellPainter(bool isActive, bool accentActiveFi
         const c = tokens.colors;
         ColorRgba bg;
         if (isActive)
-            bg = accentActiveFill ? c.accent : c.selectedContentBackground;
+            bg = accentActiveFill ? tintedControlPaint(c, c.accent).bg : c.selectedContentBackground;
         else
             bg = lerpColor(c.controlBackground, c.mutedBackground, 0.45f);
         list.fillCornerRoundedRect(x, y, w, h, rTL, rTR, rBR, rBL, bg);
         if (isActive && showEdgeBar && h >= 16f && w >= 16f)
         {
-            const barCol = accentActiveFill ? c.onAccent : c.focusRing;
+            const barCol = accentActiveFill ? tintedControlPaint(c, c.accent).border : c.focusRing;
             list.fillRoundedRect(x + 5f, y + 6f, 3f, h - 12f, 1.5f, barCol);
         }
     };

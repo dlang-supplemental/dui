@@ -1,0 +1,9 @@
+= 2027-01-01
+
+== Tinted action buttons
+
+Accent and destructive buttons start from the same muted fill and quiet outline as a secondary button. A modest tint of the accent or destructive color is mixed into that fill, and the outline is mixed toward the same tint. The label keeps the normal label color.
+
+In dark mode the previous accent button filled with a near-white block and near-black text. The tinted button stays close to the surrounding surface and still reads as the primary action because the fill and outline carry the accent and the label stays bold.
+
+Accent icon buttons, accent badges, selected chips, and segment cells that used a solid accent fill use the same tinted paint. Meters, sliders, checkboxes, and tooltips still use the solid accent token.

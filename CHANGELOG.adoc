@@ -4,6 +4,13 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2027-01-01
 
+=== Tinted action buttons (0.8.19)
+
+* Accent and destructive buttons keep the quiet secondary fill and pick up a color tint on the fill and the outline. Label text stays the normal label color, so dark mode no longer inverts those buttons to a near-white block.
+* Accent badges, selected chips, and accent-filled segment cells use the same tinted fill.
+* Detail: xref:changelog-details/2027-01-01 - tinted action buttons.adoc[Tinted action buttons].
+* Synced `VERSION`, `DUI_VERSION`, `dub.sdl`, and `demo/dub.sdl` to `0.8.19`.
+
 === File-manager notice stays after the command (0.8.18)
 
 * The detached notice does not inherit the command's standard handles, so a redirected caller is not held open until the window closes.
