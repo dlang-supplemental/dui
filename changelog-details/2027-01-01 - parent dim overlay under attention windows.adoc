@@ -1,0 +1,9 @@
+= 2027-01-01
+:hide-page:
+:navtree-parent: changelog.adoc
+
+== Parent dim overlay under attention windows
+
+Opening an attention child such as What's new should make the parent recede so the focused window has contrast. The parent was made translucent instead, which faded the whole window rather than darkening it.
+
+The parent now paints a darkening overlay across the window while the attention child is focused. The child itself stays undimmed. Clicking the parent clears that overlay even if the child is still open, and the restored parent paints the in-app shadow overlay. Closing the child clears both overlays.

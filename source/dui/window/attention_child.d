@@ -1,10 +1,35 @@
-/// Parent fade and focus-aware shadow overlay for attention child windows.
+/// Parent dim overlay and focus-aware shadow overlay for attention child windows.
 ///
-/// Opening a child that should grab attention, such as What's new, fades the
-/// parent. Clicking the parent restores it even if the child is still open,
-/// as long as no attention child is focused. The restored parent paints an
-/// in-app shadow overlay instead of relying on expensive window-shadow compositing.
+/// Opening a child that should grab attention, such as What's new, dims the
+/// parent with a darkening overlay so the child stands out. Clicking the parent
+/// restores it even if the child is still open, as long as no attention child
+/// is focused. The restored parent paints an in-app shadow overlay instead of
+/// relying on expensive window-shadow compositing.
 module dui.window.attention_child;
+
+private bool gDimOverlay;
+private bool gShadowOverlay;
+
+/// True when the parent should paint a darkening overlay under the attention child.
+bool attentionParentDimOverlay() @safe @nogc nothrow
+{
+    return gDimOverlay;
+}
+
+/// True when the parent should paint its in-app shadow overlay.
+bool attentionParentShadowOverlay() @safe @nogc nothrow
+{
+    return gShadowOverlay;
+}
+
+version (unittest)
+{
+    void setAttentionParentOverlaysForTest(bool dim, bool shadow) @safe @nogc nothrow
+    {
+        gDimOverlay = dim;
+        gShadowOverlay = shadow;
+    }
+}
 
 version (Windows)
 {
@@ -12,18 +37,13 @@ version (Windows)
 
     pragma(lib, "user32");
 
-    private enum int GWL_EXSTYLE_ = -20;
     private enum int GWLP_WNDPROC_ = -4;
-    private enum DWORD WS_EX_LAYERED_ = 0x00080000;
-    private enum DWORD LWA_ALPHA_ = 0x00000002;
-    private enum ubyte parentFadeAlpha = 168;
     private enum UINT WM_NCLBUTTONDOWN_ = 0x00A1;
 
     private alias WndProcFn = extern (Windows) LRESULT function(HWND, UINT, WPARAM, LPARAM) nothrow;
 
     private extern (Windows) nothrow @nogc
     {
-        BOOL SetLayeredWindowAttributes(HWND, COLORREF, BYTE, DWORD);
         HWND GetForegroundWindow();
         BOOL IsWindow(HWND);
         LONG_PTR GetWindowLongPtrW(HWND, int);
@@ -34,18 +54,8 @@ version (Windows)
     private HWND gParent;
     private HWND gChild;
     private WndProcFn gPrevParentProc;
-    private bool gParentFaded;
-    private bool gShadowOverlay;
-    private int gPrevExStyle;
-    private bool gHavePrevExStyle;
 
-    /// True when the parent should paint its in-app shadow overlay.
-    bool attentionParentShadowOverlay() @safe @nogc nothrow
-    {
-        return gShadowOverlay;
-    }
-
-    /// Fade the parent while `child` is the attention window.
+    /// Dim the parent while `child` is the attention window.
     void beginAttentionChild(void* parentHwnd, void* childHwnd) @trusted nothrow
     {
         endAttentionChild();
@@ -62,12 +72,12 @@ version (Windows)
     /// Restore the parent after the attention child closes.
     void endAttentionChild() @trusted nothrow
     {
-        restoreParentChrome();
+        gDimOverlay = false;
+        gShadowOverlay = false;
+        invalidateParent();
         unsubclassParent();
         gParent = null;
         gChild = null;
-        gShadowOverlay = false;
-        gParentFaded = false;
     }
 
     /// Child gained or lost focus.
@@ -83,57 +93,18 @@ version (Windows)
 
     private void applyChildFocused() @trusted nothrow
     {
-        fadeParent(true);
+        gDimOverlay = true;
         gShadowOverlay = false;
         invalidateParent();
-    }
-
-    private void applyParentFocusedIfChildUnfocused() @trusted nothrow
-    {
-        if (gParent is null)
-            return;
-        auto fg = GetForegroundWindow();
-        if (gChild !is null && IsWindow(gChild) && fg is gChild)
-            return;
-        applyParentFocused();
     }
 
     private void applyParentFocused() @trusted nothrow
     {
         if (gParent is null)
             return;
-        fadeParent(false);
+        gDimOverlay = false;
         gShadowOverlay = gChild !is null && IsWindow(gChild);
         invalidateParent();
-    }
-
-    private void fadeParent(bool fade) @trusted nothrow
-    {
-        if (gParent is null || !IsWindow(gParent))
-            return;
-        if (fade == gParentFaded)
-            return;
-        if (fade)
-        {
-            gPrevExStyle = GetWindowLongW(gParent, GWL_EXSTYLE_);
-            gHavePrevExStyle = true;
-            SetWindowLongW(gParent, GWL_EXSTYLE_, gPrevExStyle | WS_EX_LAYERED_);
-            SetLayeredWindowAttributes(gParent, 0, parentFadeAlpha, LWA_ALPHA_);
-            gParentFaded = true;
-        }
-        else
-            restoreParentChrome();
-    }
-
-    private void restoreParentChrome() @trusted nothrow
-    {
-        if (gParent is null || !IsWindow(gParent) || !gParentFaded)
-            return;
-        SetLayeredWindowAttributes(gParent, 0, 255, LWA_ALPHA_);
-        if (gHavePrevExStyle)
-            SetWindowLongW(gParent, GWL_EXSTYLE_, gPrevExStyle);
-        gParentFaded = false;
-        gHavePrevExStyle = false;
     }
 
     private void invalidateParent() @trusted nothrow
@@ -183,17 +154,14 @@ version (Windows)
 }
 else
 {
-    bool attentionParentShadowOverlay() @safe @nogc nothrow
-    {
-        return false;
-    }
-
     void beginAttentionChild(void* parentHwnd, void* childHwnd) @safe nothrow
     {
     }
 
     void endAttentionChild() @safe nothrow
     {
+        gDimOverlay = false;
+        gShadowOverlay = false;
     }
 
     void noteAttentionChildActivate(void* childHwnd, bool active) @safe nothrow

@@ -19,7 +19,7 @@ import dui.text_edit : TextEditState;
 import dui.theme;
 import dui.theme_paint;
 import dui.window.parent_theme;
-import dui.window.attention_child : attentionParentShadowOverlay;
+import dui.window.attention_child : attentionParentDimOverlay, attentionParentShadowOverlay;
 import dew.isolate.renderer : publishRendererFrame;
 import dew.isolate.launch : isolateRendererActive;
 
@@ -540,7 +540,7 @@ struct DuiApp
         if (overlays.isOpen() && buildOverlay !is null)
             overlays.renderOverlay(buildOverlay, dew.width, dew.height, dew.list, theme.current, interaction);
         paintAutoLoadOverlay();
-        paintAttentionShadowOverlay();
+        paintAttentionParentOverlays();
         tooltips.paint(dew.list, theme.current, dew.width, dew.height);
         if (inspectorEnabled)
         {
@@ -588,9 +588,17 @@ struct DuiApp
         }
     }
 
-    private void paintAttentionShadowOverlay() @safe
+    private void paintAttentionParentOverlays() @safe
     {
-        if (!attentionParentShadowOverlay() || dew.width < 8f || dew.height < 8f)
+        // Helper windows follow the parent theme and must stay undimmed.
+        if (followsParentTheme || dew.width < 8f || dew.height < 8f)
+            return;
+        if (attentionParentDimOverlay())
+        {
+            dew.list.fillRect(0f, 0f, dew.width, dew.height, theme.current.colors.backdrop);
+            return;
+        }
+        if (!attentionParentShadowOverlay())
             return;
         const float edge = 22f;
         const ubyte a = theme.mode == ThemeMode.dark ? 120 : 72;
@@ -1355,4 +1363,47 @@ unittest
     assert(child.theme.current.colors.windowBackground.r == parent.theme.current.colors.windowBackground.r);
 
     setActiveThemePublishEnabled(true);
+}
+
+unittest
+{
+    import dew.backend.software : SoftwareBackend;
+    import dui.theme : ThemeMode;
+    import dui.window.attention_child : setAttentionParentOverlaysForTest;
+
+    ColorRgba sample(SoftwareBackend sw, int px, int py)
+    {
+        const size_t off = (cast(size_t) py * sw.width + cast(size_t) px) * 4;
+        return ColorRgba(sw.pixels[off], sw.pixels[off + 1], sw.pixels[off + 2], sw.pixels[off + 3]);
+    }
+
+    auto parentSw = new SoftwareBackend(160, 80);
+    DuiApp parent;
+    parent.theme.reset(ThemeMode.dark);
+    parent.init((ref UiBuilder ui) => Text("Parent"), parentSw);
+    parent.dew.resize(160, 80);
+    parent.frame();
+    const undimmed = sample(parentSw, 8, 8);
+
+    setAttentionParentOverlaysForTest(true, false);
+    parent.frame();
+    const dimmed = sample(parentSw, 8, 8);
+    assert(dimmed.r < undimmed.r && dimmed.g < undimmed.g && dimmed.b < undimmed.b,
+        "attention child should dim the parent with a darkening overlay");
+
+    auto childSw = new SoftwareBackend(160, 80);
+    DuiApp child;
+    child.followParentTheme();
+    child.init((ref UiBuilder ui) => Text("Child"), childSw);
+    child.dew.resize(160, 80);
+    child.frame();
+    const childPx = sample(childSw, 8, 8);
+    assert(childPx.r == undimmed.r && childPx.g == undimmed.g && childPx.b == undimmed.b,
+        "the attention child itself must stay undimmed");
+
+    setAttentionParentOverlaysForTest(false, false);
+    parent.frame();
+    const restored = sample(parentSw, 8, 8);
+    assert(restored.r == undimmed.r && restored.g == undimmed.g && restored.b == undimmed.b,
+        "clearing the attention overlay restores the parent");
 }

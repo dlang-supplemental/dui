@@ -4,6 +4,12 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2027-01-01
 
+=== Parent dim overlay under attention windows (0.8.33)
+
+* Opening What's new dims the parent with a darkening overlay so the focused child stands out. Clicking the parent clears the dim even if What's new is still open, and paints the shadow overlay.
+* Detail: xref:changelog-details/2027-01-01 - parent dim overlay under attention windows.adoc[Parent dim overlay under attention windows].
+* Synced `VERSION`, `DUI_VERSION`, `dub.sdl`, and `demo/dub.sdl` to `0.8.33`.
+
 === Alert accent stays inside the rounded card (0.8.32)
 
 * Alert cards and flush edge accents draw a strip that already follows the rounded corner, so the left bar stays inside the card on hosts that clip only to a rectangle.

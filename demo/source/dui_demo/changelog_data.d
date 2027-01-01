@@ -9,6 +9,21 @@ alias ChangelogRelease = WhatsNewRelease;
 
 static immutable ChangelogRelease[] demoChangelogReleases = [
     ChangelogRelease(
+        "0.8.33",
+        "What's new dims the parent with a dark overlay while it is focused.",
+        "GitHub",
+        "https://github.com/dlang-supplemental/dui/releases/tag/v0.8.33",
+        [
+            ChangelogHighlight(
+                "layers",
+                "Parent dims under What's new",
+                "The main window darkens while What's new is focused, so the popup stands out. Clicking the parent clears the dim even if What's new is still open.",
+                "",
+                ""
+            ),
+        ]
+    ),
+    ChangelogRelease(
         "0.8.32",
         "Alert cards keep the left accent bar inside the rounded card.",
         "GitHub",
