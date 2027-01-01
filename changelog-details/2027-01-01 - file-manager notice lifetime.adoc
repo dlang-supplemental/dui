@@ -7,3 +7,5 @@ A command started from a file manager can exit while its notice stays open. `run
 A service started the same way shows the notice in that separate process. Closing the notice leaves the service running. When the service exits, the notice stays open with the output frozen.
 
 The output area scrolls. Close is on the right of a bottom bar. The window follows the system light or dark theme and has no theme control.
+
+The notice process does not inherit the command's standard streams. A caller that redirected output is not kept waiting until the window closes.

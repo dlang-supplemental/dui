@@ -413,14 +413,76 @@ private bool spawnCliLaunchNotice(CliLaunchSpec spec, string output, int exitCod
     try
     {
         write(payloadPath, encodeCliLaunchNoticePayload(payload));
-        spawnProcess([thisExePath(), cliLaunchNoticeFlag, payloadPath], null,
-            Config.detached | Config.suppressConsole);
+        // Do not inherit the caller's pipes. A redirected reader would otherwise
+        // wait until the notice window closes.
+        version (Windows)
+            auto sink = File("NUL", "wb");
+        else
+            auto sink = File("/dev/null", "wb");
+        version (Windows)
+            auto source = File("NUL", "rb");
+        else
+            auto source = File("/dev/null", "rb");
+        version (Windows)
+        {
+            // CreateProcess inherits every inheritable handle. A redirected
+            // stdout pipe would otherwise stay open until the notice closes.
+            auto saved = detachParentStdHandles();
+            scope (exit) restoreParentStdHandles(saved);
+            spawnProcess([thisExePath(), cliLaunchNoticeFlag, payloadPath], source, sink, sink, null,
+                Config.detached | Config.suppressConsole);
+        }
+        else
+        {
+            spawnProcess([thisExePath(), cliLaunchNoticeFlag, payloadPath], source, sink, sink, null,
+                Config.detached | Config.suppressConsole);
+        }
         return true;
     }
     catch (Exception)
     {
         removeQuiet(payloadPath);
         return false;
+    }
+}
+
+version (Windows)
+{
+    private struct StdHandleInherit
+    {
+        import core.sys.windows.windows : HANDLE;
+        HANDLE[3] handles;
+        uint[3] flags;
+    }
+
+    private StdHandleInherit detachParentStdHandles() @trusted nothrow
+    {
+        import core.sys.windows.windows;
+        StdHandleInherit saved;
+        saved.handles[0] = GetStdHandle(STD_INPUT_HANDLE);
+        saved.handles[1] = GetStdHandle(STD_OUTPUT_HANDLE);
+        saved.handles[2] = GetStdHandle(STD_ERROR_HANDLE);
+        foreach (i, h; saved.handles)
+        {
+            DWORD flags = 0;
+            if (h !is null && h != INVALID_HANDLE_VALUE && GetHandleInformation(h, &flags))
+            {
+                saved.flags[i] = flags;
+                if (flags & HANDLE_FLAG_INHERIT)
+                    SetHandleInformation(h, HANDLE_FLAG_INHERIT, 0);
+            }
+        }
+        return saved;
+    }
+
+    private void restoreParentStdHandles(StdHandleInherit saved) @trusted nothrow
+    {
+        import core.sys.windows.windows;
+        foreach (i, h; saved.handles)
+        {
+            if (h !is null && h != INVALID_HANDLE_VALUE && (saved.flags[i] & HANDLE_FLAG_INHERIT))
+                SetHandleInformation(h, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT);
+        }
     }
 }
 
