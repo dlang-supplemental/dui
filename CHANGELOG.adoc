@@ -9,6 +9,7 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 * Added `dui.window.process_split` so a GUI process can run as the thin host or as the renderer.
 * `DuiApp.frame` publishes the last frame when this process is the renderer.
 * Depends on `dew` `~>0.1.29`.
+* Bumped `demo/dub.sdl` `dew` requirement to `~>0.1.29` to match `dui`.
 
 === Clamp ScrollView bounds, fix anchored scroll restore, and add conformance snapshot adapter (0.8.12)
 

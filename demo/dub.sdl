@@ -13,7 +13,7 @@ stringImportPaths ".." "." "assets/icons"
 copyFiles "assets/icons/dui-demo.ico"
 
 dependency "dui" path=".."
-dependency "dew" version="~>0.1.28"
+dependency "dew" version="~>0.1.29"
 dependency "tgc" version="~>0.2.0"
 dependency "app-essentials" version="~>0.2.0"
 
