@@ -4,6 +4,12 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2027-01-01
 
+=== Alert accent stays inside the rounded card (0.8.32)
+
+* Alert cards and flush edge accents draw a strip that already follows the rounded corner, so the left bar stays inside the card on hosts that clip only to a rectangle.
+* Detail: xref:changelog-details/2027-01-01 - alert accent stays inside the rounded card.adoc[Alert accent stays inside the rounded card].
+* Synced `VERSION`, `DUI_VERSION`, `dub.sdl`, and `demo/dub.sdl` to `0.8.32`.
+
 === What's new bars, demo resize, compact rail marks (0.8.31)
 
 * What's new hero cards paint the accent bar under the card instead of a left pill. DUI Demo's left panel has a drag resize bar. Compact sidebar icons show the selection mark under the icon.

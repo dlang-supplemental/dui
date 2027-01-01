@@ -8,6 +8,7 @@ import dui.ink : emitBlurredRoundedRect, emitRoundedClipPush, InkController, ink
 import dui.text_edit;
 import dui.theme;
 import std.algorithm : max, min;
+import std.math : PI, atan2, ceil, cos, fabs, sin, sqrt, tan;
 
 /// Semantic surface role for containers, panels, badges, tabs, list rows, and overlays.
 enum SurfaceRole : ubyte
@@ -469,24 +470,8 @@ private void paintEdgeAccent(ref DisplayList list, const ref Node n, const ref N
 
     if (inset <= 0.5f)
     {
-        // Edge-touching mode: already inside emitRoundedClipPush so simple fillRect clips cleanly to corners.
-        final switch (st.edge)
-        {
-        case AccentEdge.none:
-            break;
-        case AccentEdge.left:
-            list.fillRect(n.x, n.y, t, n.h, col);
-            break;
-        case AccentEdge.right:
-            list.fillRect(n.x + n.w - t, n.y, t, n.h, col);
-            break;
-        case AccentEdge.top:
-            list.fillRect(n.x, n.y, n.w, t, col);
-            break;
-        case AccentEdge.bottom:
-            list.fillRect(n.x, n.y + n.h - t, n.w, t, col);
-            break;
-        }
+        // Stay inside the rounded card even when the host clip is only a rectangle.
+        emitContainedFlushAccent(list, n, r, t, st.edge, col);
         return;
     }
 
@@ -530,6 +515,194 @@ void paintThemedTree(ref NodeStore store, NodeId root, ref DisplayList list,
     paintThemedNode(store, root, list, tokens, hints, interaction);
 }
 
+/// Append a circular arc from `a0` to `a1` (radians, y-down) as cubic segments.
+private void emitArc(ref DisplayList list, float cx, float cy, float r, float a0, float a1) @safe nothrow
+{
+    float delta = a1 - a0;
+    while (delta <= -PI)
+        delta += 2f * PI;
+    while (delta > PI)
+        delta -= 2f * PI;
+    int steps = cast(int) ceil(fabs(delta) / (PI * 0.5f));
+    if (steps < 1)
+        steps = 1;
+    const float step = delta / steps;
+    float a = a0;
+    foreach (_; 0 .. steps)
+    {
+        const float aNext = a + step;
+        const float k = (4f / 3f) * tan(step * 0.25f);
+        const float x0 = cx + r * cos(a);
+        const float y0 = cy + r * sin(a);
+        const float x1 = cx + r * cos(aNext);
+        const float y1 = cy + r * sin(aNext);
+        list.pathCubicTo(
+            x0 - k * r * sin(a), y0 + k * r * cos(a),
+            x1 + k * r * sin(aNext), y1 - k * r * cos(aNext),
+            x1, y1);
+        a = aNext;
+    }
+}
+
+/// Flush edge strip that stays inside a rounded card, even when the host
+/// applies only a rectangular clip. The strip follows the card's outer corners.
+private void emitContainedFlushAccent(ref DisplayList list, const ref Node n,
+    float rad, float bar, AccentEdge edge, ColorRgba accent) @safe nothrow
+{
+    if (edge == AccentEdge.none || n.w <= 2f || n.h <= 2f || bar <= 0f)
+        return;
+    const float r = max(0f, min(rad, min(n.w, n.h) * 0.5f));
+    const bool vertical = edge == AccentEdge.left || edge == AccentEdge.right;
+    const float b = min(bar, vertical ? n.w : n.h);
+    if (r <= 0.5f)
+    {
+        final switch (edge)
+        {
+        case AccentEdge.none:
+            break;
+        case AccentEdge.left:
+            list.fillRect(n.x, n.y, b, n.h, accent);
+            break;
+        case AccentEdge.right:
+            list.fillRect(n.x + n.w - b, n.y, b, n.h, accent);
+            break;
+        case AccentEdge.top:
+            list.fillRect(n.x, n.y, n.w, b, accent);
+            break;
+        case AccentEdge.bottom:
+            list.fillRect(n.x, n.y + n.h - b, n.w, b, accent);
+            break;
+        }
+        return;
+    }
+
+    const float x = n.x;
+    const float y = n.y;
+    const float w = n.w;
+    const float h = n.h;
+    list.pathBegin();
+    final switch (edge)
+    {
+    case AccentEdge.none:
+        break;
+    case AccentEdge.left:
+        if (b >= r)
+        {
+            list.pathMoveTo(x + b, y);
+            list.pathLineTo(x + b, y + h);
+            list.pathLineTo(x + r, y + h);
+            emitArc(list, x + r, y + h - r, r, PI * 0.5f, PI);
+            list.pathLineTo(x, y + r);
+            emitArc(list, x + r, y + r, r, PI, PI * 1.5f);
+            list.pathLineTo(x + b, y);
+        }
+        else
+        {
+            const float dy = sqrt(max(0f, r * r - (r - b) * (r - b)));
+            const float yTop = y + r - dy;
+            const float yBot = y + h - r + dy;
+            float aBot = atan2(yBot - (y + h - r), (x + b) - (x + r));
+            float aTop = atan2(yTop - (y + r), (x + b) - (x + r));
+            if (aBot < 0f)
+                aBot += 2f * PI;
+            if (aTop < 0f)
+                aTop += 2f * PI;
+            list.pathMoveTo(x + b, yTop);
+            list.pathLineTo(x + b, yBot);
+            emitArc(list, x + r, y + h - r, r, aBot, PI);
+            list.pathLineTo(x, y + r);
+            emitArc(list, x + r, y + r, r, PI, aTop);
+        }
+        break;
+    case AccentEdge.right:
+        if (b >= r)
+        {
+            list.pathMoveTo(x + w - b, y);
+            list.pathLineTo(x + w - r, y);
+            emitArc(list, x + w - r, y + r, r, -PI * 0.5f, 0f);
+            list.pathLineTo(x + w, y + h - r);
+            emitArc(list, x + w - r, y + h - r, r, 0f, PI * 0.5f);
+            list.pathLineTo(x + w - b, y + h);
+            list.pathLineTo(x + w - b, y);
+        }
+        else
+        {
+            const float dy = sqrt(max(0f, r * r - (r - b) * (r - b)));
+            const float yTop = y + r - dy;
+            const float yBot = y + h - r + dy;
+            const float aTop = atan2(yTop - (y + r), (x + w - b) - (x + w - r));
+            const float aBot = atan2(yBot - (y + h - r), (x + w - b) - (x + w - r));
+            list.pathMoveTo(x + w - b, yTop);
+            list.pathLineTo(x + w - b, yBot);
+            emitArc(list, x + w - r, y + h - r, r, aBot, 0f);
+            list.pathLineTo(x + w, y + r);
+            emitArc(list, x + w - r, y + r, r, 0f, aTop);
+        }
+        break;
+    case AccentEdge.top:
+        if (b >= r)
+        {
+            list.pathMoveTo(x, y + b);
+            list.pathLineTo(x, y + r);
+            emitArc(list, x + r, y + r, r, PI, PI * 1.5f);
+            list.pathLineTo(x + w - r, y);
+            emitArc(list, x + w - r, y + r, r, -PI * 0.5f, 0f);
+            list.pathLineTo(x + w, y + b);
+            list.pathLineTo(x, y + b);
+        }
+        else
+        {
+            const float dx = sqrt(max(0f, r * r - (r - b) * (r - b)));
+            const float xLeft = x + r - dx;
+            const float xRight = x + w - r + dx;
+            const float aLeft = atan2((y + b) - (y + r), xLeft - (x + r));
+            const float aRight = atan2((y + b) - (y + r), xRight - (x + w - r));
+            list.pathMoveTo(xLeft, y + b);
+            list.pathLineTo(xRight, y + b);
+            emitArc(list, x + w - r, y + r, r, aRight, -PI * 0.5f);
+            list.pathLineTo(x + r, y);
+            emitArc(list, x + r, y + r, r, -PI * 0.5f, aLeft);
+        }
+        break;
+    case AccentEdge.bottom:
+        if (b >= r)
+        {
+            list.pathMoveTo(x, y + h - b);
+            list.pathLineTo(x + w, y + h - b);
+            list.pathLineTo(x + w, y + h - r);
+            emitArc(list, x + w - r, y + h - r, r, 0f, PI * 0.5f);
+            list.pathLineTo(x + r, y + h);
+            emitArc(list, x + r, y + h - r, r, PI * 0.5f, PI);
+            list.pathLineTo(x, y + h - b);
+        }
+        else
+        {
+            const float dx = sqrt(max(0f, r * r - (r - b) * (r - b)));
+            const float xLeft = x + r - dx;
+            const float xRight = x + w - r + dx;
+            float aLeft = atan2((y + h - b) - (y + h - r), xLeft - (x + r));
+            float aRight = atan2((y + h - b) - (y + h - r), xRight - (x + w - r));
+            if (aLeft < 0f)
+                aLeft += 2f * PI;
+            list.pathMoveTo(xLeft, y + h - b);
+            list.pathLineTo(xRight, y + h - b);
+            emitArc(list, x + w - r, y + h - r, r, aRight, PI * 0.5f);
+            list.pathLineTo(x + r, y + h);
+            emitArc(list, x + r, y + h - r, r, PI * 0.5f, aLeft);
+        }
+        break;
+    }
+    list.pathClose();
+    list.pathFill(accent);
+}
+
+/// Left accent strip used by alert surfaces.
+private void emitContainedLeftAccent(ref DisplayList list, const ref Node n,
+    float rad, float bar, ColorRgba accent) @safe nothrow
+{
+    emitContainedFlushAccent(list, n, rad, bar, AccentEdge.left, accent);
+}
+
 private void paintAlertSurface(ref DisplayList list, const ref Node n, const ref NodePaintHint h,
     const ref ThemeMetrics m, ColorRgba bg, ColorRgba accent) @safe nothrow
 {
@@ -538,7 +711,7 @@ private void paintAlertSurface(ref DisplayList list, const ref Node n, const ref
     if (n.w > 2f && n.h > 2f)
     {
         emitRoundedClipPush(list, n.x, n.y, n.w, n.h, rad);
-        list.fillRect(n.x, n.y, 4f, n.h, accent);
+        emitContainedLeftAccent(list, n, rad, 4f, accent);
         list.clipPop();
     }
     list.strokeRect(n.x, n.y, n.w, n.h, accent, 1, rad);
@@ -1746,4 +1919,56 @@ unittest
     }
     assert(sawLeftPill);
     assert(sawUnderMark);
+}
+
+unittest
+{
+    import dew.backend.software : SoftwareBackend;
+
+    const bg = ColorRgba.rgb(20, 20, 24);
+    const accent = ColorRgba.rgb(234, 179, 8);
+    Node card;
+    card.x = 12;
+    card.y = 12;
+    card.w = 140;
+    card.h = 56;
+
+    ColorRgba sample(SoftwareBackend sw, int px, int py)
+    {
+        const size_t off = (cast(size_t) py * sw.width + cast(size_t) px) * 4;
+        return ColorRgba(sw.pixels[off], sw.pixels[off + 1], sw.pixels[off + 2], sw.pixels[off + 3]);
+    }
+
+    void paintEdge(AccentEdge edge, SoftwareBackend sw)
+    {
+        DisplayList list;
+        list.hasClearColor = true;
+        list.clearColor = bg;
+        emitContainedFlushAccent(list, card, 10f, 4f, edge, accent);
+        sw.present(list, sw.width, sw.height);
+    }
+
+    auto sw = new SoftwareBackend(180, 90);
+    paintEdge(AccentEdge.left, sw);
+    const pLeftCorner = sample(sw, 12, 12);
+    const pLeftSpill = sample(sw, 12, 15);
+    const pLeftBar = sample(sw, 13, 40);
+    assert(pLeftCorner.r == bg.r && pLeftCorner.g == bg.g && pLeftCorner.b == bg.b,
+        "left accent must stay inside the rounded top-left corner without a rounded clip");
+    assert(pLeftSpill.r == bg.r && pLeftSpill.g == bg.g && pLeftSpill.b == bg.b,
+        "left accent must not paint the square corner outside the card");
+    assert(pLeftBar.r == accent.r && pLeftBar.g == accent.g && pLeftBar.b == accent.b,
+        "left accent must still paint the inner card edge");
+
+    paintEdge(AccentEdge.right, sw);
+    assert(sample(sw, 151, 12).r == bg.r, "right accent must stay inside the rounded top-right corner");
+    assert(sample(sw, 150, 40).r == accent.r, "right accent must paint the inner card edge");
+
+    paintEdge(AccentEdge.top, sw);
+    assert(sample(sw, 12, 12).r == bg.r, "top accent must stay inside the rounded top-left corner");
+    assert(sample(sw, 80, 13).g == accent.g, "top accent must paint the inner card edge");
+
+    paintEdge(AccentEdge.bottom, sw);
+    assert(sample(sw, 12, 67).r == bg.r, "bottom accent must stay inside the rounded bottom-left corner");
+    assert(sample(sw, 80, 66).g == accent.g, "bottom accent must paint the inner card edge");
 }

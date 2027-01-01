@@ -593,4 +593,25 @@ unittest
         "Alert left bar must not bleed outside rounded corner at (cardX, cardY + 3)");
     assert(pInsideBar.r == accentCol.r && pInsideBar.g == accentCol.g && pInsideBar.b == accentCol.b,
         "Alert left accent bar must render inside the card edge");
+
+    // Hosts such as PkgPublish apply ClipPush as a rectangle and ignore cornerRadius.
+    foreach (ref cmd; clipApp.dew.list.cmds)
+        if (cmd.op == DrawOp.ClipPush)
+            cmd.cornerRadius = 0;
+    auto swRect = new SoftwareBackend(260, 120);
+    swRect.present(clipApp.dew.list, 260, 120);
+    ColorRgba sampleRect(int px, int py)
+    {
+        const size_t off = (cast(size_t) py * 260 + cast(size_t) px) * 4;
+        return ColorRgba(swRect.pixels[off], swRect.pixels[off + 1], swRect.pixels[off + 2], swRect.pixels[off + 3]);
+    }
+    const pRectCorner = sampleRect(cardX, cardY);
+    const pRectSpill = sampleRect(cardX, cardY + 3);
+    const pRectBar = sampleRect(cardX + 1, cardMidY);
+    assert(pRectCorner.r == bgCol.r && pRectCorner.g == bgCol.g && pRectCorner.b == bgCol.b,
+        "Alert top-left corner must stay clear when the host clip is rectangular");
+    assert(pRectSpill.r == bgCol.r && pRectSpill.g == bgCol.g && pRectSpill.b == bgCol.b,
+        "Alert left bar must stay inside the rounded corner when the host clip is rectangular");
+    assert(pRectBar.r == accentCol.r && pRectBar.g == accentCol.g && pRectBar.b == accentCol.b,
+        "Alert left accent bar must still render inside the card when the host clip is rectangular");
 }

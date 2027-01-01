@@ -9,6 +9,21 @@ alias ChangelogRelease = WhatsNewRelease;
 
 static immutable ChangelogRelease[] demoChangelogReleases = [
     ChangelogRelease(
+        "0.8.32",
+        "Alert cards keep the left accent bar inside the rounded card.",
+        "GitHub",
+        "https://github.com/dlang-supplemental/dui/releases/tag/v0.8.32",
+        [
+            ChangelogHighlight(
+                "square",
+                "Alert accent stays inside the card",
+                "The bold left bar on alert cards follows the rounded corner instead of sticking out past the card edge.",
+                "",
+                ""
+            ),
+        ]
+    ),
+    ChangelogRelease(
         "0.8.31",
         "What's new marks the hero under the card, the demo sidebar can be resized, and compact icons mark selection underneath.",
         "GitHub",

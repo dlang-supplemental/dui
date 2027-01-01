@@ -1,0 +1,9 @@
+= 2027-01-01
+:hide-page:
+:navtree-parent: changelog.adoc
+
+== Alert accent stays inside the rounded card
+
+Alert cards used to paint a full-height left bar and rely on a rounded clip to keep that bar inside the card. Hosts that apply `ClipPush` as a rectangle ignored the corner radius, so the bar stuck out past the rounded corners.
+
+The left accent, and the other flush edge accents, now follow the card's rounded outline in the path itself. The rounded clip remains as extra containment. A regression check rasterizes the alert with rectangular clips and confirms the corner pixels stay clear.
