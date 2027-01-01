@@ -14,6 +14,7 @@ public import dew;
 public import dui.anim;
 public import dui.app;
 public import dui.caret;
+public import dui.cli_launch;
 public import dui.clipboard;
 public import dui.color;
 public import dui.conformance;

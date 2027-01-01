@@ -1,0 +1,13 @@
+= 2027-01-01
+
+== File-manager CLI notice
+
+`dui.cli_launch` detects a command started from a file manager: the process owns the console, and stdout is that console rather than a pipe. A windowed binary with no stdout, started by a file manager, counts too. `runCliWithLaunchWindow` then captures what the command printed and `showCliLaunchWindow` shows a small DUI window with a plain explanation and that output.
+
+`runServiceWithLaunchWindow` is for a service. The notice opens while the service runs, and closing the notice leaves the service running.
+
+`dui-cli-notice` shows the same window for a CLI written in another language. `--probe` reports whether that helper process was started from a file manager. The calling CLI still has to detect its own launch, because the helper's parent is the CLI.
+
+When the tool has a separate window, the notice names that window title and tells the person to look for it in the launcher. The notice has no button that opens the GUI.
+
+A launch from a terminal, a pipe, or CI keeps the usual console output.

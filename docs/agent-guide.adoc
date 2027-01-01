@@ -29,6 +29,10 @@ auto defaults = loadAndApplyDuiEngineDefaults(app);
   * `OverscrollModel.appleRubberBand`: UIKit-style resistance curve + critically damped spring (`ω=18, ζ=1`).
   * `OverscrollModel.androidStretch`: `EdgeEffect`-style exponential pull + fast settle (`ω=22, ζ=1`).
 
+== File-manager CLI notice
+
+A CLI that a person can start from a file manager wraps `main` with `dui.window.cli_launch_window.runCliWithLaunchWindow`. A service uses `runServiceWithLaunchWindow`. The window shows a plain explanation and the command output. When the tool has a separate GUI, pass that window title as `designatedGuiTitle`. The notice names the title and does not open the GUI.
+
 == What's new
 
 `import dui.whats_new` for `WhatsNewCards` in Settings, and `import dui.window.whats_new_window` for `showWhatsNewWindow`. The launch popup is edgeless and close-only. Card clicks open that highlight in the full release notes; nested **Open this setting** buttons keep their own hit target.

@@ -14,6 +14,7 @@ private enum string[] allowedRootModules = [
     "app.d",
     "backdrop_settings.d",
     "caret.d",
+    "cli_launch.d",
     "clipboard.d",
     "color.d",
     "color_settings.d",

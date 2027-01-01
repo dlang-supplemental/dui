@@ -2,6 +2,16 @@
 
 See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlang-supplemental Docs Hub Changelog].
 
+== 2027-01-01
+
+=== File-manager CLI notice (0.8.16)
+
+* Added `dui.cli_launch` and `dui.window.cli_launch_window`. A CLI started from a file manager shows a small DUI window with a plain explanation and the command output.
+* A service started that way shows the notice while it runs. Closing the notice does not stop the service.
+* `dui-cli-notice` shows the same window for a CLI that cannot link DUI.
+* The notice names a designated GUI by its window title and does not launch it.
+* Detail: xref:changelog-details/2027-01-01 - file-manager CLI notice.adoc[File-manager CLI notice].
+
 == 2026-12-31
 
 === POSIX frame publish from @safe DuiApp (0.8.15)

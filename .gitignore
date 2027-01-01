@@ -66,5 +66,10 @@ examples/**/dui-hello.exe
 !/.gitattributes
 examples/**/dui-gallery
 examples/**/dui-gallery.exe
+examples/**/dui-cli-launch
+examples/**/dui-cli-launch.exe
+tools/**/*.exe
+tools/**/dui-cli-notice
+tools/**/dub.selections.json
 examples/**/*.ttf
 examples/**/OFL.txt
