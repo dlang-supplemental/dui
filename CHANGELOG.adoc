@@ -4,6 +4,11 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2027-01-01
 
+=== What's new close-button hover
+
+* The What's new close control uses a 32px hit box with no extra vertical margin, and the popup clears the red hover fill when the pointer leaves the button, the caption, or the window.
+* Detail: xref:changelog-details/2027-01-01 - whats new close-button hover.adoc[What's new close-button hover].
+
 === Pointer cursor on Win32 hosts
 
 * Clickable controls, including sidebar `NavRow` items, request a pointer cursor. DUI Demo now applies that shape on `WM_SETCURSOR` through `dui.window.win32_cursor`, so hovering those rows shows the hand cursor.

@@ -190,7 +190,7 @@ Widget SoftCloseButton(ClickHandler onClick, AnimationRegistry* anims = null,
         .padding(pad > 0 ? pad : 0)
         .alignItems(AlignItems.Center)
         .justifyContent(JustifyContent.Center);
-    box = applyButtonBase(box, false, 2f);
+    box = applyButtonBase(box, false, 0f).margin(0);
     if (onClick !is null)
         box = box.onClick(onClick);
     auto w = hintSurface(box, SurfaceRole.windowCloseHover, false, 8f);

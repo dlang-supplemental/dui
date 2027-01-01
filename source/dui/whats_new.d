@@ -221,7 +221,8 @@ Widget WhatsNewWindowRoot(string appName, string version_, const(WhatsNewRelease
     auto closeBtn = SoftCloseButton(() @safe {
         if (actions.onClose !is null)
             actions.onClose();
-    }).cursor(CursorShape.Default).hitTestRole(HitTestRole.closeButton).anchorId("whats-new.close");
+    }, null, false, 32f, 14f).margin(0).cursor(CursorShape.Default)
+        .hitTestRole(HitTestRole.closeButton).anchorId("whats-new.close");
 
     auto header = HStack(
         HStack(
@@ -230,8 +231,7 @@ Widget WhatsNewWindowRoot(string appName, string version_, const(WhatsNewRelease
                 LabelStyle.title3).margin(0)
         ).spacing(8).alignItems(AlignItems.Center).flexGrow(1).windowDragRegion(true),
         closeBtn
-    ).spacing(8).paddingXY(14, 10).width(Length.percent(100)).alignItems(AlignItems.Center)
-        .windowDragRegion(true);
+    ).spacing(8).paddingXY(14, 10).width(Length.percent(100)).alignItems(AlignItems.Center);
 
     auto body = ScrollView(WhatsNewCards(appName, releases, actions).paddingXY(12, 4))
         .anchorId("whats-new.scroll")
@@ -329,4 +329,57 @@ unittest
     assert(notesHits == 1);
     assert(lastUrl == "https://example.test/releases/tag/v1.0.0#preserve-launch-theme-tint");
     assert(settingHits == 1);
+}
+
+unittest
+{
+    import dew.backend.software : SoftwareBackend;
+    import dew.event : hitTestWindowRole, mouseDown, mouseMove, mouseUp;
+    import dew.probe : findNodeByAnchor;
+    import dew.units : HitTestRole;
+    import dui.app : DuiApp;
+
+    int closeHits;
+    WhatsNewActions acts;
+    acts.onClose = () @safe { closeHits++; };
+
+    static immutable WhatsNewRelease[] releases = [
+        WhatsNewRelease("1.0.0", "Close button hover.", "GitHub",
+            "https://example.test/releases/tag/v1.0.0", null),
+    ];
+
+    DuiApp app;
+    app.init((ref UiBuilder ui) @safe => WhatsNewWindowRoot("Demo", "1.0.0", releases, acts),
+        new SoftwareBackend(460, 620));
+    app.dew.resize(460, 620);
+    app.frame();
+
+    auto closeBtn = findNodeByAnchor(app.dew.ui.store, app.dew.root, "whats-new.close");
+    assert(closeBtn.valid);
+    const n = app.dew.ui.store[closeBtn];
+    assert(n.w >= 32f && n.h >= 32f);
+    const cx = n.x + n.w * 0.5f;
+    const cy = n.y + n.h * 0.5f;
+
+    assert(hitTestWindowRole(app.dew.ui.store, app.dew.root, cx, cy) == HitTestRole.client);
+    assert(hitTestWindowRole(app.dew.ui.store, app.dew.root, 40f, cy) == HitTestRole.caption);
+
+    app.pointerAndFrame(mouseMove(cx, cy));
+    assert(app.hoveredNode.valid);
+    app.pointerAndFrame(mouseMove(40f, cy));
+    assert(!app.hoveredNode.valid || app.hoveredNode.index != closeBtn.index);
+
+    app.pointerAndFrame(mouseMove(cx, cy));
+    app.clearHover();
+    app.frame();
+    assert(!app.hoveredNode.valid);
+
+    app.pointerAndFrame(mouseDown(cx, cy));
+    app.pointerAndFrame(mouseUp(cx, cy));
+    assert(closeHits == 1);
+
+    // A near-miss just outside the painted close box must not count as the close control.
+    app.pointerAndFrame(mouseDown(n.x - 3f, cy));
+    app.pointerAndFrame(mouseUp(n.x - 3f, cy));
+    assert(closeHits == 1);
 }

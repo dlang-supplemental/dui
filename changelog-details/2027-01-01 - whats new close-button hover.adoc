@@ -1,0 +1,7 @@
+= 2027-01-01
+
+== What's new close-button hover
+
+The What's new popup draws its own close control on a drag-capable header. The host treated the rest of that header as a caption, so moving off the close button often never delivered a client mouse-move. Hover then stayed on the close control and the red fill stuck. Leaving the window had the same result because the host never requested `WM_MOUSELEAVE`.
+
+The close control is now a 32px box with no extra button margin. The header no longer marks the whole bar as a drag region; only the title cluster is caption. The host tracks mouse leave and caption mouse moves, and clears hover when the pointer leaves the close control, the caption, or the window.

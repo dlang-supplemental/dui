@@ -28,6 +28,11 @@ version (Windows)
     private extern (Windows) nothrow @nogc UINT GetDpiForWindow(HWND);
 
     private enum UINT WM_DPICHANGED_ = 0x02E0;
+    private enum UINT WM_NCMOUSEMOVE_ = 0x00A0;
+    private enum UINT WM_NCMOUSELEAVE_ = 0x02A2;
+    private enum UINT WM_MOUSELEAVE_ = 0x02A3;
+    private enum DWORD TME_LEAVE_ = 0x00000002;
+    private enum DWORD TME_NONCLIENT_ = 0x00000010;
     private enum UINT RDW_INVALIDATE_ = 0x0001;
     private enum UINT RDW_NOERASE_ = 0x0020;
     private enum UINT RDW_UPDATENOW_ = 0x0100;
@@ -501,6 +506,33 @@ version (Windows)
                 InvalidateRect(hwnd, null, FALSE);
         }
 
+        void trackMouseLeave(bool nonClient) @trusted nothrow
+        {
+            if (hwnd is null)
+                return;
+            TRACKMOUSEEVENT tme;
+            tme.cbSize = TRACKMOUSEEVENT.sizeof;
+            tme.dwFlags = TME_LEAVE_ | (nonClient ? TME_NONCLIENT_ : 0);
+            tme.hwndTrack = hwnd;
+            TrackMouseEvent(&tme);
+        }
+
+        void clearHoverAndPaint() @trusted
+        {
+            app.clearHover();
+            syncPacer();
+            invalidate();
+        }
+
+        void pointerAtClient(float physX, float physY, bool pressed) @trusted
+        {
+            const s = scale > 0f ? scale : 1f;
+            app.pointer(mouseMove(physX / s, physY / s, pressed,
+                middleHeld ? PointerButton.Middle : PointerButton.Left));
+            syncPacer();
+            invalidate();
+        }
+
         void requestClose() @trusted nothrow
         {
             if (hwnd !is null)
@@ -545,20 +577,38 @@ version (Windows)
                 {
                     POINT pt = POINT(cast(short)(lp & 0xFFFF), cast(short)((lp >> 16) & 0xFFFF));
                     ScreenToClient(hwnd, &pt);
+                    const s = scale > 0f ? scale : 1f;
                     const role = hitTestWindowRole(app.dew.ui.store, app.dew.root,
-                        pt.x / scale, pt.y / scale);
+                        pt.x / s, pt.y / s);
                     if (role == HitTestRole.caption)
                         return HTCAPTION;
-                    if (role == HitTestRole.closeButton)
-                        return HTCLIENT;
                     return HTCLIENT;
                 }
+            case WM_NCMOUSEMOVE_:
+                {
+                    trackMouseLeave(true);
+                    POINT pt = POINT(cast(short)(lp & 0xFFFF), cast(short)((lp >> 16) & 0xFFFF));
+                    ScreenToClient(hwnd, &pt);
+                    const s = scale > 0f ? scale : 1f;
+                    const role = hitTestWindowRole(app.dew.ui.store, app.dew.root,
+                        pt.x / s, pt.y / s);
+                    if (role == HitTestRole.caption)
+                    {
+                        if (app.hoveredNode.valid || app.pressedNode.valid)
+                            clearHoverAndPaint();
+                    }
+                    else
+                        pointerAtClient(pt.x, pt.y, buttonHeld || middleHeld);
+                }
+                return 0;
+            case WM_NCMOUSELEAVE_:
+            case WM_MOUSELEAVE_:
+                clearHoverAndPaint();
+                return 0;
             case WM_MOUSEMOVE:
-                app.pointer(mouseMove(cast(short) LOWORD(lp) / scale, cast(short) HIWORD(lp) / scale,
-                    buttonHeld || middleHeld,
-                    middleHeld ? PointerButton.Middle : PointerButton.Left));
-                syncPacer();
-                invalidate();
+                trackMouseLeave(false);
+                pointerAtClient(cast(short) LOWORD(lp), cast(short) HIWORD(lp),
+                    buttonHeld || middleHeld);
                 return 0;
             case WM_LBUTTONDOWN:
                 SetCapture(hwnd);
