@@ -2,6 +2,7 @@
 module dui.navigation.sidebar;
 
 import dew;
+import dew.layout;
 import dew.units : JustifyContent;
 import dui.anim : AnimationRegistry;
 import dui.display.badge : Badge, BadgeVariant;
@@ -389,13 +390,29 @@ Widget CollapsibleSidebar(const(SidebarEntry)[] entries, bool collapsed,
         }
     }
 
-    auto scroll = ScrollView(
-        VStack(body)
-            .spacing(3)
-            .paddingXY(collapsed ? 0 : 8, 4)
-            .width(Length.percent(100))
-            .alignItems(AlignItems.Stretch)
-    )
+    Widget chin;
+    float chinH = 0f;
+    if (footer.length)
+    {
+        chin = hintSurface(
+            VStack(footer)
+                .spacing(collapsed ? 4 : 6)
+                .paddingXY(collapsed ? 0 : 8, collapsed ? 6 : 4)
+                .width(Length.percent(100)),
+            SurfaceRole.sidebar, false);
+        chinH = estimateWidgetHeight(chin);
+        if (chinH < 1f)
+            chinH = collapsed ? 84f : 78f;
+        body ~= Container().height(chinH).width(Length.percent(100));
+    }
+
+    auto scrollBody = VStack(body)
+        .spacing(3)
+        .paddingXY(collapsed ? 0 : 8, 4)
+        .width(Length.percent(100))
+        .alignItems(AlignItems.Stretch);
+
+    auto scroll = ScrollView(scrollBody)
         .anchorId(scrollAnchor)
         .middleClickScroll(true)
         .clipContent(true)
@@ -403,22 +420,54 @@ Widget CollapsibleSidebar(const(SidebarEntry)[] entries, bool collapsed,
         .minHeight(0)
         .width(Length.percent(100))
         .alignItems(AlignItems.Stretch);
+    if (collapsed)
+        scroll = scroll.hideScrollbar(true);
 
     Widget[] shellKids;
     shellKids ~= topKids;
     shellKids ~= scroll;
     if (footer.length)
-        shellKids ~= footer;
+        shellKids ~= chin;
 
-    return hintSurface(
-        VStack(shellKids)
-            .spacing(4)
-            .paddingXY(0, 8)
-            .width(collapsed ? collapsedWidth : expandedWidth)
-            .height(Length.percent(100))
-            .clipContent(true)
-            .alignItems(AlignItems.Stretch),
-        SurfaceRole.sidebar, false);
+    auto shell = VStack(shellKids)
+        .spacing(4)
+        .paddingXY(0, 8)
+        .width(collapsed ? collapsedWidth : expandedWidth)
+        .height(Length.percent(100))
+        .clipContent(true)
+        .alignItems(AlignItems.Stretch);
+    if (footer.length)
+        shell = shell.overlayLastChild(true);
+
+    return hintSurface(shell, SurfaceRole.sidebar, false);
+}
+
+private float estimateWidgetHeight(Widget w) @trusted
+{
+    if (!w.id.valid)
+        return 0f;
+    return estimateNodeHeight(*w.store, w.id);
+}
+
+private float estimateNodeHeight(ref NodeStore store, NodeId id) @trusted
+{
+    import std.math : isNaN;
+    if (!id.valid)
+        return 0f;
+    ref Node n = store[id];
+    const explicitH = n.height.resolve(0);
+    if (!isNaN(explicitH) && n.height.kind != Length.Kind.Percent)
+        return explicitH + n.marginTop + n.marginBottom;
+    float sum = n.padY * 2f;
+    size_t count;
+    for (auto c = n.firstChild; c.valid; c = store[c].nextSibling)
+    {
+        if (count)
+            sum += n.spacing;
+        sum += estimateNodeHeight(store, c);
+        count++;
+    }
+    return sum + n.marginTop + n.marginBottom;
 }
 
 private ClickHandler wrapDismiss(ClickHandler inner, ClickHandler dismiss) @trusted
@@ -720,6 +769,53 @@ unittest
                 if (cmd.op == DrawOp.FillRoundedRect && cmd.color == cols.hoverBackground)
                     sawRailHover = true;
             assert(sawRailHover);
+        }
+
+        // 7. Compact rail chin overlays scrolling icons and hides the scrollbar.
+        {
+            import dui.app : DuiApp;
+            import dew.backend.software : SoftwareBackend;
+            import dui.theme : ThemeMode;
+            ClickHandler noop = () @safe {};
+            SidebarEntry[] many;
+            foreach (i; 0 .. 16)
+            {
+                many ~= SidebarEntry.item(SidebarActionItem(
+                    "item", null, "Item", "", false, noop, "nav.item"));
+            }
+            Widget[] footer = [
+                Container().height(36).width(36),
+                Container().height(36).width(36),
+            ];
+            DuiApp chinApp;
+            chinApp.theme.reset(ThemeMode.dark);
+            chinApp.init((ref UiBuilder ui) {
+                return CollapsibleSidebar(many, true, null, 224f, 56f, null, footer, "test.chin.scroll");
+            }, new SoftwareBackend(56, 220));
+            chinApp.dew.resize(56, 220);
+            chinApp.frame();
+            NodeId scrollId;
+            NodeId chinId;
+            foreach (i, ref n; chinApp.dew.ui.store.nodes)
+            {
+                if (n.kind == NodeKind.ScrollView)
+                    scrollId = NodeId(cast(uint) i);
+            }
+            assert(scrollId.valid);
+            assert(chinApp.dew.ui.store[scrollId].hideScrollbar);
+            auto root = chinApp.dew.root;
+            auto last = chinApp.dew.ui.store[root].firstChild;
+            while (chinApp.dew.ui.store[last].nextSibling.valid)
+                last = chinApp.dew.ui.store[last].nextSibling;
+            chinId = last;
+            assert(chinApp.dew.ui.store[scrollId].y + chinApp.dew.ui.store[scrollId].h
+                > chinApp.dew.ui.store[chinId].y + 1f);
+            bool sawBar = false;
+            foreach (ref cmd; chinApp.dew.list.cmds)
+                if (cmd.op == DrawOp.FillRoundedRect && cmd.w <= 10f && cmd.h >= 24f
+                    && cmd.x > 40f)
+                    sawBar = true;
+            assert(!sawBar);
         }
     }
 }

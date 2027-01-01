@@ -79,9 +79,10 @@ Widget buildDemoShell(ref DuiApp app, DemoAppState st) @trusted
 
     SidebarActionItem[] coreItems;
     SidebarActionItem[] layoutItems;
-    SidebarActionItem[] systemItems;
     foreach (i, lbl; demoSectionLabels)
     {
+        if (i > 8)
+            continue;
         auto sec = cast(DemoSection) i;
         auto it = SidebarActionItem(demoSectionIds[i], sectionIcon(sec), lbl, "",
             st.currentSection() == sec,
@@ -89,10 +90,8 @@ Widget buildDemoShell(ref DuiApp app, DemoAppState st) @trusted
             "demo.nav." ~ demoSectionIds[i]);
         if (i <= 4)
             coreItems ~= it;
-        else if (i <= 8)
-            layoutItems ~= it;
         else
-            systemItems ~= it;
+            layoutItems ~= it;
     }
 
     SidebarEntry[] entries = [
@@ -100,8 +99,6 @@ Widget buildDemoShell(ref DuiApp app, DemoAppState st) @trusted
         SidebarEntry.separator(),
         SidebarEntry.group(SidebarGroup("controls", "Controls & Display", &duiIconSliders, coreItems[1 .. $])),
         SidebarEntry.group(SidebarGroup("surfaces", "Layout & Motion", &duiIconGrid, layoutItems)),
-        SidebarEntry.separator(),
-        SidebarEntry.item(systemItems[0]),
     ];
 
     auto appPtr = &app;

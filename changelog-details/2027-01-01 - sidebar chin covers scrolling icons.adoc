@@ -1,0 +1,11 @@
+= 2027-01-01
+:hide-page:
+:navtree-parent: changelog.adoc
+
+== Sidebar chin covers scrolling icons
+
+The collapsible sidebar footer sat below the scrolling icon list. A short window let rail icons run into that footer, and the compact rail showed a scrollbar beside the icons.
+
+The chin now overlays the bottom of the sidebar and paints an opaque sidebar fill, so icons that scroll underneath disappear behind it. Extra space at the end of the list lets the last icon scroll clear of the chin. The compact rail still scrolls with the wheel and middle button, and it does not paint a scrollbar.
+
+DUI Demo keeps Settings on the chin. When the DUI Designer launcher is included, it sits above Settings. Settings is no longer repeated in the scrolling nav list. The overview card and the chin can both open DUI Designer as showcase entry points.

@@ -719,7 +719,7 @@ struct ScrollbarController
         const now = MonoTime.currTime;
         foreach (i, ref n; store.nodes)
         {
-            if (n.kind != NodeKind.ScrollView || n.h < 24 || n.w < 24)
+            if (n.kind != NodeKind.ScrollView || n.h < 24 || n.w < 24 || n.hideScrollbar)
                 continue;
             const nid = NodeId(cast(uint) i);
             const maxS = maxScrollYFor(store, nid);

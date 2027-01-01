@@ -9,6 +9,28 @@ alias ChangelogRelease = WhatsNewRelease;
 
 static immutable ChangelogRelease[] demoChangelogReleases = [
     ChangelogRelease(
+        "0.8.27",
+        "The sidebar chin covers icons that scroll underneath. The compact rail still scrolls and hides its scrollbar. Settings stays on the chin, with DUI Designer above it.",
+        "GitHub",
+        "https://github.com/dlang-supplemental/dui/releases/tag/v0.8.27",
+        [
+            ChangelogHighlight(
+                "layout",
+                "Chin covers scrolling rail icons",
+                "The sidebar footer overlays the bottom of the left panel so icons that scroll underneath disappear behind it.",
+                "",
+                ""
+            ),
+            ChangelogHighlight(
+                "settings",
+                "Settings stays on the chin",
+                "Settings lives on the sidebar chin. DUI Designer sits above it when that launcher is included.",
+                "",
+                ""
+            ),
+        ]
+    ),
+    ChangelogRelease(
         "0.8.26",
         "Primary buttons use the quiet muted fill. Dark mode stays dark, light mode stays light, and secondary buttons sit on a darker fill.",
         "GitHub",
