@@ -69,7 +69,11 @@ examples/**/dui-gallery.exe
 examples/**/dui-cli-launch
 examples/**/dui-cli-launch.exe
 tools/**/*.exe
+tools/**/*.pdb
+tools/**/*.ttf
+tools/**/OFL.txt
 tools/**/dui-cli-notice
 tools/**/dub.selections.json
+tools/**/.dub/
 examples/**/*.ttf
 examples/**/OFL.txt
