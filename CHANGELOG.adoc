@@ -4,6 +4,11 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2026-12-31
 
+=== POSIX frame publish from @safe DuiApp (0.8.15)
+
+* Depends on `dew` `~>0.1.31` so `@safe` `DuiApp.frame` can call the POSIX `publishRendererFrame` stub.
+* Bumped `demo/dub.sdl` `dew` requirement to `~>0.1.31` to match `dui`.
+
 === POSIX import of the window-host split (0.8.14)
 
 * `dui.window.process_split` imports `hideRendererWindow` only on Windows, so Linux and macOS builds compile.
