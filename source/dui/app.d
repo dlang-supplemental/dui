@@ -18,6 +18,7 @@ import dui.state;
 import dui.text_edit : TextEditState;
 import dui.theme;
 import dui.theme_paint;
+import dui.window.parent_theme;
 import dew.isolate.renderer : publishRendererFrame;
 import dew.isolate.launch : isolateRendererActive;
 
@@ -124,6 +125,12 @@ struct DuiApp
     NodeId pressedNode;
     float lastPointerX = -1;
     float lastPointerY = -1;
+    /// When true, this app copies live tokens from the parent theme mapping.
+    bool followsParentTheme;
+    string parentThemeMapping;
+    ulong lastParentThemeRevision;
+    /// Optional hook after a helper copies parent tokens (for example, re-applying a backdrop).
+    void delegate() @safe onParentThemeApplied;
     /// Toggle live box-model + overflow inspector overlay (e.g. via F12).
     bool inspectorEnabled;
     LayoutIssue[] lastAuditIssues;
@@ -170,19 +177,87 @@ struct DuiApp
         hasDataZoneRect = false;
     }
 
+    /// Helper windows call this before `init` so they follow the parent mapping.
+    void followParentTheme(string mappingName = null) @safe
+    {
+        followsParentTheme = true;
+        parentThemeMapping = mappingName;
+        setActiveThemePublishEnabled(false);
+        attachParentTheme(mappingName);
+    }
+
     void init(RootBuilder builder, RenderBackend backend = null) @safe
     {
         buildRoot = builder;
+        if (followsParentTheme)
+        {
+            setActiveThemePublishEnabled(false);
+            attachParentTheme(parentThemeMapping);
+            syncParentTheme(true);
+        }
+        else
+        {
+            setActiveThemePublishEnabled(true);
+            if (!theme.initialized)
+                theme.reset(ThemeMode.light);
+            const activeTok = theme.targetTokens();
+            registerActiveTheme(activeTok, theme.mode);
+            publishOwnedParentTheme();
+        }
         if (!theme.initialized)
             theme.reset(ThemeMode.light);
-        const activeTok = theme.targetTokens();
-        registerActiveTheme(activeTok, theme.mode);
         anims.reducedMotion = systemPrefersReducedMotion();
         dew.windowBackground = theme.current.colors.windowBackground;
         if (backend !is null)
             dew.backend = backend;
         beginUi(dew.ui);
         rebuild();
+    }
+
+    private void publishOwnedParentTheme() @safe
+    {
+        if (followsParentTheme)
+            return;
+        publishParentTheme(theme.current, theme.mode);
+        const tok = theme.targetTokens();
+        registerActiveTheme(tok, theme.mode);
+    }
+
+    /// Copy live parent tokens into this helper app. Returns true when the theme changed.
+    bool syncParentTheme(bool force = false) @safe
+    {
+        if (!followsParentTheme)
+            return false;
+        ThemeTokens tok;
+        ThemeMode mode;
+        ulong rev;
+        if (!readParentTheme(tok, mode, rev))
+        {
+            if (!theme.initialized)
+            {
+                ThemeTokens snap;
+                ThemeMode snapMode;
+                if (tryGetActiveTheme(snap, snapMode))
+                    theme.setTokens(snap, snapMode, 0f);
+            }
+            return false;
+        }
+        if (!force && rev == lastParentThemeRevision && theme.initialized)
+            return false;
+        lastParentThemeRevision = rev;
+        theme.setTokens(tok, mode, 0f);
+        dew.windowBackground = theme.current.colors.windowBackground;
+        if (onParentThemeApplied !is null)
+            onParentThemeApplied();
+        requestRebuild();
+        return true;
+    }
+
+    private void restorePointerHover() @safe
+    {
+        if (lastPointerX < 0f || lastPointerY < 0f)
+            return;
+        hoveredNode = hitTestInteractive(dew.ui.store, dew.root, lastPointerX, lastPointerY);
     }
 
     /// Bind a `State` so assignments set `needsRebuild`.
@@ -364,10 +439,14 @@ struct DuiApp
     /// Advance theme color animation then layout/paint. Pass `dtMs` each frame when animating.
     void frame(float dtMs = 0) @safe
     {
+        if (followsParentTheme)
+            syncParentTheme();
         if (dtMs > 0)
             theme.tick(dtMs);
         else if (theme.animating)
             theme.tickWallClock();
+        if (!followsParentTheme)
+            publishOwnedParentTheme();
         anims.tick();
         if (ink.hasActive())
             ink.tick(dtMs > 0 ? dtMs : -1f);
@@ -395,6 +474,7 @@ struct DuiApp
         if (!skipNextLayout)
             layoutTree(dew.ui.store, dew.root, dew.width, dew.height);
         skipNextLayout = false;
+        restorePointerHover();
         scrollbars.restoreAnchoredScrolls(dew.ui.store, dew.root);
         clampScrollViews(dew.ui.store);
         scrollbars.resolvePendingScrollTo(dew.ui.store, dew.root);
@@ -1226,4 +1306,30 @@ unittest
         assert(app.needsVBlankPacer());
         assert(app.tickAnimations());
     }
+}
+
+unittest
+{
+    import dui.theme : ThemeMode;
+
+    DuiApp parent;
+    parent.theme.reset(ThemeMode.light);
+    parent.init((ref UiBuilder ui) => Text("Parent"), new SoftwareBackend(160, 80));
+    parent.dew.resize(160, 80);
+    parent.frame();
+
+    DuiApp child;
+    child.followParentTheme();
+    child.init((ref UiBuilder ui) => Text("Child"), new SoftwareBackend(160, 80));
+    child.dew.resize(160, 80);
+    child.frame();
+    assert(child.theme.mode == ThemeMode.light);
+
+    parent.theme.setMode(ThemeMode.dark, 0f);
+    parent.frame();
+    child.frame();
+    assert(child.theme.mode == ThemeMode.dark);
+    assert(child.theme.current.colors.windowBackground.r == parent.theme.current.colors.windowBackground.r);
+
+    setActiveThemePublishEnabled(true);
 }

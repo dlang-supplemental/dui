@@ -744,9 +744,11 @@ struct ThemeController
             _progress = 1f;
             animating = false;
             current = _to;
+            registerActiveTheme(current, mode);
             return;
         }
         current = lerpThemeTokens(_from, _to, easeOutCubic(_progress));
+        registerActiveTheme(current, mode);
     }
 
     void tick(float dtMs) @safe @nogc nothrow
@@ -760,9 +762,11 @@ struct ThemeController
             _progress = 1f;
             animating = false;
             current = _to;
+            registerActiveTheme(current, mode);
             return;
         }
         current = lerpThemeTokens(_from, _to, easeOutCubic(_progress));
+        registerActiveTheme(current, mode);
     }
 
     private ThemeTokens tokensFor(ThemeMode m) const @safe @nogc pure nothrow
@@ -899,11 +903,26 @@ private ThemeTokens darkTokens() @safe @nogc pure nothrow
 private __gshared bool gHasActiveTheme;
 private __gshared ThemeTokens gActiveThemeTokens;
 private __gshared ThemeMode gActiveThemeMode = ThemeMode.light;
+private __gshared bool gActiveThemePublishEnabled = true;
+
+/// Independent apps publish into the process theme cache. Helper windows disable
+/// this so they cannot overwrite the parent snapshot.
+void setActiveThemePublishEnabled(bool enabled) @trusted @nogc nothrow
+{
+    gActiveThemePublishEnabled = enabled;
+}
+
+bool activeThemePublishEnabled() @trusted @nogc nothrow
+{
+    return gActiveThemePublishEnabled;
+}
 
 /// Record the process's active theme tokens & mode so spawned child windows
 /// (such as What's New or detached Settings) automatically inherit preset and chroma tint.
 void registerActiveTheme(const ref ThemeTokens tokens, ThemeMode mode) @trusted @nogc nothrow
 {
+    if (!gActiveThemePublishEnabled)
+        return;
     gActiveThemeTokens = tokens;
     gActiveThemeMode = mode;
     gHasActiveTheme = true;

@@ -19,6 +19,7 @@ version (Windows)
         detectHostBackdropCapabilities, isTranslucentBackdrop, resolveBackdropTokens, resolveEffectiveBackdrop;
     import dui.window.frame_chrome : applyWindowBackdrop;
     import dui.window.win32_host_backend : DuiWin32DibBackend, setDuiWin32MeasureScale;
+    import dui.window.parent_theme : registerParentThemeFollower, unregisterParentThemeFollower;
     import dui.window.win32_startup : prepareDuiWin32Host;
     import std.algorithm : max;
     import std.utf : toUTF16z;
@@ -38,6 +39,8 @@ version (Windows)
         BackdropMaterial requested;
         BackdropMaterial effective;
         ThemeMode mode;
+        GlassLookParams glass;
+        bool followParent;
         float dpiScale = 1.0f;
     }
 
@@ -107,6 +110,7 @@ version (Windows)
                         return 0;
                     }
                 case WM_DESTROY:
+                    unregisterParentThemeFollower(cast(void*) hwnd);
                     gPreviews.remove(hwnd);
                     st.backend.shutdown();
                     return 0;
@@ -157,6 +161,8 @@ version (Windows)
         st.requested = material;
         st.effective = eff;
         st.mode = mode;
+        st.glass = glass;
+        st.followParent = ownerHwnd !is null;
         const dpi = GetDpiForWindow(hwnd);
         st.dpiScale = dpi > 0 ? cast(float) dpi / 96.0f : 1.0f;
         setDuiWin32MeasureScale(st.dpiScale);
@@ -171,6 +177,16 @@ version (Windows)
             resolveBackdropTokens(darkBase, ThemeMode.dark, eff, glass),
             false);
         st.app.theme.reset(mode);
+        if (st.followParent)
+        {
+            st.app.followParentTheme();
+            st.app.onParentThemeApplied = () @trusted {
+                const parentMode = st.app.theme.mode;
+                const resolved = resolveBackdropTokens(st.app.theme.current, parentMode, st.effective, st.glass);
+                st.app.theme.setTokens(resolved, parentMode, 0f);
+                st.mode = parentMode;
+            };
+        }
 
         st.app.init((ref UiBuilder ui) @safe {
             auto c = VStack(
@@ -181,7 +197,7 @@ version (Windows)
                 Row(
                     Badge(st.effective == st.requested ? "Active" : ("Fallback: " ~ backdropMaterialLabel(st.effective)),
                         st.effective == st.requested ? BadgeVariant.secondary : BadgeVariant.outline),
-                    Badge(mode == ThemeMode.dark ? "Dark" : "Light", BadgeVariant.outline)
+                    Badge(st.mode == ThemeMode.dark ? "Dark" : "Light", BadgeVariant.outline)
                 ),
                 Card(
                     Label("Surface Contrast Sample", LabelStyle.headline),
@@ -203,6 +219,8 @@ version (Windows)
         st.app.resize(max(1f, (rc.right - rc.left) / st.dpiScale), max(1f, (rc.bottom - rc.top) / st.dpiScale));
 
         gPreviews[hwnd] = st;
+        if (st.followParent)
+            registerParentThemeFollower(cast(void*) hwnd);
         applyWindowBackdrop(hwnd, cast(int) eff, mode, mode == ThemeMode.dark ? darkBase.colors : lightBase.colors);
         ShowWindow(hwnd, SW_SHOWNORMAL);
         UpdateWindow(hwnd);

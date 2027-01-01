@@ -658,6 +658,7 @@ unittest
                 auto rows = collectClickableRows(hoverApp.dew.ui.store);
                 assert(rows.length == 4);
                 hoverApp.pointer(mouseMove(rows[1].cx, rows[1].cy));
+                hoverApp.requestRebuild();
                 hoverApp.frame();
                 assert(hoverApp.hoveredNode.valid);
                 bool sawHoverFill = false;
@@ -674,6 +675,51 @@ unittest
                         sawHoverAfterClear = true;
                 assert(!sawHoverAfterClear);
             }
+        }
+
+        // 6. CollapsibleSidebar NavRow hover survives a rebuild while the pointer stays put.
+        {
+            import dui.app : DuiApp;
+            import dew.backend.software : SoftwareBackend;
+            import dui.theme : ThemeMode;
+            ClickHandler noop = () @safe {};
+            SidebarActionItem[] railItems = [
+                SidebarActionItem("home", null, "Home", "", true, noop, "nav.home"),
+                SidebarActionItem("tools", null, "Tools", "", false, noop, "nav.tools"),
+            ];
+            SidebarEntry[] entries = [
+                SidebarEntry.item(railItems[0]),
+                SidebarEntry.item(railItems[1]),
+            ];
+            DuiApp railApp;
+            railApp.theme.reset(ThemeMode.light);
+            railApp.init((ref UiBuilder ui) {
+                return CollapsibleSidebar(entries, false, null, 224f, 56f, null, null, "test.sidebar.scroll");
+            }, new SoftwareBackend(224, 400));
+            railApp.dew.resize(224, 400);
+            railApp.frame();
+            const cols = railApp.theme.current.colors;
+            float hx = 40f, hy = 80f;
+            bool foundTools;
+            foreach (ref n; railApp.dew.ui.store.nodes)
+            {
+                if (n.onClick !is null && n.h >= 24f && n.h <= 40f && n.w >= 120f)
+                {
+                    hx = n.x + n.w * 0.5f;
+                    hy = n.y + n.h * 0.5f;
+                    foundTools = true;
+                }
+            }
+            assert(foundTools);
+            railApp.pointer(mouseMove(hx, hy));
+            railApp.requestRebuild();
+            railApp.frame();
+            assert(railApp.hoveredNode.valid);
+            bool sawRailHover = false;
+            foreach (ref cmd; railApp.dew.list.cmds)
+                if (cmd.op == DrawOp.FillRoundedRect && cmd.color == cols.hoverBackground)
+                    sawRailHover = true;
+            assert(sawRailHover);
         }
     }
 }

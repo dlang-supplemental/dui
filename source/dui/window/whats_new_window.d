@@ -12,6 +12,7 @@ version (Windows)
     import dew.raster;
     import dui.app : DuiApp;
     import dui.theme : ThemeMode, ThemeTokens, tryGetActiveTheme;
+    import dui.window.parent_theme : registerParentThemeFollower, unregisterParentThemeFollower;
     import dui.window.font_defaults : loadDuiDefaultFonts, resolveDuiDefaultFontFamily;
     import dui.window.frame_chrome : syncNativeWindowFrame;
     import dui.window.frame_pacer : Win32FramePacer, WM_APP_FRAME_TICK;
@@ -456,16 +457,22 @@ version (Windows)
             {
                 app.theme.setTokens(explicitTokens, dark ? ThemeMode.dark : ThemeMode.light, 0f);
             }
-            else if (tryGetActiveTheme(inheritedTokens, inheritedMode))
-            {
-                dark = (inheritedMode == ThemeMode.dark);
-                app.theme.setTokens(inheritedTokens, inheritedMode, 0f);
-            }
             else
             {
-                app.theme.reset(dark ? ThemeMode.dark : ThemeMode.light);
+                app.followParentTheme();
+                if (tryGetActiveTheme(inheritedTokens, inheritedMode))
+                {
+                    dark = (inheritedMode == ThemeMode.dark);
+                    app.theme.setTokens(inheritedTokens, inheritedMode, 0f);
+                }
+                else
+                {
+                    app.theme.reset(dark ? ThemeMode.dark : ThemeMode.light);
+                }
             }
             app.init((ref UiBuilder ui) @safe => buildRoot(ui), gdi);
+            if (!hasExplicitTheme)
+                registerParentThemeFollower(cast(void*) hwnd);
             RECT cr;
             GetClientRect(hwnd, &cr);
             app.dew.syncFromFramebuffer(max(1, cr.right - cr.left), max(1, cr.bottom - cr.top),
@@ -646,6 +653,7 @@ version (Windows)
                 DestroyWindow(hwnd);
                 return 0;
             case WM_DESTROY:
+                unregisterParentThemeFollower(cast(void*) hwnd);
                 if (pacer !is null)
                     pacer.stop();
                 hwnd = null;

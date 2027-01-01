@@ -164,6 +164,7 @@ version (Windows)
     import core.sys.windows.windows;
     import dui.app : DuiApp;
     import dui.theme : ThemeMode, ThemeTokens, tryGetActiveTheme;
+    import dui.window.parent_theme : registerParentThemeFollower, unregisterParentThemeFollower;
     import dui.window.frame_chrome : syncNativeWindowFrame;
     import dui.window.frame_pacer : Win32FramePacer, WM_APP_FRAME_TICK;
     import dui.window.win32_host_backend : DuiWin32DibBackend, initDuiWin32Measure, setDuiWin32MeasureScale;
@@ -246,15 +247,21 @@ version (Windows)
             ThemeMode inheritedMode;
             if (hasExplicitTheme)
                 app.theme.setTokens(explicitTokens, explicitDark ? ThemeMode.dark : ThemeMode.light, 0f);
-            else if (tryGetActiveTheme(inheritedTokens, inheritedMode))
-                app.theme.setTokens(inheritedTokens, inheritedMode, 0f);
             else
-                app.theme.reset(explicitDark ? ThemeMode.dark : ThemeMode.light);
+            {
+                app.followParentTheme();
+                if (tryGetActiveTheme(inheritedTokens, inheritedMode))
+                    app.theme.setTokens(inheritedTokens, inheritedMode, 0f);
+                else
+                    app.theme.reset(explicitDark ? ThemeMode.dark : ThemeMode.light);
+            }
 
             app.init((ref UiBuilder ui) @safe {
                 const vw = app.dew.width > 0 ? app.dew.width : cast(float) logicalW;
                 return buildContent !is null ? buildContent(ui, vw) : Container();
             }, backend);
+            if (!hasExplicitTheme)
+                registerParentThemeFollower(cast(void*) hwnd);
             RECT cr;
             GetClientRect(hwnd, &cr);
             app.dew.syncFromFramebuffer(max(1, cr.right - cr.left), max(1, cr.bottom - cr.top),
@@ -423,6 +430,7 @@ version (Windows)
                 DestroyWindow(hwnd);
                 return 0;
             case WM_DESTROY:
+                unregisterParentThemeFollower(cast(void*) hwnd);
                 if (pacer !is null) pacer.stop();
                 hwnd = null;
                 backend.shutdown();

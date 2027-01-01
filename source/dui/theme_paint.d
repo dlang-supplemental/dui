@@ -658,7 +658,7 @@ private void paintSurfaceRole(ref DisplayList list, ref Node n, const ref NodePa
                 : c.focusRing;
             const rowBg = (pressed && hovered)
                 ? c.pressedBackground
-                : (hovered ? lerpColor(selBg, c.label, 0.05f) : selBg);
+                : (hovered ? lerpColor(selBg, c.hoverBackground, 0.55f) : selBg);
             list.fillRoundedRect(n.x, n.y, n.w, n.h, r, rowBg);
             if (ink !is null)
             {
@@ -763,10 +763,19 @@ private void paintSurfaceRole(ref DisplayList list, ref Node n, const ref NodePa
             float effA = h.hasCustomHoverAlpha ? h.hoverAnimAlpha : (hovered ? 1.0f : 0.0f);
             if (pressed && hovered)
                 list.fillRoundedRect(n.x, n.y, n.w, n.h, r, ColorRgba(197, 15, 31, 255));
-            else if (hovered || (h.hasCustomHoverAlpha && effA > 0.02f))
+            else if (hovered)
             {
-                if (hovered && effA < 0.25f)
-                    effA = h.hasCustomHoverAlpha ? 0.25f : 1.0f;
+                // SoftCloseButton hosts that never rebuild hover keep custom alpha at 0.
+                // A hovered close control paints a solid Windows red, not a washed 25% tint.
+                if (!h.hasCustomHoverAlpha || effA < 0.98f)
+                    effA = 1.0f;
+                if (effA > 1.0f)
+                    effA = 1.0f;
+                list.fillRoundedRect(n.x, n.y, n.w, n.h, r,
+                    ColorRgba(232, 17, 35, cast(ubyte)(255 * effA)));
+            }
+            else if (h.hasCustomHoverAlpha && effA > 0.02f)
+            {
                 if (effA > 1.0f)
                     effA = 1.0f;
                 const ubyte alpha = cast(ubyte)(255 * effA);
@@ -1036,6 +1045,24 @@ private bool isThemedContainerKind(NodeKind k) @safe @nogc pure nothrow
         || k == NodeKind.ScrollView || k == NodeKind.Canvas || k == NodeKind.Custom;
 }
 
+/// True when `hit` is `id` or a descendant of `id`, so a hover on an inner
+/// icon or label still paints the parent row / close control.
+private bool interactionHitsNode(ref NodeStore store, NodeId hit, NodeId id) @safe @nogc nothrow
+{
+    if (!hit.valid || !id.valid)
+        return false;
+    auto cur = hit;
+    foreach (_; 0 .. 64)
+    {
+        if (!cur.valid || cur.index >= store.length)
+            return false;
+        if (cur.index == id.index)
+            return true;
+        cur = store[cur].parent;
+    }
+    return false;
+}
+
 private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList list,
     const ref ThemeTokens tokens, const ref ThemePaintHints hints,
     PaintInteractionState interaction, ThemedClipRect clipRect = ThemedClipRect.init,
@@ -1048,8 +1075,15 @@ private void paintThemedNode(ref NodeStore store, NodeId id, ref DisplayList lis
     const h = hints.lookup(id);
     const bool focused = interaction.focused.valid && interaction.focused.index == id.index;
     const bool showFocusRing = focused && interaction.focusVisible;
-    const bool hovered = interaction.hovered.valid && interaction.hovered.index == id.index;
-    const bool pressed = interaction.pressed.valid && interaction.pressed.index == id.index;
+    const bool selfHovered = interaction.hovered.valid && interaction.hovered.index == id.index;
+    const bool selfPressed = interaction.pressed.valid && interaction.pressed.index == id.index;
+    const bool hoverSurface = h.surfaceRole == SurfaceRole.listRow
+        || h.surfaceRole == SurfaceRole.listRowSelected
+        || h.surfaceRole == SurfaceRole.windowCloseHover
+        || h.surfaceRole == SurfaceRole.controlButton
+        || h.surfaceRole == SurfaceRole.tabInactive;
+    const bool hovered = selfHovered || (hoverSurface && interactionHitsNode(store, interaction.hovered, id));
+    const bool pressed = selfPressed || (hoverSurface && interactionHitsNode(store, interaction.pressed, id));
     const bool closeHot = parentCloseHot || (h.surfaceRole == SurfaceRole.windowCloseHover
         && (hovered || (h.hasCustomHoverAlpha && h.hoverAnimAlpha > 0.35f)));
 
@@ -1513,7 +1547,7 @@ unittest
     bool sawRedBg = false;
     foreach (ref cmd; hoverList.cmds)
     {
-        if (cmd.op == DrawOp.FillRoundedRect && cmd.color.r >= 200 && cmd.color.g <= 60 && cmd.color.b <= 60 && cmd.color.a > 0)
+        if (cmd.op == DrawOp.FillRoundedRect && cmd.color.r >= 200 && cmd.color.g <= 60 && cmd.color.b <= 60 && cmd.color.a == 255)
             sawRedBg = true;
     }
     assert(sawRedBg);
