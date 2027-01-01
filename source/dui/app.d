@@ -19,6 +19,7 @@ import dui.text_edit : TextEditState;
 import dui.theme;
 import dui.theme_paint;
 import dui.window.parent_theme;
+import dui.window.attention_child : attentionParentShadowOverlay;
 import dew.isolate.renderer : publishRendererFrame;
 import dew.isolate.launch : isolateRendererActive;
 
@@ -539,6 +540,7 @@ struct DuiApp
         if (overlays.isOpen() && buildOverlay !is null)
             overlays.renderOverlay(buildOverlay, dew.width, dew.height, dew.list, theme.current, interaction);
         paintAutoLoadOverlay();
+        paintAttentionShadowOverlay();
         tooltips.paint(dew.list, theme.current, dew.width, dew.height);
         if (inspectorEnabled)
         {
@@ -584,6 +586,18 @@ struct DuiApp
             if (sb.captureRgba(rgba, w, h) && rgba.length)
                 publishRendererFrame(rgba, w, h);
         }
+    }
+
+    private void paintAttentionShadowOverlay() @safe
+    {
+        if (!attentionParentShadowOverlay() || dew.width < 8f || dew.height < 8f)
+            return;
+        const float edge = 22f;
+        const ubyte a = theme.mode == ThemeMode.dark ? 120 : 72;
+        dew.list.fillRect(0f, 0f, dew.width, edge, ColorRgba(0, 0, 0, a));
+        dew.list.fillRect(0f, dew.height - edge, dew.width, edge, ColorRgba(0, 0, 0, a));
+        dew.list.fillRect(0f, edge, edge, dew.height - edge * 2f, ColorRgba(0, 0, 0, a));
+        dew.list.fillRect(dew.width - edge, edge, edge, dew.height - edge * 2f, ColorRgba(0, 0, 0, a));
     }
 
     private void paintAutoLoadOverlay() @safe

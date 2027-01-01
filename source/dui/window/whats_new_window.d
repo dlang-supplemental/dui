@@ -13,6 +13,7 @@ version (Windows)
     import dui.app : DuiApp;
     import dui.theme : ThemeMode, ThemeTokens, tryGetActiveTheme;
     import dui.window.parent_theme : registerParentThemeFollower, unregisterParentThemeFollower;
+    import dui.window.attention_child : beginAttentionChild, endAttentionChild, noteAttentionChildActivate;
     import dui.window.font_defaults : loadDuiDefaultFonts, resolveDuiDefaultFontFamily;
     import dui.window.frame_chrome : syncNativeWindowFrame;
     import dui.window.frame_pacer : Win32FramePacer, WM_APP_FRAME_TICK;
@@ -489,6 +490,7 @@ version (Windows)
             ShowWindow(hwnd, SW_SHOWNORMAL);
             UpdateWindow(hwnd);
             SetForegroundWindow(hwnd);
+            beginAttentionChild(cast(void*) owner, cast(void*) hwnd);
             return true;
         }
 
@@ -543,6 +545,9 @@ version (Windows)
         {
             switch (msg)
             {
+            case WM_ACTIVATE:
+                noteAttentionChildActivate(cast(void*) hwnd, wp != WA_INACTIVE);
+                break;
             case WM_ERASEBKGND:
                 return 1;
             case WM_PAINT:
@@ -703,6 +708,7 @@ version (Windows)
                 DestroyWindow(hwnd);
                 return 0;
             case WM_DESTROY:
+                endAttentionChild();
                 unregisterParentThemeFollower(cast(void*) hwnd);
                 if (pacer !is null)
                     pacer.stop();

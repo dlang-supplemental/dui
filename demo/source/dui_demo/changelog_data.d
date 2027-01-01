@@ -9,6 +9,28 @@ alias ChangelogRelease = WhatsNewRelease;
 
 static immutable ChangelogRelease[] demoChangelogReleases = [
     ChangelogRelease(
+        "0.8.28",
+        "What's new fades the parent while it is focused. Clicking the parent restores it and paints a shadow overlay even if What's new is still open.",
+        "GitHub",
+        "https://github.com/dlang-supplemental/dui/releases/tag/v0.8.28",
+        [
+            ChangelogHighlight(
+                "sparkles",
+                "Parent fade while What's new is focused",
+                "The main window fades when What's new opens to grab attention.",
+                "",
+                ""
+            ),
+            ChangelogHighlight(
+                "layers",
+                "Clicking the parent restores the shadow overlay",
+                "Clicking the main window brings it back, even if What's new is still open, and paints the shadow overlay.",
+                "",
+                ""
+            ),
+        ]
+    ),
+    ChangelogRelease(
         "0.8.27",
         "The sidebar chin covers icons that scroll underneath. The compact rail still scrolls and hides its scrollbar. Settings stays on the chin, with DUI Designer above it.",
         "GitHub",

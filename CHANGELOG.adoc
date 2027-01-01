@@ -4,6 +4,12 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2027-01-01
 
+=== Parent fade and shadow overlay for attention windows (0.8.28)
+
+* Opening an attention child such as What's new fades the parent. Clicking the parent restores it while the child stays open, as long as the child is not focused, and paints an in-app shadow overlay instead of compositing a window shadow.
+* Detail: xref:changelog-details/2027-01-01 - parent fade and shadow overlay for attention windows.adoc[Parent fade and shadow overlay for attention windows].
+* Synced `VERSION`, `DUI_VERSION`, `dub.sdl`, and `demo/dub.sdl` to `0.8.28`.
+
 === Sidebar chin covers scrolling icons (0.8.27)
 
 * The collapsible sidebar chin overlays the bottom of the rail and covers icons that scroll underneath. The compact rail still scrolls those icons and hides the scrollbar. DUI Demo keeps Settings on the chin, with DUI Designer above it when that launcher is present.

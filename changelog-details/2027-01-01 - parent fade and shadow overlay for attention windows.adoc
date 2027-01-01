@@ -1,0 +1,9 @@
+= 2027-01-01
+:hide-page:
+:navtree-parent: changelog.adoc
+
+== Parent fade and shadow overlay for attention windows
+
+An attention child such as What's new should pull focus without leaving the parent looking fully active. Native window shadows do that job poorly here: they are expensive to composite, and they stay tied to whichever window currently owns the shadow.
+
+The parent now fades while the attention child is focused. Clicking the parent restores it immediately, even if the child window is still open, as long as that child is not the focused window. The restored parent paints an in-app shadow overlay. Closing the child clears both the fade and the overlay.
