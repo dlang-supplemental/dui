@@ -4,6 +4,12 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2027-01-01
 
+=== Sidebar scroll fade above the chin (0.8.29)
+
+* The sidebar fades icons just above the chin. The fade is a paint-only mask on the scroll viewport, placed from the chin's laid-out top edge so the band meets the chin and does not take clicks.
+* Detail: xref:changelog-details/2027-01-01 - sidebar scroll fade above the chin.adoc[Sidebar scroll fade above the chin].
+* Synced `VERSION`, `DUI_VERSION`, `dub.sdl`, and `demo/dub.sdl` to `0.8.29`.
+
 === Parent fade and shadow overlay for attention windows (0.8.28)
 
 * Opening an attention child such as What's new fades the parent. Clicking the parent restores it while the child stays open, as long as the child is not focused, and paints an in-app shadow overlay instead of compositing a window shadow.

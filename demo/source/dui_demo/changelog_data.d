@@ -9,6 +9,21 @@ alias ChangelogRelease = WhatsNewRelease;
 
 static immutable ChangelogRelease[] demoChangelogReleases = [
     ChangelogRelease(
+        "0.8.29",
+        "Sidebar icons fade into the chin as they scroll under it.",
+        "GitHub",
+        "https://github.com/dlang-supplemental/dui/releases/tag/v0.8.29",
+        [
+            ChangelogHighlight(
+                "layers",
+                "Icons fade above the sidebar chin",
+                "Icons fade in the scrolling rail just above the chin, so they dissolve before they disappear underneath.",
+                "",
+                ""
+            ),
+        ]
+    ),
+    ChangelogRelease(
         "0.8.28",
         "What's new fades the parent while it is focused. Clicking the parent restores it and paints a shadow overlay even if What's new is still open.",
         "GitHub",

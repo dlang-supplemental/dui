@@ -5,7 +5,7 @@ import core.time : MonoTime;
 import dew;
 import dew.layout : shiftSubtree;
 import dui.theme;
-import dui.theme_paint : SurfaceRole, hintSurface;
+import dui.theme_paint : SurfaceRole, hintPostPaint, hintSurface;
 import dui.state : State;
 import dui.anim : easeInOutSigmoid;
 import dew.probe : findNodeByAnchor;
@@ -1264,6 +1264,63 @@ void clampScrollViews(ref NodeStore store) @safe @nogc nothrow
         for (auto c = n.firstChild; c.valid; c = store[c].nextSibling)
             shiftSubtree(store, c, 0, -delta);
     }
+}
+
+/// Fade scrolled content into the surface above a bottom occlusion, such as a sidebar chin.
+/// The fade belongs to the scroll viewport. `insetPx` is the height of the overlay covering
+/// the bottom of the viewport, so the band sits just above that cover.
+Widget scrollEdgeFadeBottom(Widget scroll, float insetPx, float bandPx = 28f) @trusted
+{
+    auto box = new float;
+    *box = insetPx;
+    return scrollEdgeFadeBottom(scroll, box, bandPx);
+}
+
+/// Same fade, reading the occlusion inset at paint time so it can follow a laid-out chin.
+Widget scrollEdgeFadeBottom(Widget scroll, float* insetPx, float bandPx = 28f) @trusted
+{
+    const band = bandPx > 1f ? bandPx : 1f;
+    auto insetPtr = insetPx;
+    return hintPostPaint(scroll, (ref DisplayList list, const ref ThemeTokens tokens,
+        float x, float y, float w, float h) @trusted {
+        if (w <= 0f || h <= 0f)
+            return;
+        const inset = (insetPtr !is null && *insetPtr > 0f) ? *insetPtr : 0f;
+        const fadeBottom = y + h - inset;
+        const bh = min(band, max(0f, fadeBottom - y));
+        if (bh < 1f)
+            return;
+        auto solid = tokens.colors.sidebarBackground;
+        auto clear = ColorRgba(solid.r, solid.g, solid.b, 0);
+        list.fillGradientRoundedRect(x, fadeBottom - bh, w, bh, 0f, clear, solid, 180f);
+    });
+}
+
+/// Fade scrolled content into the surface just above a laid-out cover, such as a sidebar chin.
+/// The band is painted in the scroll viewport and does not take hits. The cover's top edge
+/// is read at paint time, after layout, so the fade meets the cover instead of a height guess.
+Widget scrollEdgeFadeAbove(Widget scroll, NodeId cover, float bandPx = 28f) @trusted
+{
+    const band = bandPx > 1f ? bandPx : 1f;
+    auto store = scroll.store;
+    auto coverId = cover;
+    return hintPostPaint(scroll, (ref DisplayList list, const ref ThemeTokens tokens,
+        float x, float y, float w, float h) @trusted {
+        if (store is null || !coverId.valid || w <= 0f || h <= 0f)
+            return;
+        if (coverId.index >= (*store).length)
+            return;
+        const coverTop = (*store)[coverId].y;
+        const scrollBottom = y + h;
+        if (coverTop >= scrollBottom - 0.5f || coverTop <= y)
+            return;
+        const bh = min(band, max(0f, coverTop - y));
+        if (bh < 1f)
+            return;
+        auto solid = tokens.colors.sidebarBackground;
+        auto clear = ColorRgba(solid.r, solid.g, solid.b, 0);
+        list.fillGradientRoundedRect(x, coverTop - bh, w, bh, 0f, clear, solid, 180f);
+    });
 }
 
 float maxScrollYFor(ref NodeStore store, NodeId svId) @safe @nogc nothrow

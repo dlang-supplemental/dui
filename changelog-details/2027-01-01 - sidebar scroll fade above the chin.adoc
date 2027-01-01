@@ -1,0 +1,11 @@
+= 2027-01-01
+:hide-page:
+:navtree-parent: changelog.adoc
+
+== Sidebar scroll fade above the chin
+
+Icons that scroll toward the sidebar chin should dissolve before they disappear under it.
+
+The fade belongs to the scroll viewport. It is the same kind of edge mask a scroll area uses when content runs under a cover: a paint-only gradient that does not take clicks. The chin stays the opaque overlay and the hit target for its controls.
+
+The band's lower edge follows the chin's laid-out top. A chin-height estimate put the band in the wrong place, so the scroll fade reads the chin after layout.

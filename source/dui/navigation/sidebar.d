@@ -8,6 +8,7 @@ import dui.anim : AnimationRegistry;
 import dui.display.badge : Badge, BadgeVariant;
 import dui.display.text : Label, VectorIcon;
 import dui.icons_lucide : lucidePanelLeft;
+import dui.layout.scroll : scrollEdgeFadeAbove;
 import dui.layout.stack : Separator;
 import dui.state;
 import dui.theme : LabelStyle, ThemeTokens;
@@ -422,6 +423,8 @@ Widget CollapsibleSidebar(const(SidebarEntry)[] entries, bool collapsed,
         .alignItems(AlignItems.Stretch);
     if (collapsed)
         scroll = scroll.hideScrollbar(true);
+    if (footer.length)
+        scroll = scrollEdgeFadeAbove(scroll, chin.id);
 
     Widget[] shellKids;
     shellKids ~= topKids;
@@ -783,13 +786,15 @@ unittest
                 many ~= SidebarEntry.item(SidebarActionItem(
                     "item", null, "Item", "", false, noop, "nav.item"));
             }
-            Widget[] footer = [
-                Container().height(36).width(36),
-                Container().height(36).width(36),
-            ];
             DuiApp chinApp;
             chinApp.theme.reset(ThemeMode.dark);
             chinApp.init((ref UiBuilder ui) {
+                // Footer widgets must be built in this frame. Node ids from an
+                // earlier builder are stale after the store resets.
+                Widget[] footer = [
+                    Container().height(36).width(36),
+                    Container().height(36).width(36),
+                ];
                 return CollapsibleSidebar(many, true, null, 224f, 56f, null, footer, "test.chin.scroll");
             }, new SoftwareBackend(56, 220));
             chinApp.dew.resize(56, 220);
@@ -804,18 +809,27 @@ unittest
             assert(scrollId.valid);
             assert(chinApp.dew.ui.store[scrollId].hideScrollbar);
             auto root = chinApp.dew.root;
-            auto last = chinApp.dew.ui.store[root].firstChild;
-            while (chinApp.dew.ui.store[last].nextSibling.valid)
-                last = chinApp.dew.ui.store[last].nextSibling;
-            chinId = last;
-            assert(chinApp.dew.ui.store[scrollId].y + chinApp.dew.ui.store[scrollId].h
-                > chinApp.dew.ui.store[chinId].y + 1f);
+            chinId = chinApp.dew.ui.store[root].firstChild;
+            while (chinApp.dew.ui.store[chinId].nextSibling.valid)
+                chinId = chinApp.dew.ui.store[chinId].nextSibling;
+            assert(chinId.valid);
+            const scrollBottom = chinApp.dew.ui.store[scrollId].y + chinApp.dew.ui.store[scrollId].h;
+            assert(scrollBottom > chinApp.dew.ui.store[chinId].y + 1f);
             bool sawBar = false;
             foreach (ref cmd; chinApp.dew.list.cmds)
                 if (cmd.op == DrawOp.FillRoundedRect && cmd.w <= 10f && cmd.h >= 24f
                     && cmd.x > 40f)
                     sawBar = true;
             assert(!sawBar);
+            bool sawFade = false;
+            const chinTop = chinApp.dew.ui.store[chinId].y;
+            foreach (ref cmd; chinApp.dew.list.cmds)
+            {
+                if (cmd.hasGradient && cmd.y < chinTop && cmd.y + cmd.h >= chinTop - 1f
+                    && cmd.y + cmd.h <= chinTop + 1f)
+                    sawFade = true;
+            }
+            assert(sawFade);
         }
     }
 }
