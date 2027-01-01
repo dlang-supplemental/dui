@@ -6,6 +6,7 @@ module app;
 import dui.cli_launch;
 import dui.window.cli_launch_window : showCliLaunchWindow;
 import std.conv : to;
+import std.file : exists, readText;
 import std.stdio : stdin, writeln;
 import tgc.gcobj;
 
@@ -30,8 +31,19 @@ int main(string[] args)
             stillRunning = true;
     }
     string output;
-    foreach (line; stdin.byLineCopy())
-        output ~= line ~ "\n";
+    string filePath;
+    for (size_t i = 1; i < args.length; i++)
+    {
+        if (args[i] == "--file" && i + 1 < args.length)
+            filePath = args[++i];
+    }
+    if (filePath.length && exists(filePath))
+        output = readText(filePath);
+    else
+    {
+        foreach (line; stdin.byLineCopy())
+            output ~= line ~ "\n";
+    }
     showCliLaunchWindow(spec, output, exitCode, stillRunning);
     return exitCode;
 }

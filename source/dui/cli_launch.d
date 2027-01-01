@@ -106,7 +106,7 @@ string cliLaunchExplanation(const CliLaunchSpec spec, int exitCode, bool stillRu
         text ~= "It finished. ";
     else
         text ~= "It stopped with an error. ";
-    text ~= "The text below is what it printed.";
+    text ~= "The text below is what it printed. This window stays open after the command ends.";
     auto gui = designatedGuiNotice(spec.designatedGuiTitle);
     if (gui.length)
         text ~= " " ~ gui;
@@ -310,6 +310,7 @@ unittest
     assert(text.canFind("file manager"));
     assert(text.canFind("App Updater"));
     assert(text.canFind("does not open"));
+    assert(text.canFind("stays open"));
     assert(!text.canFind("Launch"));
     assert(designatedGuiNotice("").length == 0);
 }

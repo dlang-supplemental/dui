@@ -31,7 +31,7 @@ auto defaults = loadAndApplyDuiEngineDefaults(app);
 
 == File-manager CLI notice
 
-A CLI that a person can start from a file manager wraps `main` with `dui.window.cli_launch_window.runCliWithLaunchWindow`. A service uses `runServiceWithLaunchWindow`. The window shows a plain explanation and the command output. When the tool has a separate GUI, pass that window title as `designatedGuiTitle`. The notice names the title and does not open the GUI.
+A CLI that a person can start from a file manager wraps `main` with `dui.window.cli_launch_window.runCliWithLaunchWindow`. A service uses `runServiceWithLaunchWindow`. The notice runs in its own process, so it stays open after the command exits and keeps the captured output. The output area scrolls, Close sits on the right of a bottom bar, and the window follows the system theme with no theme button. When the tool has a separate GUI, pass that window title as `designatedGuiTitle`. The notice names the title and does not open the GUI.
 
 == What's new
 

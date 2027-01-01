@@ -4,6 +4,12 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2027-01-01
 
+=== File-manager notice stays after the command (0.8.17)
+
+* The file-manager notice runs in its own process, so the window and the captured output stay after the command exits.
+* The output area scrolls. Close sits on the right of a bottom bar. The notice follows the system theme and has no theme button.
+* Detail: xref:changelog-details/2027-01-01 - file-manager notice lifetime.adoc[File-manager notice stays after the command].
+
 === File-manager CLI notice (0.8.16)
 
 * Added `dui.cli_launch` and `dui.window.cli_launch_window`. A CLI started from a file manager shows a small DUI window with a plain explanation and the command output.

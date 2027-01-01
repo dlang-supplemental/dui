@@ -12,6 +12,8 @@ int main()
     spec.designatedGuiTitle = "DUI Demo";
     return runCliWithLaunchWindow(spec, () {
         writeln("status: example command finished");
+        foreach (i; 1 .. 36)
+            writeln("output line ", i, ": the notice keeps this text after the command exits");
         writeln("attention: this line is the command output");
         return 0;
     });

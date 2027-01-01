@@ -1,26 +1,41 @@
 /// Small DUI window for a CLI that was started from a file manager.
 /// Shows a plain explanation and the command output. Names a designated GUI
-/// by window title and never launches it.
+/// by window title and never launches it. The notice runs in its own process
+/// so it stays open after the command exits.
 module dui.window.cli_launch_window;
 
 import dui.cli_launch;
+import std.json : JSONType, JSONValue;
+
+enum cliLaunchNoticeFlag = "--dui-cli-notice";
 
 /// Run `body`. When this process was started from a file manager, capture
-/// stdout and stderr, then show the notice until the person closes it.
-/// Returns the body's exit code. Shell and script launches call `body` unchanged.
+/// stdout and stderr, hand the frozen output to a separate notice process,
+/// and return. The notice stays open until the person closes it.
+/// Shell and script launches call `body` unchanged.
+/// A relaunch with `--dui-cli-notice` shows that notice and does not run `body`.
 int runCliWithLaunchWindow(CliLaunchSpec spec, int delegate() body) @trusted
 {
+    int hostCode;
+    if (consumeCliLaunchNoticeHost(hostCode))
+        return hostCode;
     if (!launchedFromFileManager())
         return body();
+    hideOwnedConsole();
     auto captured = captureCliOutput(body);
-    showCliLaunchWindow(spec, captured.text, captured.exitCode, false);
+    if (!spawnCliLaunchNotice(spec, captured.text, captured.exitCode, false, 0, "", "", ""))
+        showCliLaunchWindow(spec, captured.text, captured.exitCode, false);
     return captured.exitCode;
 }
 
 /// Like `runCliWithLaunchWindow`, but `body` keeps running after the notice opens.
-/// Closing the notice does not stop the service. The process stays up until `body` returns.
+/// The notice is a separate process. Closing it does not stop the service.
+/// When the service exits, the notice stays open with the output frozen.
 int runServiceWithLaunchWindow(CliLaunchSpec spec, int delegate() body) @trusted
 {
+    int hostCode;
+    if (consumeCliLaunchNoticeHost(hostCode))
+        return hostCode;
     if (!launchedFromFileManager())
         return body();
     return runServiceNotice(spec, body);
@@ -98,10 +113,109 @@ private File FileOpen(string path)
     return File(path, "wb");
 }
 
+/// Payload the detached notice process reads. Public for tests.
+struct CliLaunchNoticePayload
+{
+    CliLaunchSpec spec;
+    string output;
+    int exitCode;
+    bool stillRunning;
+    bool live;
+    uint pid;
+    string outPath;
+    string errPath;
+    string statusPath;
+}
+
+string encodeCliLaunchNoticePayload(const CliLaunchNoticePayload p) @trusted
+{
+    import std.json : JSONValue;
+    JSONValue[string] obj;
+    obj["tool"] = p.spec.toolName;
+    obj["gui"] = p.spec.designatedGuiTitle;
+    obj["command"] = p.spec.commandLine;
+    obj["output"] = p.output;
+    obj["exit"] = p.exitCode;
+    obj["running"] = p.stillRunning;
+    obj["live"] = p.live;
+    obj["pid"] = p.pid;
+    obj["out"] = p.outPath;
+    obj["err"] = p.errPath;
+    obj["status"] = p.statusPath;
+    return JSONValue(obj).toString();
+}
+
+CliLaunchNoticePayload decodeCliLaunchNoticePayload(string text) @trusted
+{
+    import std.json : parseJSON;
+    auto v = parseJSON(text);
+    CliLaunchNoticePayload p;
+    p.spec.toolName = jsonString(v, "tool");
+    p.spec.designatedGuiTitle = jsonString(v, "gui");
+    p.spec.commandLine = jsonString(v, "command");
+    p.output = jsonString(v, "output");
+    p.exitCode = jsonInt(v, "exit");
+    p.stillRunning = jsonBool(v, "running");
+    p.live = jsonBool(v, "live");
+    p.pid = cast(uint) jsonInt(v, "pid");
+    p.outPath = jsonString(v, "out");
+    p.errPath = jsonString(v, "err");
+    p.statusPath = jsonString(v, "status");
+    return p;
+}
+
+private string jsonString(const ref JSONValue v, string key) @trusted
+{
+    if (v.type != JSONType.object)
+        return "";
+    auto obj = v.object;
+    if (key !in obj || obj[key].type != JSONType.string)
+        return "";
+    return obj[key].str;
+}
+
+private int jsonInt(const ref JSONValue v, string key) @trusted
+{
+    if (v.type != JSONType.object)
+        return 0;
+    auto obj = v.object;
+    if (key !in obj)
+        return 0;
+    if (obj[key].type == JSONType.integer)
+        return cast(int) obj[key].integer;
+    return 0;
+}
+
+private bool jsonBool(const ref JSONValue v, string key) @trusted
+{
+    if (v.type != JSONType.object)
+        return false;
+    auto obj = v.object;
+    if (key !in obj)
+        return false;
+    return obj[key].type == JSONType.true_;
+}
+
+unittest
+{
+    CliLaunchNoticePayload p;
+    p.spec.toolName = "App Updater";
+    p.spec.designatedGuiTitle = "App Updater";
+    p.output = "status: ready\n";
+    p.exitCode = 0;
+    p.live = true;
+    p.pid = 42;
+    auto round = decodeCliLaunchNoticePayload(encodeCliLaunchNoticePayload(p));
+    assert(round.spec.toolName == "App Updater");
+    assert(round.output == "status: ready\n");
+    assert(round.live);
+    assert(round.pid == 42);
+}
+
 private int runServiceNotice(CliLaunchSpec spec, int delegate() body) @trusted
 {
     import core.thread : Thread;
-    import std.file : exists, remove, tempDir;
+    import std.file : exists, tempDir, write;
     import std.path : buildPath;
     import std.stdio : stderr, stdout;
     import std.uuid : randomUUID;
@@ -111,9 +225,10 @@ private int runServiceNotice(CliLaunchSpec spec, int delegate() body) @trusted
     auto id = randomUUID().toString();
     auto outPath = buildPath(tempDir(), "dui-cli-launch-" ~ id ~ ".out.txt");
     auto errPath = buildPath(tempDir(), "dui-cli-launch-" ~ id ~ ".err.txt");
+    auto statusPath = buildPath(tempDir(), "dui-cli-launch-" ~ id ~ ".status.json");
     auto savedOut = stdout;
     auto savedErr = stderr;
-    auto state = new ServiceRunState();
+    hideOwnedConsole();
     try
     {
         stdout = FileOpen(outPath);
@@ -123,35 +238,64 @@ private int runServiceNotice(CliLaunchSpec spec, int delegate() body) @trusted
     {
         return body();
     }
-    auto worker = new Thread({
-        try
-        {
-            state.code = body();
-            stdout.flush();
-            stderr.flush();
-        }
-        catch (Exception e)
-        {
-            try
-            {
-                stderr.writeln(e.msg);
-                stderr.flush();
-            }
-            catch (Exception)
-            {
-            }
-            state.code = 1;
-        }
-        state.finished = true;
-    });
-    worker.start();
-    showCliLaunchWindowLive(spec, outPath, errPath, () => state.finished, () => state.code);
-    worker.join();
+    auto pid = currentPid();
+    bool detached = spawnCliLaunchNotice(spec, "", 0, true, pid, outPath, errPath, statusPath);
+    auto state = new ServiceRunState();
+    if (!detached)
+    {
+        auto worker = new Thread({
+            runServiceBody(state, body);
+        });
+        worker.start();
+        showCliLaunchWindowLive(spec, outPath, errPath, () => state.finished, () => state.code);
+        worker.join();
+        stdout = savedOut;
+        stderr = savedErr;
+        removeQuiet(outPath);
+        removeQuiet(errPath);
+        return state.code;
+    }
+    runServiceBody(state, body);
+    stdout.flush();
+    stderr.flush();
     stdout = savedOut;
     stderr = savedErr;
-    try { if (exists(outPath)) remove(outPath); } catch (Exception) {}
-    try { if (exists(errPath)) remove(errPath); } catch (Exception) {}
+    try
+        write(statusPath, "{\"done\":true,\"exit\":" ~ intToString(state.code) ~ "}");
+    catch (Exception)
+    {
+    }
     return state.code;
+}
+
+private void runServiceBody(ServiceRunState state, int delegate() body) @trusted
+{
+    import std.stdio : stderr, stdout;
+    try
+    {
+        state.code = body();
+        stdout.flush();
+        stderr.flush();
+    }
+    catch (Exception e)
+    {
+        try
+        {
+            stderr.writeln(e.msg);
+            stderr.flush();
+        }
+        catch (Exception)
+        {
+        }
+        state.code = 1;
+    }
+    state.finished = true;
+}
+
+private string intToString(int n) @safe
+{
+    import std.conv : to;
+    return n.to!string;
 }
 
 private final class ServiceRunState
@@ -185,6 +329,121 @@ private string readLaunchOutput(string outPath, string errPath) @trusted
     return text;
 }
 
+private void removeQuiet(string path) @trusted
+{
+    import std.file : exists, remove;
+    try { if (path.length && exists(path)) remove(path); } catch (Exception) {}
+}
+
+private uint currentPid() @trusted nothrow
+{
+    version (Windows)
+    {
+        import core.sys.windows.windows : GetCurrentProcessId;
+        return GetCurrentProcessId();
+    }
+    else
+    {
+        import core.sys.posix.unistd : getpid;
+        return cast(uint) getpid();
+    }
+}
+
+private bool consumeCliLaunchNoticeHost(out int code) @trusted
+{
+    import core.runtime : Runtime;
+    auto args = Runtime.args;
+    string payloadPath;
+    foreach (i, arg; args)
+    {
+        if (arg == cliLaunchNoticeFlag && i + 1 < args.length)
+        {
+            payloadPath = args[i + 1];
+            break;
+        }
+    }
+    if (!payloadPath.length)
+        return false;
+    code = showCliLaunchNoticeFromFile(payloadPath);
+    return true;
+}
+
+private int showCliLaunchNoticeFromFile(string payloadPath) @trusted
+{
+    import std.file : exists, readText;
+    if (!exists(payloadPath))
+        return 1;
+    CliLaunchNoticePayload payload;
+    try
+        payload = decodeCliLaunchNoticePayload(readText(payloadPath));
+    catch (Exception)
+        return 1;
+    removeQuiet(payloadPath);
+    if (payload.live)
+    {
+        showCliLaunchWindowLiveDetached(payload);
+        removeQuiet(payload.outPath);
+        removeQuiet(payload.errPath);
+        removeQuiet(payload.statusPath);
+        return 0;
+    }
+    showCliLaunchWindow(payload.spec, payload.output, payload.exitCode, payload.stillRunning);
+    return payload.exitCode;
+}
+
+private bool spawnCliLaunchNotice(CliLaunchSpec spec, string output, int exitCode, bool live,
+    uint pid, string outPath, string errPath, string statusPath) @trusted
+{
+    import std.file : tempDir, thisExePath, write;
+    import std.path : buildPath;
+    import std.process : Config, spawnProcess;
+    import std.uuid : randomUUID;
+
+    CliLaunchNoticePayload payload;
+    payload.spec = spec;
+    payload.output = output;
+    payload.exitCode = exitCode;
+    payload.stillRunning = live;
+    payload.live = live;
+    payload.pid = pid;
+    payload.outPath = outPath;
+    payload.errPath = errPath;
+    payload.statusPath = statusPath;
+    auto payloadPath = buildPath(tempDir(), "dui-cli-launch-" ~ randomUUID().toString() ~ ".notice.json");
+    try
+    {
+        write(payloadPath, encodeCliLaunchNoticePayload(payload));
+        spawnProcess([thisExePath(), cliLaunchNoticeFlag, payloadPath], null,
+            Config.detached | Config.suppressConsole);
+        return true;
+    }
+    catch (Exception)
+    {
+        removeQuiet(payloadPath);
+        return false;
+    }
+}
+
+private bool readStatusFile(string statusPath, out int exitCode) @trusted
+{
+    import std.file : exists, readText;
+    import std.json : parseJSON;
+    if (!statusPath.length || !exists(statusPath))
+        return false;
+    try
+    {
+        auto v = parseJSON(readText(statusPath));
+        if (v.type != JSONType.object)
+            return false;
+        auto obj = v.object;
+        if ("exit" in obj && obj["exit"].type == JSONType.integer)
+            exitCode = cast(int) obj["exit"].integer;
+        return ("done" in obj) !is null;
+    }
+    catch (Exception)
+        return false;
+}
+
 version (Windows)
 {
     import core.sys.windows.windows;
@@ -193,6 +452,7 @@ version (Windows)
     import dui.controls.button : StyledButton;
     import dui.display.text : Label;
     import dui.theme : ButtonVariant, LabelStyle, systemPrefersDark, ThemeMode;
+    import dui.theme_paint : SurfaceRole, hintSurface;
     import dui.window.frame_chrome : syncNativeWindowFrame;
     import dui.window.win32_host_backend : DuiWin32DibBackend, initDuiWin32Measure, setDuiWin32MeasureScale;
     import dui.window.win32_startup : prepareDuiWin32Host;
@@ -221,10 +481,11 @@ version (Windows)
         bool live;
         string outPath;
         string errPath;
+        string statusPath;
+        uint pid;
         bool delegate() finished;
         int delegate() exitCodeNow;
         bool dark;
-        bool themeManual;
         float scale = 1f;
         bool closed;
 
@@ -239,33 +500,32 @@ version (Windows)
                     lines ~= Label(line.length ? line : " ", LabelStyle.secondary).wrap(true).width(Length.percent(100));
                 if (!lines.length)
                     lines ~= Label("(no output)", LabelStyle.secondary).wrap(true).width(Length.percent(100));
-                auto outputBlock = ScrollView(VStack(lines).spacing(2).alignItems(AlignItems.Stretch))
-                    .width(Length.percent(100))
-                    .height(220)
-                    .clipContent(true);
-                return VStack(
+                auto outputBlock = hintSurface(
+                    ScrollView(VStack(lines).spacing(2).alignItems(AlignItems.Stretch))
+                        .width(Length.percent(100))
+                        .flexGrow(1)
+                        .minHeight(0)
+                        .clipContent(true)
+                        .padding(8),
+                    SurfaceRole.card, true);
+                auto content = VStack(
                     Label(spec.toolName.length ? spec.toolName : "Command", LabelStyle.title3).wrap(true).width(Length.percent(100)),
                     Label(explanation, LabelStyle.body).wrap(true).width(Length.percent(100)),
-                    outputBlock,
+                    outputBlock
+                ).spacing(10).padding(16).alignItems(AlignItems.Stretch)
+                    .width(Length.percent(100)).flexGrow(1).minHeight(0);
+                auto bar = hintSurface(
                     HStack(
-                        StyledButton(dark ? "Light" : "Dark", ButtonVariant.secondary, () @safe { toggleTheme(); }),
-                        StyledButton("Close", ButtonVariant.accent, () @safe { requestClose(); })
-                    ).spacing(8).alignItems(AlignItems.Center)
-                ).spacing(10).padding(16).alignItems(AlignItems.Stretch);
+                        Spacer(),
+                        StyledButton("Close", ButtonVariant.secondary, () @safe { requestClose(); })
+                    ).spacing(8).paddingXY(12, 8).width(Length.percent(100)).alignItems(AlignItems.Center),
+                    SurfaceRole.toolbar, true);
+                return VStack(content, bar)
+                    .spacing(0)
+                    .alignItems(AlignItems.Stretch)
+                    .width(Length.percent(100))
+                    .height(Length.percent(100));
             }, gdi);
-        }
-
-        void toggleTheme() @trusted
-        {
-            themeManual = true;
-            dark = !dark;
-            app.theme.setMode(dark ? ThemeMode.dark : ThemeMode.light, 0f);
-            app.requestRebuild();
-            if (hwnd !is null)
-            {
-                syncNativeWindowFrame(cast(void*) hwnd, app.theme);
-                InvalidateRect(hwnd, null, TRUE);
-            }
         }
 
         void requestClose() @trusted nothrow
@@ -329,6 +589,7 @@ version (Windows)
             return 0;
         case WM_MOUSEMOVE:
             host.app.pointer(mouseMove(cast(short) LOWORD(lp) / host.scale, cast(short) HIWORD(lp) / host.scale));
+            InvalidateRect(hwnd, null, FALSE);
             return 0;
         case WM_MOUSEWHEEL:
             {
@@ -336,40 +597,41 @@ version (Windows)
                 ScreenToClient(hwnd, &pt);
                 const delta = cast(short) HIWORD(wp);
                 if (host.app.wheel(wheelEvent(pt.x / host.scale, pt.y / host.scale, 0, delta / 120.0f)))
-                    InvalidateRect(hwnd, null, FALSE);
-            }
-            return 0;
-        case WM_TIMER:
-            if (host.live)
-            {
-                auto next = readLaunchOutput(host.outPath, host.errPath);
-                bool running = host.finished is null || !host.finished();
-                int code = host.exitCodeNow is null ? host.exitCode : host.exitCodeNow();
-                if (next != host.output || running != host.stillRunning || code != host.exitCode)
                 {
-                    host.output = next;
-                    host.stillRunning = running;
-                    host.exitCode = code;
-                    host.app.requestRebuild();
-                    InvalidateRect(hwnd, null, TRUE);
+                    SetTimer(hwnd, 2, 16, null);
+                    InvalidateRect(hwnd, null, FALSE);
                 }
             }
             return 0;
-        case WM_SETTINGCHANGE:
-            if (!host.themeManual)
+        case WM_TIMER:
+            if (wp == 2)
             {
-                host.dark = systemPrefersDark();
-                host.app.theme.setMode(host.dark ? ThemeMode.dark : ThemeMode.light, 0f);
-                host.app.requestRebuild();
-                syncNativeWindowFrame(cast(void*) hwnd, host.app.theme);
-                InvalidateRect(hwnd, null, TRUE);
+                if (host.app.tickAnimations())
+                    InvalidateRect(hwnd, null, FALSE);
+                else
+                    KillTimer(hwnd, 2);
+                return 0;
             }
+            if (host.live)
+                refreshLiveHost(host, hwnd);
+            return 0;
+        case WM_SETTINGCHANGE:
+            host.dark = systemPrefersDark();
+            host.app.theme.setMode(host.dark ? ThemeMode.dark : ThemeMode.light, 0f);
+            host.app.requestRebuild();
+            syncNativeWindowFrame(cast(void*) hwnd, host.app.theme);
+            InvalidateRect(hwnd, null, TRUE);
             return 0;
         case WM_CLOSE:
             host.closed = true;
             DestroyWindow(hwnd);
             return 0;
         case WM_DESTROY:
+            if (host.hwnd !is null)
+            {
+                KillTimer(hwnd, 1);
+                KillTimer(hwnd, 2);
+            }
             host.hwnd = null;
             PostQuitMessage(0);
             return 0;
@@ -378,21 +640,81 @@ version (Windows)
         }
     }
 
+    private void refreshLiveHost(CliLaunchHost host, HWND hwnd) @trusted
+    {
+        auto next = readLaunchOutput(host.outPath, host.errPath);
+        bool running;
+        int code = host.exitCode;
+        if (host.pid != 0)
+        {
+            running = processAlive(host.pid);
+            if (!running)
+            {
+                int statusCode;
+                if (readStatusFile(host.statusPath, statusCode))
+                    code = statusCode;
+            }
+        }
+        else
+        {
+            running = host.finished is null || !host.finished();
+            if (host.exitCodeNow !is null)
+                code = host.exitCodeNow();
+        }
+        if (next != host.output || running != host.stillRunning || code != host.exitCode)
+        {
+            host.output = next;
+            host.stillRunning = running;
+            host.exitCode = code;
+            host.app.requestRebuild();
+            InvalidateRect(hwnd, null, TRUE);
+        }
+    }
+
+    private bool processAlive(uint pid) @trusted nothrow
+    {
+        if (pid == 0)
+            return false;
+        HANDLE proc = OpenProcess(0x1000, FALSE, pid);
+        if (proc is null)
+            return false;
+        scope (exit) CloseHandle(proc);
+        DWORD code = 0;
+        if (!GetExitCodeProcess(proc, &code))
+            return false;
+        return code == 259; // STILL_ACTIVE
+    }
+
     /// Show the notice and block until it closes. Hides the console this launch owns.
     bool showCliLaunchWindow(CliLaunchSpec spec, string output, int exitCode, bool stillRunning = false) @trusted
     {
-        return showCliLaunchWindowHost(spec, output, exitCode, stillRunning, false, "", "", null, null);
+        return showCliLaunchWindowHost(spec, output, exitCode, stillRunning, false, "", "", "", 0, null, null);
     }
 
     bool showCliLaunchWindowLive(CliLaunchSpec spec, string outPath, string errPath,
         bool delegate() finished, int delegate() exitCodeNow) @trusted
     {
         return showCliLaunchWindowHost(spec, readLaunchOutput(outPath, errPath), 0, true, true,
-            outPath, errPath, finished, exitCodeNow);
+            outPath, errPath, "", 0, finished, exitCodeNow);
+    }
+
+    private bool showCliLaunchWindowLiveDetached(CliLaunchNoticePayload payload) @trusted
+    {
+        bool running = processAlive(payload.pid);
+        int code = payload.exitCode;
+        if (!running)
+        {
+            int statusCode;
+            if (readStatusFile(payload.statusPath, statusCode))
+                code = statusCode;
+        }
+        return showCliLaunchWindowHost(payload.spec, readLaunchOutput(payload.outPath, payload.errPath),
+            code, running, true, payload.outPath, payload.errPath, payload.statusPath, payload.pid, null, null);
     }
 
     private bool showCliLaunchWindowHost(CliLaunchSpec spec, string output, int exitCode, bool stillRunning,
-        bool live, string outPath, string errPath, bool delegate() finished, int delegate() exitCodeNow) @trusted
+        bool live, string outPath, string errPath, string statusPath, uint pid,
+        bool delegate() finished, int delegate() exitCodeNow) @trusted
     {
         hideOwnedConsole();
         SetProcessDpiAwarenessContext(cast(void*) -4);
@@ -406,6 +728,8 @@ version (Windows)
         host.live = live;
         host.outPath = outPath;
         host.errPath = errPath;
+        host.statusPath = statusPath;
+        host.pid = pid;
         host.finished = finished;
         host.exitCodeNow = exitCodeNow;
         host.dark = systemPrefersDark();
@@ -481,6 +805,12 @@ else
             Thread.sleep(200.msecs);
         auto code = exitCodeNow is null ? 0 : exitCodeNow();
         return showCliLaunchWindow(spec, readLaunchOutput(outPath, errPath), code, false);
+    }
+
+    private bool showCliLaunchWindowLiveDetached(CliLaunchNoticePayload payload) @trusted
+    {
+        return showCliLaunchWindow(payload.spec, readLaunchOutput(payload.outPath, payload.errPath),
+            payload.exitCode, false);
     }
 
     void hideOwnedConsole() @safe nothrow
