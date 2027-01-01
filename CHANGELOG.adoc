@@ -4,6 +4,12 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2027-01-01
 
+=== Helper theme sync and demo chrome (0.8.22)
+
+* Helper windows such as What's new follow the parent app theme live through a shared mapping. Hovering the close control paints a solid red. Sidebar rows keep their hover fill after a rebuild. DUI Demo puts Settings and DUI Designer in the sidebar footer and keeps the current version out of the top bar.
+* Detail: xref:changelog-details/2027-01-01 - helper theme sync and demo chrome.adoc[Helper theme sync and demo chrome].
+* Synced `VERSION`, `DUI_VERSION`, `dub.sdl`, and `demo/dub.sdl` to `0.8.22`.
+
 === IDE terminal is not a file-manager launch (0.8.21)
 
 * A CLI started from Cursor, VS Code, or another ConPTY terminal no longer opens the file-manager notice. Those sessions also leave the process alone on the console, which used to look like an Explorer double-click.

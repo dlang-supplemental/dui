@@ -9,6 +9,35 @@ alias ChangelogRelease = WhatsNewRelease;
 
 static immutable ChangelogRelease[] demoChangelogReleases = [
     ChangelogRelease(
+        "0.8.22",
+        "Helper windows follow the parent theme, close-button hover is solid red, sidebar rows keep hover fill, and Settings sits at the bottom of the sidebar.",
+        "GitHub",
+        "https://github.com/dlang-supplemental/dui/releases/tag/v0.8.22",
+        [
+            ChangelogHighlight(
+                "palette",
+                "What's new follows the parent theme",
+                "What's new and other helper windows stay in sync when you switch the parent window between light and dark.",
+                "",
+                ""
+            ),
+            ChangelogHighlight(
+                "layers",
+                "Settings lives at the bottom of the sidebar",
+                "Settings is in the customary bottom-left footer, with DUI Designer above it. The current version is in Settings, not the top bar.",
+                "settings.updates",
+                "Open this setting"
+            ),
+            ChangelogHighlight(
+                "sparkles",
+                "Sidebar hover and close-button red",
+                "Sidebar rows keep their hover fill, and the close control paints a solid red on hover.",
+                "",
+                ""
+            ),
+        ]
+    ),
+    ChangelogRelease(
         "0.8.6",
         "Adds perceptual OKLCH color math, animated state layers with radial InkRipple and procedural InkSparkle, native radial top tint glow, spring SwitchControl and SegmentedControl, rounded clipping, blurred elevation shadows, and the DuiThemePack catalog.",
         "GitHub",

@@ -114,20 +114,34 @@ Widget buildDemoShell(ref DuiApp app, DemoAppState st) @trusted
     Widget[] sidebarHeader = [
         VStack(
             Label("Pure Stock DUI", LabelStyle.headline).margin(0),
-            Label("v" ~ duiVersion ~ " · No custom CSS/mods", LabelStyle.caption).wrap(true).margin(0)
+            Label("No custom CSS/mods", LabelStyle.caption).wrap(true).margin(0)
         ).spacing(2).paddingXY(4, 2).flexGrow(1).minWidth(0)
     ];
     Widget[] sidebarFooter = st.showcase.sidebarCollapsed
-        ? [HStack(VectorIconButton(lucideWrench(), () @safe {
-                if (st.onOpenDesigner !is null) st.onOpenDesigner();
-            }, ButtonVariant.bordered, false, 36, 16, SurfaceRole.listRow, "Open DUI Designer"))
-            .width(Length.percent(100)).justifyContent(JustifyContent.Center)]
+        ? [
+            VStack(
+                HStack(VectorIconButton(lucideWrench(), () @safe {
+                        if (st.onOpenDesigner !is null) st.onOpenDesigner();
+                    }, ButtonVariant.bordered, false, 36, 16, SurfaceRole.listRow, "Open DUI Designer"))
+                    .width(Length.percent(100)).justifyContent(JustifyContent.Center),
+                HStack(VectorIconButton(lucideSettings(), () @safe {
+                        st.goSection(DemoSection.settings);
+                    }, ButtonVariant.plain, false, 36, 16, SurfaceRole.listRow, "Settings",
+                        IconMotionKind.spinOnce, &app.anims, "demo.settings.ic"))
+                    .width(Length.percent(100)).justifyContent(JustifyContent.Center)
+            ).spacing(4).width(Length.percent(100))
+        ]
         : [
             VStack(
                 Separator(false),
                 IconLabelButton(lucideWrench(), "Open DUI Designer", () @safe {
                     if (st.onOpenDesigner !is null) st.onOpenDesigner();
-                }, ButtonVariant.bordered).width(Length.percent(100)).anchorId("demo.open_designer")
+                }, ButtonVariant.bordered, false, 16, IconMotionKind.wiggleLeftRight, &app.anims, "demo.designer.ic")
+                    .width(Length.percent(100)).anchorId("demo.open_designer"),
+                IconLabelButton(lucideSettings(), "Settings", () @safe {
+                    st.goSection(DemoSection.settings);
+                }, ButtonVariant.plain, false, 16, IconMotionKind.spinOnce, &app.anims, "demo.settings.ic")
+                    .width(Length.percent(100)).anchorId("demo.settings")
             ).spacing(6).paddingXY(8, 0).width(Length.percent(100))
         ];
 
@@ -1366,7 +1380,14 @@ Widget buildSettingsView(ref DuiApp app, DemoAppState st) @trusted
         acts.onExportDebugDump = st.onExportDebugDump;
         acts.onOpenLogFile = st.onOpenLogFile;
         acts.onOpenLogsFolder = st.onOpenLogsFolder;
-        body = UpdatesDiagnosticsSection(st.updatesModel, acts, st.autoCheckUpdates, st.verboseLogging, &st.deepLink);
+        body = VStack(
+            UpdatesDiagnosticsSection(st.updatesModel, acts, st.autoCheckUpdates, st.verboseLogging, &st.deepLink),
+            StyledButton("Local demo versions", ButtonVariant.bordered, () @safe {
+                st.versionMenuOpen = true;
+                if (st.onRequestRebuild !is null)
+                    st.onRequestRebuild();
+            }).anchorId("settings.local_versions")
+        ).spacing(12).width(Length.percent(100)).alignItems(AlignItems.Stretch);
         break;
     default:
         body = VStack(

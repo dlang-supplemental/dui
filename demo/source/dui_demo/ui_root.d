@@ -1,5 +1,4 @@
-/// Top-level root composition for pure DUI Demo: top chrome bar with Local Version Switcher,
-/// cross-launch button to DUI Designer, and Component Showcase shell.
+/// Top-level root composition for pure DUI Demo: brand + theme chrome and Component Showcase shell.
 module dui_demo.ui_root;
 
 import dui;
@@ -16,27 +15,12 @@ Widget buildDemoRoot(ref DuiApp app, DemoAppState st) @trusted
             st.onRequestRebuild();
     }
 
-    auto versionBtn = StyledButton(
-        "v" ~ duiVersion,
-        ButtonVariant.bordered,
-        () @safe {
-            st.versionMenuOpen = !st.versionMenuOpen.value;
-            rebuild();
-        }
-    ).height(30).margin(0).anchorId("top.version_switcher");
-
     Widget[] leftBar = [
         VectorIcon(lucideLayers(), 18),
         Label("DUI Demo", LabelStyle.title3).margin(0),
-        versionBtn,
     ];
 
     Widget[] rightBar = [
-        IconLabelButton(lucideWrench(), "DUI Designer", () @safe {
-            if (st.onOpenDesigner !is null)
-                st.onOpenDesigner();
-        }, ButtonVariant.bordered, false, 14, IconMotionKind.wiggleLeftRight, &app.anims, "top.designer.ic")
-            .margin(0).anchorId("top.open_designer"),
         ThemeToggleButton(st.isDark, () @safe {
             app.anims.triggerIconMotion("top.theme.ic", IconMotionKind.bounceScale);
             st.isDark = !st.isDark;
@@ -44,10 +28,6 @@ Widget buildDemoRoot(ref DuiApp app, DemoAppState st) @trusted
             if (st.onThemeSync !is null) st.onThemeSync();
             rebuild();
         }).margin(0).anchorId("top.theme_toggle"),
-        VectorIconButton(lucideSettings(), () @safe {
-            st.goSection(DemoSection.settings);
-        }, ButtonVariant.plain, false, 30, 16, SurfaceRole.listRow, "Settings",
-            IconMotionKind.spinOnce, &app.anims, "top.settings.ic").margin(0).anchorId("top.settings"),
     ];
 
     auto topBar = hintSurface(

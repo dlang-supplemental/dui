@@ -1,0 +1,11 @@
+= 2027-01-01
+
+== Helper theme sync and demo chrome
+
+What's new and other helper windows used to copy the parent theme once at open. A later parent theme change left those windows on the old tokens. Independent apps now publish live tokens into a parent-owned mapping. Helper windows attach to that mapping and repaint when the parent theme changes. The file-manager CLI notice stays an independent process and keeps the system theme.
+
+A hovered close control with a stuck zero fade painted a washed red. Hover now fills the control with solid Windows red.
+
+Sidebar and other list rows lost their hover fill when a rebuild cleared the hovered node before layout. The host now restores hover from the last pointer position after layout, and a hover on an inner icon or label still paints the parent row.
+
+DUI Demo moves Settings to the bottom of the sidebar, with DUI Designer above it. The top bar keeps the brand and the theme toggle. The current version stays in Settings, Updates & Diagnostics, and `--version`. Local demo version switching lives under Settings -> Updates & Diagnostics.
