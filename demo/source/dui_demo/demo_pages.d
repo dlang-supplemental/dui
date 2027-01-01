@@ -149,7 +149,8 @@ Widget buildDemoShell(ref DuiApp app, DemoAppState st) @trusted
             st.showcase.sidebarCollapsed = !st.showcase.sidebarCollapsed;
             rebuild();
         },
-        224f, 56f, sidebarHeader, sidebarFooter, "demo.sidebar.scroll"
+        st.showcase.sidebarCollapsed ? 56f : st.showcase.sidebarWidth.value,
+        56f, sidebarHeader, sidebarFooter, "demo.sidebar.scroll"
     );
 
     const cur = st.currentSection();
@@ -176,11 +177,14 @@ Widget buildDemoShell(ref DuiApp app, DemoAppState st) @trusted
     ).flexGrow(1).width(Length.percent(100)).clipContent(true).middleClickScroll(true)
      .alignItems(AlignItems.Stretch);
 
-    return HStack(
-        sidebar,
-        Separator(true),
-        VStack(topKids).spacing(0).flexGrow(1).height(Length.percent(100)).alignItems(AlignItems.Stretch)
-    ).spacing(0).flexGrow(1).width(Length.percent(100)).alignItems(AlignItems.Stretch);
+    auto mainPane = VStack(topKids).spacing(0).flexGrow(1).height(Length.percent(100)).alignItems(AlignItems.Stretch);
+    if (st.showcase.sidebarCollapsed)
+        return HStack(
+            sidebar,
+            Separator(true),
+            mainPane
+        ).spacing(0).flexGrow(1).width(Length.percent(100)).alignItems(AlignItems.Stretch);
+    return SplitPane("demo.sidebar", sidebar, mainPane, st.showcase.sidebarWidth, false, 188f, 400f);
 }
 
 private Widget buildSectionContent(ref DuiApp app, DemoAppState st, DemoSection sec) @trusted

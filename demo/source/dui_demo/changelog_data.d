@@ -9,6 +9,35 @@ alias ChangelogRelease = WhatsNewRelease;
 
 static immutable ChangelogRelease[] demoChangelogReleases = [
     ChangelogRelease(
+        "0.8.31",
+        "What's new marks the hero under the card, the demo sidebar can be resized, and compact icons mark selection underneath.",
+        "GitHub",
+        "https://github.com/dlang-supplemental/dui/releases/tag/v0.8.31",
+        [
+            ChangelogHighlight(
+                "sparkles",
+                "What's new hero mark sits under the card",
+                "The What's new hero card now draws its accent bar along the bottom of the card.",
+                "",
+                ""
+            ),
+            ChangelogHighlight(
+                "layout",
+                "Demo left panel can be resized",
+                "Drag the bar between the demo sidebar and the page to change the panel width.",
+                "",
+                ""
+            ),
+            ChangelogHighlight(
+                "layers",
+                "Compact icons mark selection underneath",
+                "When the left panel is compact, the selected icon shows the accent line under the icon.",
+                "",
+                ""
+            ),
+        ]
+    ),
+    ChangelogRelease(
         "0.8.30",
         "The Overview button uses the same Home glyph as DevCentr Home.",
         "GitHub",

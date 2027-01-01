@@ -4,6 +4,12 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2027-01-01
 
+=== What's new bars, demo resize, compact rail marks (0.8.31)
+
+* What's new hero cards paint the accent bar under the card instead of a left pill. DUI Demo's left panel has a drag resize bar. Compact sidebar icons show the selection mark under the icon.
+* Detail: xref:changelog-details/2027-01-01 - whats new bars demo resize compact rail marks.adoc[What's new bars, demo resize, compact rail marks].
+* Synced `VERSION`, `DUI_VERSION`, `dub.sdl`, and `demo/dub.sdl` to `0.8.31`.
+
 === Demo home button uses the DevCentr glyph (0.8.30)
 
 * DUI Demo's Overview button uses the same Home glyph as DevCentr Home, including the accent door. The other demo sidebar glyphs stay as they are.

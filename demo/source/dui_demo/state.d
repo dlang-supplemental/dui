@@ -186,6 +186,7 @@ struct ShowcaseState
     State!bool popupOpen = State!bool(false);
     bool companionDetached = false;
     bool sidebarCollapsed = false;
+    State!float sidebarWidth = State!float(224f);
     AccentEdge accentEdgeDemo = AccentEdge.left;
     bool accentEdgeTouching = false;
     bool topGlowEnabled = false;
@@ -224,6 +225,7 @@ struct ShowcaseState
         app.bind(expOpenB);
         app.bind(accIdx);
         app.bind(splitSize);
+        app.bind(sidebarWidth);
         app.bind(scrollY);
         app.bind(tabIdx);
         app.bind(animTabIdx);

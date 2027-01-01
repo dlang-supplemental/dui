@@ -1,0 +1,11 @@
+= 2027-01-01
+:hide-page:
+:navtree-parent: changelog.adoc
+
+== What's new bars, demo resize, compact rail marks
+
+The What's new hero card used the selected-row surface, which draws a short accent pill on the left edge. That mark now sits under the hero card.
+
+DUI Demo's main left panel used a static divider. The expanded panel now has a drag handle so the panel width can be changed. The compact rail stays a fixed icon column.
+
+Compact sidebar icons used the same left selection pill as the expanded rows. The compact rail now draws that mark under the selected icon.
