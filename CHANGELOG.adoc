@@ -4,6 +4,12 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2027-01-01
 
+=== What's new Settings cards keep a readable width (0.8.34)
+
+* The in-settings What's new page caps its cards at a readable column and centers that group on a wide pane. Narrow panes still fill the available width. The edgeless What's new window is already narrower than the cap.
+* Detail: xref:changelog-details/2027-01-01 - whats new settings cards keep a readable width.adoc[What's new Settings cards keep a readable width].
+* Synced `VERSION`, `DUI_VERSION`, `dub.sdl`, and `demo/dub.sdl` to `0.8.34`.
+
 === Parent dim overlay under attention windows (0.8.33)
 
 * Opening What's new dims the parent with a darkening overlay so the focused child stands out. Clicking the parent clears the dim even if What's new is still open, and paints the shadow overlay.

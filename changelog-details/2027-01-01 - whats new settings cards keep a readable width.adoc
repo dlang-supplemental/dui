@@ -1,0 +1,9 @@
+= 2027-01-01
+:hide-page:
+:navtree-parent: changelog.adoc
+
+== What's new Settings cards keep a readable width
+
+The What's new page inside Settings used to stretch each card to the full content width. On a wide window that made the titles and body lines too long to scan.
+
+The card group now stops growing at 640px. Extra space on a wide Settings pane sits on both sides of the group. A narrow pane still uses the available width. The separate What's new window is already narrower than 640px, so its cards keep filling that window.

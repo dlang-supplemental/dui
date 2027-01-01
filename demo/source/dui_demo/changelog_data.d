@@ -9,6 +9,21 @@ alias ChangelogRelease = WhatsNewRelease;
 
 static immutable ChangelogRelease[] demoChangelogReleases = [
     ChangelogRelease(
+        "0.8.34",
+        "What's new cards in Settings stay a readable width and sit in the center of a wide pane.",
+        "GitHub",
+        "https://github.com/dlang-supplemental/dui/releases/tag/v0.8.34",
+        [
+            ChangelogHighlight(
+                "layout",
+                "What's new cards stop stretching",
+                "On a wide Settings page the What's new cards keep a readable column and sit in the center. A narrow pane still fills the available width.",
+                "settings.whats-new",
+                "Open What's new"
+            ),
+        ]
+    ),
+    ChangelogRelease(
         "0.8.33",
         "What's new dims the parent with a dark overlay while it is focused.",
         "GitHub",

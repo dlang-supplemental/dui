@@ -214,7 +214,19 @@ Widget WhatsNewCards(string appName, const(WhatsNewRelease)[] releases, WhatsNew
             ).spacing(6).alignItems(AlignItems.Center);
         }
     }
-    return VStack(sections).spacing(10).width(Length.percent(100)).alignItems(AlignItems.Stretch);
+    // Wide Settings pages should not stretch cards past a readable column.
+    // The edgeless What's new window is already narrower than this cap.
+    enum float cardsMaxWidth = 640f;
+    auto cards = VStack(sections)
+        .spacing(10)
+        .width(Length.percent(100))
+        .maxWidth(cardsMaxWidth)
+        .alignItems(AlignItems.Stretch)
+        .anchorId("whats-new.cards");
+    return VStack(cards)
+        .spacing(0)
+        .width(Length.percent(100))
+        .alignItems(AlignItems.Center);
 }
 
 /// Edgeless window chrome: drag region, close only, then the scrollable cards.
@@ -416,4 +428,61 @@ unittest
     }
     assert(!sawLeftPill);
     assert(sawBottomBar);
+}
+
+unittest
+{
+    import dew.backend.software : SoftwareBackend;
+    import dew.probe : findNodeByAnchor;
+    import dui.app : DuiApp;
+    import std.math : fabs;
+
+    static immutable WhatsNewHighlight[] items = [
+        WhatsNewHighlight("palette", "Preserve launch theme tint",
+            "Theme tokens stay put across startup.", "", ""),
+    ];
+    static immutable WhatsNewRelease[] releases = [
+        WhatsNewRelease("1.0.0", "A quieter launch.", "GitHub",
+            "https://example.test/releases/tag/v1.0.0", items),
+    ];
+
+    DuiApp wide;
+    wide.init((ref UiBuilder ui) @safe => WhatsNewCards("Demo", releases, WhatsNewActions.init),
+        new SoftwareBackend(1000, 700));
+    wide.dew.resize(1000, 700);
+    wide.frame();
+    auto wideCard = findNodeByAnchor(wide.dew.ui.store, wide.dew.root,
+        "whats-new.card.Preserve launch theme tint");
+    assert(wideCard.valid);
+    const wideW = wide.dew.ui.store[wideCard].w;
+    assert(wideW <= 640.5f);
+    assert(wideW >= 600f);
+    const wideLeft = wide.dew.ui.store[wideCard].x;
+    const wideRight = 1000f - (wideLeft + wideW);
+    assert(fabs(wideLeft - wideRight) < 2f);
+
+    DuiApp narrow;
+    narrow.init((ref UiBuilder ui) @safe => WhatsNewCards("Demo", releases, WhatsNewActions.init),
+        new SoftwareBackend(400, 700));
+    narrow.dew.resize(400, 700);
+    narrow.frame();
+    auto narrowCard = findNodeByAnchor(narrow.dew.ui.store, narrow.dew.root,
+        "whats-new.card.Preserve launch theme tint");
+    assert(narrowCard.valid);
+    const narrowW = narrow.dew.ui.store[narrowCard].w;
+    assert(narrowW <= 400.5f);
+    assert(narrowW >= 360f);
+    assert(narrow.dew.ui.store[narrowCard].x + narrowW <= 400.5f);
+
+    DuiApp popup;
+    popup.init((ref UiBuilder ui) @safe => WhatsNewWindowRoot("Demo", "1.0.0", releases, WhatsNewActions.init),
+        new SoftwareBackend(460, 620));
+    popup.dew.resize(460, 620);
+    popup.frame();
+    auto popupCard = findNodeByAnchor(popup.dew.ui.store, popup.dew.root,
+        "whats-new.card.Preserve launch theme tint");
+    assert(popupCard.valid);
+    const popupW = popup.dew.ui.store[popupCard].w;
+    assert(popupW < 460f);
+    assert(popupW >= 400f);
 }
