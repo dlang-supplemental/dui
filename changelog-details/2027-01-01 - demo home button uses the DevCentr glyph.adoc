@@ -1,0 +1,9 @@
+= 2027-01-01
+:hide-page:
+:navtree-parent: changelog.adoc
+
+== Demo home button uses the DevCentr glyph
+
+DUI Demo's Overview button used the stock monochrome home drawing. DevCentr Home uses the dew Home glyph, whose door is drawn in the accent slot.
+
+The demo Overview button now uses that same Home glyph. The other demo sidebar buttons keep their current drawings.

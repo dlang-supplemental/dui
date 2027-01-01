@@ -9,6 +9,21 @@ alias ChangelogRelease = WhatsNewRelease;
 
 static immutable ChangelogRelease[] demoChangelogReleases = [
     ChangelogRelease(
+        "0.8.30",
+        "The Overview button uses the same Home glyph as DevCentr Home.",
+        "GitHub",
+        "https://github.com/dlang-supplemental/dui/releases/tag/v0.8.30",
+        [
+            ChangelogHighlight(
+                "sparkles",
+                "Overview uses the DevCentr Home glyph",
+                "The left-panel Overview button now draws the same Home mark as DevCentr Home, including the accent door.",
+                "",
+                ""
+            ),
+        ]
+    ),
+    ChangelogRelease(
         "0.8.29",
         "Sidebar icons fade into the chin as they scroll under it.",
         "GitHub",

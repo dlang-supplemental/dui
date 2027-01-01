@@ -50,7 +50,7 @@ private const(IconGlyph)* sectionIcon(DemoSection s) @safe
 {
     final switch (s)
     {
-    case DemoSection.overview:          return &duiIconHome;
+    case DemoSection.overview:          return &iconHome;
     case DemoSection.buttons:           return &duiIconCheck;
     case DemoSection.inputs:            return &duiIconType;
     case DemoSection.selects:           return &duiIconSliders;

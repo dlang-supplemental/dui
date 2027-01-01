@@ -4,6 +4,12 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2027-01-01
 
+=== Demo home button uses the DevCentr glyph (0.8.30)
+
+* DUI Demo's Overview button uses the same Home glyph as DevCentr Home, including the accent door. The other demo sidebar glyphs stay as they are.
+* Detail: xref:changelog-details/2027-01-01 - demo home button uses the DevCentr glyph.adoc[Demo home button uses the DevCentr glyph].
+* Synced `VERSION`, `DUI_VERSION`, `dub.sdl`, and `demo/dub.sdl` to `0.8.30`.
+
 === Sidebar scroll fade above the chin (0.8.29)
 
 * The sidebar fades icons just above the chin. The fade is a paint-only mask on the scroll viewport, placed from the chin's laid-out top edge so the band meets the chin and does not take clicks.
