@@ -19,6 +19,7 @@ import dui.window.font_defaults : resolveDuiDefaultFontFamily;
 import dui.window.frame_chrome : applyWindowBackdrop, syncNativeWindowFrame;
 import dui.window.frame_pacer : Win32FramePacer, WM_APP_FRAME_TICK;
 import dui.window.theme_queue : ThemeTransitionCoordinator;
+import dui.window.win32_cursor : applyDuiWin32HoverCursor;
 import dui.window.win32_host_backend : DuiWin32DibBackend, duiUtf8ToUtf16, initDuiWin32Measure, setDuiWin32MeasureScale;
 import dui.window.win32_startup : prepareDuiWin32Host;
 import std.algorithm : max;
@@ -482,6 +483,10 @@ final class Win32DemoHost
             setDuiWin32MeasureScale(scale);
             invalidate();
             return 0;
+        case WM_SETCURSOR:
+            if (LOWORD(lp) == HTCLIENT)
+                return applyDuiWin32HoverCursor(hwnd, app, scale) ? 1 : 0;
+            break;
         case WM_MOUSEMOVE:
             app.pointer(mouseMove(cast(short) LOWORD(lp) / scale, cast(short) HIWORD(lp) / scale, buttonHeld));
             if (app.needsRebuild || app.isResizing() || app.scrollbars.isDragging())

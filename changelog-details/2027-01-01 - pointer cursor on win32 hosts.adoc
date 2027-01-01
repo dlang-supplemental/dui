@@ -1,0 +1,7 @@
+= 2027-01-01
+
+== Pointer cursor on Win32 hosts
+
+DUI widgets such as `NavRow` and `StyledButton` already set `CursorShape.Pointer` when they are clickable. A Win32 host still has to handle `WM_SETCURSOR` and call `DuiApp.hoveredCursor`; otherwise Windows keeps the window-class arrow.
+
+`dui.window.win32_cursor` maps each `CursorShape` onto the matching system cursor and applies it for the client area. DUI Demo uses that helper so hovering sidebar rows and other clickable controls shows the hand cursor.

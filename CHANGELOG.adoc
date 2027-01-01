@@ -4,6 +4,11 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2027-01-01
 
+=== Pointer cursor on Win32 hosts
+
+* Clickable controls, including sidebar `NavRow` items, request a pointer cursor. DUI Demo now applies that shape on `WM_SETCURSOR` through `dui.window.win32_cursor`, so hovering those rows shows the hand cursor.
+* Detail: xref:changelog-details/2027-01-01 - pointer cursor on win32 hosts.adoc[Pointer cursor on Win32 hosts].
+
 === Helper theme sync and demo chrome (0.8.22)
 
 * Helper windows such as What's new follow the parent app theme live through a shared mapping. Hovering the close control paints a solid red. Sidebar rows keep their hover fill after a rebuild. DUI Demo puts Settings and DUI Designer in the sidebar footer and keeps the current version out of the top bar.
