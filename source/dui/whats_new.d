@@ -7,9 +7,9 @@ import dui.controls.button : SoftCloseButton, StyledButton;
 import dui.controls.button : Hyperlink;
 import dui.display.text : Label, VectorIcon;
 import dui.icons_lucide;
-import dui.layout.stack : Card;
+import dui.layout.stack : Card, EdgeAccentCard;
 import dui.theme : ButtonVariant, LabelStyle;
-import dui.theme_paint : SurfaceRole, hintSurface;
+import dui.theme_paint : AccentEdge, EdgeAccentStyle, SurfaceRole, hintSurface;
 import std.uni : toLower;
 
 /// One curated highlight card.
@@ -148,14 +148,17 @@ Widget WhatsNewCards(string appName, const(WhatsNewRelease)[] releases, WhatsNew
     Widget[] sections;
     foreach (ref rel; releases)
     {
-        auto hero = hintSurface(
-            VStack(
-                HStack(VectorIcon(lucideSparkles(), 16), Label(appName ~ " " ~ rel.version_, LabelStyle.secondary))
-                    .spacing(6).alignItems(AlignItems.Center),
-                Label("What's new in " ~ rel.version_, LabelStyle.title2).margin(0),
-                Label(rel.summary, LabelStyle.secondary).wrap(true).width(Length.percent(100))
-            ).spacing(6).padding(16).width(Length.percent(100)),
-            SurfaceRole.listRowSelected, true, 10f
+        EdgeAccentStyle heroAccent;
+        heroAccent.edge = AccentEdge.bottom;
+        heroAccent.edgeInset = 6f;
+        heroAccent.thickness = 3.5f;
+        heroAccent.contentGap = 10f;
+        heroAccent.endInset = 16f;
+        auto hero = EdgeAccentCard(heroAccent, SurfaceRole.listRowSelected, true, 10f, 16f, 6f,
+            HStack(VectorIcon(lucideSparkles(), 16), Label(appName ~ " " ~ rel.version_, LabelStyle.secondary))
+                .spacing(6).alignItems(AlignItems.Center),
+            Label("What's new in " ~ rel.version_, LabelStyle.title2).margin(0),
+            Label(rel.summary, LabelStyle.secondary).wrap(true).width(Length.percent(100))
         );
         sections ~= hero;
 
@@ -382,4 +385,35 @@ unittest
     app.pointerAndFrame(mouseDown(n.x - 3f, cy));
     app.pointerAndFrame(mouseUp(n.x - 3f, cy));
     assert(closeHits == 1);
+}
+
+unittest
+{
+    import dew.backend.software : SoftwareBackend;
+    import dui.app : DuiApp;
+
+    static immutable WhatsNewRelease[] releases = [
+        WhatsNewRelease("1.0.0", "Hero accent sits under the card.", "GitHub",
+            "https://example.test/releases/tag/v1.0.0", null),
+    ];
+
+    DuiApp app;
+    app.init((ref UiBuilder ui) @safe => WhatsNewWindowRoot("Demo", "1.0.0", releases, WhatsNewActions.init),
+        new SoftwareBackend(460, 620));
+    app.dew.resize(460, 620);
+    app.frame();
+
+    bool sawLeftPill;
+    bool sawBottomBar;
+    foreach (ref cmd; app.dew.list.cmds)
+    {
+        if (cmd.op != DrawOp.FillRoundedRect)
+            continue;
+        if (cmd.w == 3f && cmd.h >= 20f && cmd.x < 40f)
+            sawLeftPill = true;
+        if (cmd.h >= 3f && cmd.h <= 4f && cmd.w >= 80f)
+            sawBottomBar = true;
+    }
+    assert(!sawLeftPill);
+    assert(sawBottomBar);
 }
