@@ -4,6 +4,12 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2027-01-01
 
+=== Settings back no longer leaves a dimmed home (0.8.24)
+
+* Returning from Settings to Overview no longer leaves the home page faded. Page-transition progress now rebuilds the tree each frame, so the fade finishes instead of freezing on the first dark frame. The overview button says Rendering settings. The bottom-bar version is an underlined link that opens App Updater.
+* Detail: xref:changelog-details/2027-01-01 - settings back dimmed home.adoc[Settings back dimmed home].
+* Synced `VERSION`, `DUI_VERSION`, `dub.sdl`, and `demo/dub.sdl` to `0.8.24`.
+
 === Stock chrome icons and updater bar (0.8.23)
 
 * DUI now ships the DevHome sidebar drawings as monochrome chrome icons. DUI Demo uses those glyphs in the left panel, keeps the version out of the top bar, and shows a clickable version in the bottom bar that opens the App Updater window.

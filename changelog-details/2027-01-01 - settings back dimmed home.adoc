@@ -1,0 +1,9 @@
+= 2027-01-01
+:hide-page:
+:navtree-parent: changelog.adoc
+
+== Settings back no longer leaves a dimmed home
+
+Opening Rendering settings and then pressing Back returned to Overview, but the home content stayed dark. The sidebar stayed bright. `AnimatedPageStack` reads the page-transition progress while building the tree and applies that opacity to the page. The first rebuild after Back happened at the start of the fade, when opacity is near zero. Later animation ticks advanced the timer and repainted the same tree, so the home page stayed on that first dark frame.
+
+`DuiApp` now rebuilds when those keyed animations advance. The fade runs to completion and Overview paints at full opacity. The overview shortcut is labeled Rendering settings. The bottom-bar version stays an underlined link to App Updater, and the top bar stays free of a version box.

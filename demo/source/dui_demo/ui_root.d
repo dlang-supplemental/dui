@@ -53,7 +53,7 @@ Widget buildDemoRoot(ref DuiApp app, DemoAppState st) @trusted
             Hyperlink("v" ~ duiVersion, () @safe {
                 if (st.onOpenUpdaterGui !is null)
                     st.onOpenUpdaterGui();
-            }, LabelStyle.tertiary),
+            }, LabelStyle.tertiary, true),
             Label("·", LabelStyle.tertiary),
             Label(st.isDark ? "Dark (stock)" : "Light (stock)", LabelStyle.tertiary),
             Label("·", LabelStyle.tertiary),

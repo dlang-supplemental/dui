@@ -245,7 +245,7 @@ private Widget buildOverview(DemoAppState st) @trusted
                 IconLabelButton(lucideWrench(), "Open DUI Designer", () @safe {
                     if (st.onOpenDesigner !is null) st.onOpenDesigner();
                 }, ButtonVariant.accent).anchorId("overview.open_designer"),
-                StyledButton("Deep-link to Rendering Settings", ButtonVariant.bordered, () @safe {
+                StyledButton("Rendering settings", ButtonVariant.bordered, () @safe {
                     st.deepLinkToSetting("rendering", "settings.rendering");
                 })
             ).spacing(8)

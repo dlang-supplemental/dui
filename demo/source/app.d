@@ -289,6 +289,9 @@ private int runDumpShots(string outDir) @trusted
     st.deepLinkToSetting("rendering", "settings.rendering");
     shoot("05-demo-settings-rendering", false);
     shoot("05-demo-settings-rendering", true);
+    st.nav.up();
+    shoot("08-demo-after-settings-back", false);
+    shoot("08-demo-after-settings-back", true);
 
     st.deepLinkToSetting("whats-new", "settings.updates");
     shoot("06-demo-whats-new-settings", false);

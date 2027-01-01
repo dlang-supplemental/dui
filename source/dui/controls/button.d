@@ -217,7 +217,7 @@ Widget GhostIconButton(const(IconGlyph)* glyph, ClickHandler onClick, bool activ
     return tooltip.length ? hintTooltip(w, tooltip) : w;
 }
 
-/// Interactive text link (turns accent color and underlines on hover).
+/// Interactive text link. Hover underlines it. `alwaysAccent` keeps the link color and underline at rest.
 Widget Hyperlink(const(char)[] label, ClickHandler onClick,
     LabelStyle style = LabelStyle.tertiary, bool alwaysAccent = false) @safe
 {

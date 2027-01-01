@@ -955,6 +955,7 @@ private void paintButtonNode(ref DisplayList list, ref Node n, const ref NodePai
         else
         {
             fg = h.selected ? c.link : c.secondaryLabel;
+            drawUnderline = h.selected;
         }
         break;
     }

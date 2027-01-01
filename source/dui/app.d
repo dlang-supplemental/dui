@@ -376,7 +376,10 @@ struct DuiApp
             changed = true;
         }
         if (anims.tick())
+        {
+            requestRebuild();
             changed = true;
+        }
         ink.reducedMotion = anims.reducedMotion;
         if (ink.tick())
             changed = true;
@@ -447,7 +450,13 @@ struct DuiApp
             theme.tickWallClock();
         if (!followsParentTheme)
             publishOwnedParentTheme();
-        anims.tick();
+        if (anims.tick())
+        {
+            // Page fades, sliding indicators, and other build-time animation reads
+            // bake the current value into the widget tree. Rebuild so the next paint
+            // sees the advanced progress instead of freezing on the first frame.
+            requestRebuild();
+        }
         if (ink.hasActive())
             ink.tick(dtMs > 0 ? dtMs : -1f);
         tooltips.tick(dtMs);
