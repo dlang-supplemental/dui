@@ -94,6 +94,7 @@ struct NodePaintHint
     bool disabled;
     bool selected;
     bool suppressSelectionPill;
+    bool selectionMarkUnder;
     bool border;
     bool centerText;
     float radiusOverride = -1;
@@ -209,6 +210,19 @@ Widget hintSuppressSelectionPill(Widget w, bool suppress = true) @trusted nothro
     {
         ref h = activeHints.getOrCreate(w.id);
         h.suppressSelectionPill = suppress;
+    }
+    return w;
+}
+
+/// Paint the `SurfaceRole.listRowSelected` accent under the content instead of
+/// as the default inset left pill. Compact icon rails use this so the mark
+/// sits under the icon.
+Widget hintSelectionMarkUnder(Widget w, bool under = true) @trusted nothrow
+{
+    if (activeHints !is null && w.id.valid)
+    {
+        ref h = activeHints.getOrCreate(w.id);
+        h.selectionMarkUnder = under;
     }
     return w;
 }
@@ -666,9 +680,18 @@ private void paintSurfaceRole(ref DisplayList list, ref Node n, const ref NodePa
                 ink.paintNodeInk(list, inkKeyForNode(n.x, n.y, n.w, n.h), n.x, n.y, n.w, n.h, r,
                     tint, focused, hovered, pressed, tokens.interaction);
             }
-            // Inset 3px left indicator bar with clean breathing room from border — zero layout box shift
+            // Inset 3px indicator. Default is a left pill; compact rails place
+            // the same mark under the icon. Zero layout box shift either way.
             if (!h.suppressSelectionPill && !h.hasEdgeAccent && n.h >= 16f && n.w >= 16f)
-                list.fillRoundedRect(n.x + 5f, n.y + 6f, 3f, n.h - 12f, 1.5f, pillCol);
+            {
+                if (h.selectionMarkUnder)
+                {
+                    const float markW = min(18f, max(10f, n.w - 16f));
+                    list.fillRoundedRect(n.x + (n.w - markW) * 0.5f, n.y + n.h - 6.5f, markW, 3f, 1.5f, pillCol);
+                }
+                else
+                    list.fillRoundedRect(n.x + 5f, n.y + 6f, 3f, n.h - 12f, 1.5f, pillCol);
+            }
         }
         break;
     case SurfaceRole.tabActive:
@@ -1683,4 +1706,44 @@ unittest
     assert(sawFieldBorder);
     assert(sawCardBorder);
     assert(!sawTintedFieldOrCard);
+}
+
+unittest
+{
+    import dew.layout : layoutTree;
+
+    UiBuilder ui;
+    ThemePaintHints hints;
+    beginUi(ui);
+    beginPaintHints(hints);
+    scope (exit)
+    {
+        endPaintHints();
+        endUi();
+    }
+
+    auto left = Container().width(38).height(38);
+    hintSurface(left, SurfaceRole.listRowSelected, false, 8f);
+    auto under = Container().width(38).height(38);
+    hintSurface(under, SurfaceRole.listRowSelected, false, 8f);
+    hintSelectionMarkUnder(under, true);
+    auto root = HStack(left, under).spacing(8);
+    layoutTree(ui.store, root.id, 90, 38);
+
+    DisplayList list;
+    paintThemedTree(ui.store, root.id, list, Theme.dark().tokens, hints);
+
+    bool sawLeftPill;
+    bool sawUnderMark;
+    foreach (ref cmd; list.cmds)
+    {
+        if (cmd.op != DrawOp.FillRoundedRect)
+            continue;
+        if (cmd.w == 3f && cmd.h >= 20f && cmd.x < 10f)
+            sawLeftPill = true;
+        if (cmd.h == 3f && cmd.w >= 10f && cmd.w <= 18f && cmd.x > 40f && cmd.y > 28f)
+            sawUnderMark = true;
+    }
+    assert(sawLeftPill);
+    assert(sawUnderMark);
 }

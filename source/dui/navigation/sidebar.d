@@ -13,7 +13,7 @@ import dui.layout.stack : Separator;
 import dui.state;
 import dui.theme : LabelStyle, ThemeTokens;
 import dui.theme_paint : SurfaceRole, hintCustomPaint, hintHoverFlyout, hintPostPaint,
-    hintSuppressSelectionPill, hintSurface;
+    hintSelectionMarkUnder, hintSuppressSelectionPill, hintSurface;
 import std.algorithm : max;
 import std.string : startsWith;
 
@@ -298,6 +298,8 @@ private Widget railIconButton(const(IconGlyph)* icon, bool selected, ClickHandle
     if (onClick !is null)
         box = box.onClick(onClick);
     box = hintSurface(box, selected ? SurfaceRole.listRowSelected : SurfaceRole.listRow, false, 8f);
+    if (selected)
+        box = hintSelectionMarkUnder(box, true);
     if (flyoutId.length)
         box = hintHoverFlyout(box, flyoutId, isGroup, label);
     return box;
@@ -830,6 +832,39 @@ unittest
                     sawFade = true;
             }
             assert(sawFade);
+        }
+
+        // 8. Compact selected rail icons paint the accent under the icon, not on the left.
+        {
+            import dui.app : DuiApp;
+            import dew.backend.software : SoftwareBackend;
+            import dui.theme : ThemeMode;
+            ClickHandler noop = () @safe {};
+            SidebarEntry[] entries = [
+                SidebarEntry.item(SidebarActionItem("home", null, "Home", "", true, noop, "nav.home")),
+                SidebarEntry.item(SidebarActionItem("tools", null, "Tools", "", false, noop, "nav.tools")),
+            ];
+            DuiApp markApp;
+            markApp.theme.reset(ThemeMode.dark);
+            markApp.init((ref UiBuilder ui) {
+                return CollapsibleSidebar(entries, true, null, 224f, 56f, null, null, "test.mark.scroll");
+            }, new SoftwareBackend(56, 220));
+            markApp.dew.resize(56, 220);
+            markApp.frame();
+
+            bool sawLeftPill;
+            bool sawUnderMark;
+            foreach (ref cmd; markApp.dew.list.cmds)
+            {
+                if (cmd.op != DrawOp.FillRoundedRect)
+                    continue;
+                if (cmd.w == 3f && cmd.h >= 20f)
+                    sawLeftPill = true;
+                if (cmd.h == 3f && cmd.w >= 10f && cmd.w <= 18f)
+                    sawUnderMark = true;
+            }
+            assert(!sawLeftPill);
+            assert(sawUnderMark);
         }
     }
 }
