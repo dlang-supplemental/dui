@@ -91,6 +91,40 @@ Widget WindowTitleBar(WindowChromeMode chromeMode, Widget[] leftKids, Widget[] r
     return WindowTitleBar(chromeMode, leftKids, null, rightKids, winActions, barHeight);
 }
 
+/// Top bar with a leading region sized to the sidebar, then the remaining
+/// window tools. Use this to line up the collapse control with the rail
+/// without a divider between the two regions.
+Widget AppTopBar(Widget[] sidebarKids, float sidebarRegionWidth, Widget[] leading,
+    Widget[] trailing, float barHeight = StandardTopBarHeight) @safe
+{
+    Widget[] side = sidebarKids;
+    auto sideRegion = HStack(side)
+        .spacing(6)
+        .paddingXY(8, 6)
+        .width(sidebarRegionWidth)
+        .height(barHeight)
+        .alignItems(AlignItems.Center);
+    Widget[] rest;
+    foreach (k; leading)
+        rest ~= k;
+    rest ~= Spacer();
+    foreach (k; trailing)
+        rest ~= k;
+    auto restRegion = HStack(rest)
+        .spacing(6)
+        .paddingXY(10, 6)
+        .height(barHeight)
+        .flexGrow(1)
+        .alignItems(AlignItems.Center);
+    return hintSurface(
+        HStack(sideRegion, restRegion)
+            .spacing(0)
+            .width(Length.percent(100))
+            .height(barHeight)
+            .alignItems(AlignItems.Center),
+        SurfaceRole.toolbar, false);
+}
+
 /// Top desktop toolbar strip (`HorizontalLayout` + spacer + actions).
 Widget Toolbar(Widget[] kids...) @safe
 {
@@ -100,19 +134,6 @@ Widget Toolbar(Widget[] kids...) @safe
             .padding(6)
             .width(Length.percent(100))
             .height(StandardTopBarHeight)
-            .alignItems(AlignItems.Center),
-        SurfaceRole.toolbar, true);
-}
-
-/// Qt-style bottom status bar.
-Widget StatusBar(Widget left, Widget right) @safe
-{
-    return hintSurface(
-        HStack(left, Spacer(), right)
-            .spacing(8)
-            .padding(6)
-            .width(Length.percent(100))
-            .height(StandardStatusBarHeight)
             .alignItems(AlignItems.Center),
         SurfaceRole.toolbar, true);
 }
@@ -154,6 +175,19 @@ Widget HelperWindowChrome(string title, Widget content, ClickHandler onClose,
             .height(Length.percent(100))
             .alignItems(AlignItems.Stretch),
         SurfaceRole.window, true);
+}
+
+/// Qt-style bottom status bar.
+Widget StatusBar(Widget left, Widget right) @safe
+{
+    return hintSurface(
+        HStack(left, Spacer(), right)
+            .spacing(8)
+            .padding(6)
+            .width(Length.percent(100))
+            .height(StandardStatusBarHeight)
+            .alignItems(AlignItems.Center),
+        SurfaceRole.toolbar, true);
 }
 
 /// Windows 11-metric native-style window caption buttons (minimize, maximize/restore, close)
@@ -219,6 +253,27 @@ unittest
     const barNode = app.dew.ui.store[app.dew.root];
     assert(barNode.h == StandardTopBarHeight);
     assert(app.paintHints.lookup(closeId).tooltipText == "Close");
+}
+
+unittest
+{
+    import dui.app;
+    import dui.display.text : Label;
+    import dew.backend.software : SoftwareBackend;
+    import dew.probe : findNodeByAnchor;
+
+    DuiApp bar;
+    bar.init((ref UiBuilder ui) {
+        Widget[] side = [Label("S", LabelStyle.body)];
+        Widget[] lead = [Label("Brand", LabelStyle.headline)];
+        Widget[] trail = [Label("Theme", LabelStyle.body).anchorId("bar.theme")];
+        return AppTopBar(side, 120f, lead, trail);
+    }, new SoftwareBackend(640, 44));
+    bar.dew.resize(640, 44);
+    bar.frame();
+    auto themeNode = findNodeByAnchor(bar.dew.ui.store, bar.dew.root, "bar.theme");
+    assert(themeNode.valid);
+    assert(bar.dew.ui.store[themeNode].x > 200f);
 }
 
 unittest

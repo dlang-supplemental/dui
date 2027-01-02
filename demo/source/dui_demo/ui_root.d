@@ -1,10 +1,11 @@
-/// Top-level root composition for pure DUI Demo: brand + theme chrome and Component Showcase shell.
+/// Top-level root composition for pure DUI Demo: sidebar tools, Help search, and showcase shell.
 module dui_demo.ui_root;
 
 import dui;
-import dui_demo.demo_pages : buildDemoShell;
+import dui_demo.demo_pages : buildDemoShell, demoHelpTopics, startDemoHelpTopic, startDemoTour;
 import dui_demo.state;
 import std.conv : to;
+import std.string : indexOf, toLower;
 
 /// Build the complete root widget tree for pure `DUI Demo`.
 Widget buildDemoRoot(ref DuiApp app, DemoAppState st) @trusted
@@ -15,12 +16,41 @@ Widget buildDemoRoot(ref DuiApp app, DemoAppState st) @trusted
             st.onRequestRebuild();
     }
 
-    Widget[] leftBar = [
+    const float sidebarRegion = st.currentSection() == DemoSection.settings
+        ? 52f
+        : (st.showcase.sidebarCollapsed ? 56f : st.showcase.sidebarWidth.value);
+
+    Widget[] sidebarKids;
+    if (st.currentSection() != DemoSection.settings)
+    {
+        sidebarKids ~= SidebarCollapseButton(st.showcase.sidebarCollapsed, () @safe {
+            st.showcase.sidebarCollapsed = !st.showcase.sidebarCollapsed;
+            rebuild();
+        }, "top.sidebar_toggle");
+    }
+
+    Widget[] leading = [
         VectorIcon(&duiIconEnvironments, 18),
-        Label("DUI Demo", LabelStyle.title3).margin(0),
+        VStack(
+            Label("Pure Stock DUI", LabelStyle.headline).margin(0),
+            Label("No custom CSS/mods", LabelStyle.caption).margin(0)
+        ).spacing(0).alignItems(AlignItems.Start)
     ];
 
-    Widget[] rightBar = [
+    auto appPtr = &app;
+    auto stPtr = st;
+    Widget[] trailing = [
+        SearchField(st.helpQuery, "Search help…", () @safe {
+            stPtr.helpOpen = true;
+            rebuild();
+        }, 14f, null, "top.help_search").width(188).height(30).anchorId("top.help_search"),
+        VectorIconButton(lucideBookOpen(), () @safe {
+            stPtr.helpOpen = !stPtr.helpOpen.value;
+            rebuild();
+        }, ButtonVariant.plain, false, 30, 16, SurfaceRole.listRow, "Help").anchorId("top.help"),
+        VectorIconButton(lucideSparkles(), () @safe {
+            startDemoTour(*appPtr, stPtr, false);
+        }, ButtonVariant.plain, false, 30, 16, SurfaceRole.listRow, "Take a tour").anchorId("top.tour"),
         ThemeToggleButton(st.isDark, () @safe {
             app.anims.triggerIconMotion("top.theme.ic", IconMotionKind.bounceScale);
             st.isDark = !st.isDark;
@@ -30,14 +60,7 @@ Widget buildDemoRoot(ref DuiApp app, DemoAppState st) @trusted
         }).margin(0).anchorId("top.theme_toggle"),
     ];
 
-    auto topBar = hintSurface(
-        HStack(
-            HStack(leftBar).spacing(8).alignItems(AlignItems.Center),
-            Spacer(),
-            HStack(rightBar).spacing(6).alignItems(AlignItems.Center)
-        ).paddingXY(14, 6).height(StandardTopBarHeight).width(Length.percent(100)).alignItems(AlignItems.Center),
-        SurfaceRole.toolbar, false
-    );
+    auto topBar = AppTopBar(sidebarKids, sidebarRegion, leading, trailing);
 
     const size_t verCount = st.localVersions.length ? st.localVersions.length : 1;
     const string leftStatus = st.statusNote.length
@@ -63,11 +86,54 @@ Widget buildDemoRoot(ref DuiApp app, DemoAppState st) @trusted
 
     auto frame = VStack(
         topBar,
-        FlushSeparator(false),
         buildDemoShell(app, st),
         FlushSeparator(false),
         statusBar
     ).spacing(0).width(Length.percent(100)).height(Length.percent(100)).alignItems(AlignItems.Stretch);
+
+    if (st.helpQuery.value.length)
+        st.helpOpen = true;
+
+    if (st.helpOpen.value)
+    {
+        const q = st.helpQuery.value.toLower;
+        Widget[] rows;
+        rows ~= Label("Search help topics, then highlight the matching control.", LabelStyle.secondary)
+            .wrap(true).width(Length.percent(100));
+        size_t shown;
+        foreach (topic; demoHelpTopics)
+        {
+            if (q.length && topic.title.toLower.indexOf(q) < 0 && topic.keywords.toLower.indexOf(q) < 0)
+                continue;
+            const captured = topic;
+            rows ~= StyledButton(topic.title, ButtonVariant.plain, () @safe {
+                stPtr.helpOpen = false;
+                stPtr.helpQuery = "";
+                startDemoHelpTopic(*appPtr, stPtr, captured);
+                rebuild();
+            }).width(Length.percent(100));
+            shown++;
+        }
+        if (!shown)
+            rows ~= Label("No matching help topics.", LabelStyle.tertiary);
+        auto helpDialog = Dialog(
+            st.helpOpen,
+            "Help",
+            ScrollView(VStack(rows).spacing(6).width(Length.percent(100)).alignItems(AlignItems.Stretch))
+                .height(320).width(Length.percent(100)).clipContent(true),
+            StyledButton("Close", ButtonVariant.bordered, () @safe {
+                stPtr.helpOpen = false;
+                stPtr.helpQuery = "";
+                rebuild();
+            })
+        );
+        return VStack(frame, helpDialog)
+            .spacing(0)
+            .width(Length.percent(100))
+            .height(Length.percent(100))
+            .alignItems(AlignItems.Stretch)
+            .overlayLastChild(true);
+    }
 
     if (st.versionMenuOpen.value)
     {

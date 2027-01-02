@@ -108,12 +108,7 @@ Widget buildDemoShell(ref DuiApp app, DemoAppState st) @trusted
         });
     };
 
-    Widget[] sidebarHeader = [
-        VStack(
-            Label("Pure Stock DUI", LabelStyle.headline).margin(0),
-            Label("No custom CSS/mods", LabelStyle.caption).wrap(true).margin(0)
-        ).spacing(2).paddingXY(4, 2).flexGrow(1).minWidth(0)
-    ];
+    Widget[] sidebarHeader;
     Widget[] sidebarFooter = st.showcase.sidebarCollapsed
         ? [
             VStack(
@@ -150,7 +145,7 @@ Widget buildDemoShell(ref DuiApp app, DemoAppState st) @trusted
             rebuild();
         },
         st.showcase.sidebarCollapsed ? 56f : st.showcase.sidebarWidth.value,
-        56f, sidebarHeader, sidebarFooter, "demo.sidebar.scroll"
+        56f, sidebarHeader, sidebarFooter, "demo.sidebar.scroll", false
     );
 
     const cur = st.currentSection();
@@ -161,8 +156,12 @@ Widget buildDemoShell(ref DuiApp app, DemoAppState st) @trusted
     Widget[] topKids;
     if (cur != DemoSection.overview)
     {
-        topKids ~= BreadcrumbBar(st.nav, () @safe {
-            if (st.onRequestRebuild !is null)
+        const rawCrumbs = st.nav.currentCrumbs();
+        const(char)[][] crumbs;
+        foreach (c; rawCrumbs)
+            crumbs ~= c;
+        topKids ~= Breadcrumb(crumbs, (size_t idx) @safe {
+            if (st.nav.selectCrumb(idx) && st.onRequestRebuild !is null)
                 st.onRequestRebuild();
         });
         topKids ~= FlushSeparator(false);
@@ -198,7 +197,7 @@ private Widget buildSectionContent(ref DuiApp app, DemoAppState st, DemoSection 
     case DemoSection.display:           return buildDisplay(st);
     case DemoSection.collectionsCharts: return buildCollectionsAndCharts(st);
     case DemoSection.layout:            return buildLayout(st);
-    case DemoSection.navOverlays:       return buildNavAndOverlays(st);
+    case DemoSection.navOverlays:       return buildNavAndOverlays(app, st);
     case DemoSection.glassMotion:       return buildGlassAndMotion(app, st);
     case DemoSection.settings:          return buildSettingsView(app, st);
     }
@@ -930,7 +929,88 @@ private LaunchSplashConfig buildShowcaseSplashConfig(DemoAppState st) @safe noth
     return cfg;
 }
 
-private Widget buildNavAndOverlays(DemoAppState st) @trusted
+/// Help topic that can highlight a control after search.
+struct DemoHelpTopic
+{
+    string title;
+    string keywords;
+    string anchorId;
+    string message;
+    DemoSection section;
+    bool desktop;
+    bool tour;
+    bool history;
+}
+
+DemoHelpTopic[] demoHelpTopics() @safe
+{
+    return [
+        DemoHelpTopic("Collapse the sidebar", "sidebar collapse panel", "top.sidebar_toggle",
+            "This control hides or shows the left sidebar.", DemoSection.overview, false, false, false),
+        DemoHelpTopic("Switch light or dark theme", "theme dark light appearance", "top.theme_toggle",
+            "Use this button to switch the window between light and dark.", DemoSection.overview, false, false, false),
+        DemoHelpTopic("Open DUI Designer", "designer craft", "demo.open_designer",
+            "Open the standalone designer from the sidebar footer.", DemoSection.overview, false, false, false),
+        DemoHelpTopic("Open Settings", "settings preferences", "demo.settings",
+            "Settings live at the bottom of the sidebar.", DemoSection.overview, false, false, false),
+        DemoHelpTopic("Search help", "help search", "top.help_search",
+            "Type here to find a control and highlight it.", DemoSection.overview, false, false, false),
+        DemoHelpTopic("Take a tour", "onboarding tour spotlight", "top.tour",
+            "Start the guided tour of the main window.", DemoSection.overview, false, true, false),
+        DemoHelpTopic("Desktop spotlight", "desktop overlay dim display", "demo.desktop_spotlight",
+            "Dim the whole display around a control. Clicks still reach other apps.", DemoSection.navOverlays, true, false, false),
+        DemoHelpTopic("History back and forward", "history browser back forward", "demo.history_window",
+            "Open a separate window that uses visit history.", DemoSection.navOverlays, false, false, true),
+    ];
+}
+
+void startDemoTour(ref DuiApp app, DemoAppState st, bool desktop) @safe
+{
+    if (st.currentSection() == DemoSection.settings)
+        st.goSection(DemoSection.overview);
+    SpotlightStep[] steps = [
+        SpotlightStep("top.sidebar_toggle", "Sidebar", "Collapse or expand the left panel from this top-row control."),
+        SpotlightStep("top.help_search", "Help search", "Search for a control. The match is circled and the rest of the window dims."),
+        SpotlightStep("top.theme_toggle", "Theme", "Switch the window between light and dark."),
+        SpotlightStep("demo.open_designer", "Designer", "Open DUI Designer from the sidebar footer."),
+        SpotlightStep("demo.settings", "Settings", "Open Settings from the sidebar footer."),
+    ];
+    app.spotlight.start(steps, desktop ? SpotlightScope.desktop : SpotlightScope.inWindow);
+    if (st.onRequestRebuild !is null)
+        st.onRequestRebuild();
+}
+
+void startDemoHelpTopic(ref DuiApp app, DemoAppState st, DemoHelpTopic topic) @safe
+{
+    if (topic.tour)
+    {
+        startDemoTour(app, st, false);
+        return;
+    }
+    if (topic.history)
+    {
+        if (st.onOpenHistoryDemo !is null)
+            st.onOpenHistoryDemo();
+        return;
+    }
+    if (topic.desktop)
+    {
+        startDemoTour(app, st, true);
+        return;
+    }
+    if (topic.section == DemoSection.settings)
+        st.deepLinkToSetting("rendering", "settings.rendering");
+    else if (st.currentSection() != topic.section)
+        st.goSection(topic.section);
+    if (topic.section != DemoSection.settings && st.currentSection() == DemoSection.settings)
+        st.goSection(topic.section);
+    app.spotlight.startOne(topic.anchorId, topic.title, topic.message,
+        topic.desktop ? SpotlightScope.desktop : SpotlightScope.inWindow);
+    if (st.onRequestRebuild !is null)
+        st.onRequestRebuild();
+}
+
+private Widget buildNavAndOverlays(ref DuiApp app, DemoAppState st) @trusted
 {
     auto sh = &st.showcase;
     const splashCfg = buildShowcaseSplashConfig(st);
@@ -1033,6 +1113,25 @@ private Widget buildNavAndOverlays(DemoAppState st) @trusted
             Breadcrumb(["Home", "dlang-supplemental", "dui", "demo"], (size_t idx) @safe {
                 sh.lastAction = "Breadcrumb idx " ~ to!string(idx);
             })
+        ),
+        Card(
+            SectionHeader("Spotlight tour and history window"),
+            Label("A tour dims the window, circles one control, and walks through Prev and Next. Desktop spotlight dims the monitor that holds the focused control and lets clicks reach other apps. History back and forward open in their own window.",
+                LabelStyle.secondary).wrap(true).width(Length.percent(100)),
+            HStack(
+                StyledButton("Take a tour", ButtonVariant.accent, () @safe {
+                    startDemoTour(app, st, false);
+                }).anchorId("demo.take_tour"),
+                StyledButton("Desktop spotlight", ButtonVariant.bordered, () @safe {
+                    startDemoTour(app, st, true);
+                }).anchorId("demo.desktop_spotlight"),
+                StyledButton("Open history window", ButtonVariant.bordered, () @safe {
+                    if (st.onOpenHistoryDemo !is null)
+                        st.onOpenHistoryDemo();
+                    else
+                        sh.lastAction = "History window requires the windowed host.";
+                }).anchorId("demo.history_window")
+            ).spacing(10).flexWrap(FlexWrap.Wrap)
         ),
         Card(
             SectionHeader("Dialog, PopupMenu & Hover Tooltip"),

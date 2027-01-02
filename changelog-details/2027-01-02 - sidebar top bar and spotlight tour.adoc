@@ -1,0 +1,10 @@
+= 2027-01-02
+
+:hide-page:
+:navtree-parent: changelog.adoc
+
+== Sidebar top bar and spotlight tour
+
+The sidebar collapse button lived in the rail header, and the main demo showed Back on every non-overview page. The top bar now spans the full window above the sidebar and the main pane. Collapse sits in a top-bar region sized to the sidebar, next to the app labels Pure Stock DUI and No custom CSS/mods, Help search, and the theme switch. Those labels used to sit in the rail. Tree pages keep a breadcrumb trail without history arrows. Back and Forward for visit history open in a separate window.
+
+`DuiApp.spotlight` dims the app window, draws an oval outline around an anchored control, and shows a callout with Prev and Next. Help search maps a topic to that same highlight. Desktop spotlight paints a click-through dim on the monitor that holds the focused control, with a circular hole around the control. Other displays stay undimmed. The owning app stays frozen. Clicks still reach other apps so the person can move windows.

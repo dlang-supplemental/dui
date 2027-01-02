@@ -9,6 +9,50 @@ alias ChangelogRelease = WhatsNewRelease;
 
 static immutable ChangelogRelease[] demoChangelogReleases = [
     ChangelogRelease(
+        "0.8.38",
+        "The sidebar collapse control moved into the top bar, and Help can spotlight a control with a short tour.",
+        "GitHub",
+        "https://github.com/dlang-supplemental/dui/releases/tag/v0.8.38",
+        [
+            ChangelogHighlight(
+                "layers",
+                "Collapse sits in the top bar",
+                "The sidebar collapse button is in the top row with Help search and the theme switch. Back and Forward for visit history open in their own window.",
+                "",
+                ""
+            ),
+            ChangelogHighlight(
+                "sparkles",
+                "Spotlight tour and Help search",
+                "A tour dims the window, circles one control, and uses Prev and Next. Help search highlights a matching control. Desktop spotlight dims the display around the app and still lets clicks reach other apps.",
+                "",
+                ""
+            ),
+            ChangelogHighlight(
+                "layers",
+                "Helper windows keep a themed frame",
+                "History, backdrop previews, and other in-process windows drop the standard OS caption. They use a dark-grey rim that stays distinct from the window background and follows dark mode.",
+                "",
+                ""
+            ),
+        ]
+    ),
+    ChangelogRelease(
+        "0.8.37",
+        "Dropdowns and overlays now absorb clicks so the controls underneath stay still.",
+        "GitHub",
+        "https://github.com/dlang-supplemental/dui/releases/tag/v0.8.37",
+        [
+            ChangelogHighlight(
+                "layers",
+                "Menus block the controls underneath",
+                "Opening a dropdown no longer lets the first click reach the button or row painted under the menu.",
+                "",
+                ""
+            ),
+        ]
+    ),
+    ChangelogRelease(
         "0.8.36",
         "Clicking the main window while What's new is open no longer draws a dark frame around the contents.",
         "GitHub",

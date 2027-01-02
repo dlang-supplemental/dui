@@ -27,6 +27,7 @@ version (Windows)
     {
         import dui_demo.win32_host : attachParentConsoleForCli, installDemoStartMenuShortcut,
             removeDemoStartMenuShortcut, renderOffscreenPng, Win32DemoHost;
+        import dui_demo.history_window : openHistoryNavigationDemoWindow;
         enum bool useWin32Host = true;
     }
     else
@@ -549,6 +550,11 @@ int main(string[] args)
             stderr.writeln("Failed to create Win32 window.");
             return 1;
         }
+        app.hostHwnd = cast(void*) host.hwnd;
+        st.hostHwnd = app.hostHwnd;
+        st.onOpenHistoryDemo = () @trusted {
+            openHistoryNavigationDemoWindow(cast(void*) host.hwnd);
+        };
         st.onShowWhatsNew = () @trusted { presentDemoWhatsNewWindow(st, cast(void*) host.hwnd); };
         if (st.whatsNewOpen.value)
             presentDemoWhatsNewWindow(st, cast(void*) host.hwnd);

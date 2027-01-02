@@ -26,6 +26,14 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 * Separators, card borders, control borders, and checkbox strokes are dimmer so 1px layout lines sit closer to the dark chrome.
 * Detail: xref:changelog-details/2027-01-02 - dark mode text and hairline ceiling.adoc[Dark mode text and hairline ceiling].
 
+
+=== Sidebar top bar and spotlight tour (0.8.38)
+
+* The top bar spans the full window width above the sidebar and main pane. The sidebar collapse control sits in a top-bar region sized to the rail, next to the app labels Pure Stock DUI and No custom CSS/mods, search, Help, and other window tools. The main demo no longer puts Back and Forward in the page header. Visit history opens in its own window.
+* Spotlight tours dim the window, circle one control, and walk through Prev and Next. Help search highlights a matching control. Desktop spotlight dims the monitor that holds the focused control, freezes the owning app, and lets clicks reach other apps.
+* Detail: xref:changelog-details/2027-01-02 - sidebar top bar and spotlight tour.adoc[Sidebar top bar and spotlight tour].
+* Synced `VERSION`, `DUI_VERSION`, `dub.sdl`, and `demo/dub.sdl` to `0.8.38`. Depends on `dew` `~>0.1.35`.
+
 === Overlay menus block hits to layers underneath (0.8.37)
 
 * Dropdowns, popovers, dialogs, and hover flyouts absorb pointer, wheel, and hover hits so empty padding no longer activates the controls painted underneath.

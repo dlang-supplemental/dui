@@ -26,3 +26,4 @@ public import dui.window.attention_child;
 public import dui.window.process_split;
 public import dui.window.cli_launch_window;
 public import dui.window.parent_theme;
+public import dui.window.spotlight_overlay;

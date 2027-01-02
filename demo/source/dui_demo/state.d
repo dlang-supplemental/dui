@@ -384,6 +384,8 @@ final class DemoAppState
     State!bool showWhatsNewAfterUpdate = State!bool(true);
     State!bool whatsNewOpen = State!bool(false);
     State!bool versionMenuOpen = State!bool(false);
+    State!bool helpOpen = State!bool(false);
+    State!string helpQuery = State!string("");
     UpdatesDiagnosticsModel updatesModel;
     RegisteredDemoVersion[] localVersions;
     string statusNote;
@@ -411,6 +413,8 @@ final class DemoAppState
     void delegate(int oldIdx, int newIdx) @safe onSectionChanged;
     void delegate() @trusted onRequestRebuild;
     void delegate() @trusted onShowWhatsNew;
+    void delegate() @trusted onOpenHistoryDemo;
+    void* hostHwnd;
 
     this(bool skipConfigDisk = false) @safe
     {
@@ -462,6 +466,8 @@ final class DemoAppState
         app.bind(showWhatsNewAfterUpdate);
         app.bind(whatsNewOpen);
         app.bind(versionMenuOpen);
+        app.bind(helpOpen);
+        app.bind(helpQuery);
         app.bind(settingsShell.globalSearch);
         app.bind(settingsShell.pageSearch);
         app.bind(showcase.scrollY);

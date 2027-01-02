@@ -10,6 +10,7 @@ import dui.ink;
 import dui.layout.disclosure : componentAnims, revealAnimating;
 import dui.overlays.manager;
 import dui.overlays.tooltip;
+import dui.overlays.spotlight;
 import dui.layout.scroll;
 import dui.layout.split : isSplitResizing;
 import dui.load_flight_recorder;
@@ -20,6 +21,8 @@ import dui.theme;
 import dui.theme_paint;
 import dui.window.parent_theme;
 import dui.window.attention_child : attentionParentDimOverlay;
+import dui.window.spotlight_overlay : desktopSpotlightOverlayActive, endDesktopSpotlightOverlay,
+    syncDesktopSpotlightOverlay;
 import dew.isolate.renderer : publishRendererFrame;
 import dew.isolate.launch : isolateRendererActive;
 
@@ -119,6 +122,9 @@ struct DuiApp
     OverlayManager overlays;
     HoverFlyoutController hoverFlyouts;
     TooltipController tooltips;
+    SpotlightTourController spotlight;
+    /// Native host window, used by the desktop spotlight overlay.
+    void* hostHwnd;
     ScrollbarController scrollbars;
     TopTintGlowConfig topTintGlow;
     InkController ink;
@@ -215,13 +221,23 @@ struct DuiApp
         rebuild();
     }
 
+    private ThemeTokens _lastPublishedTokens;
+    private ThemeMode _lastPublishedMode;
+    private bool _publishedParentTheme;
+
     private void publishOwnedParentTheme() @safe
     {
         if (followsParentTheme)
             return;
-        publishParentTheme(theme.current, theme.mode);
-        const tok = theme.targetTokens();
-        registerActiveTheme(tok, theme.mode);
+        const tok = theme.current;
+        if (_publishedParentTheme && !theme.animating
+            && _lastPublishedMode == theme.mode && _lastPublishedTokens == tok)
+            return;
+        publishParentTheme(tok, theme.mode);
+        registerActiveTheme(theme.targetTokens(), theme.mode);
+        _lastPublishedTokens = tok;
+        _lastPublishedMode = theme.mode;
+        _publishedParentTheme = true;
     }
 
     /// Copy live parent tokens into this helper app. Returns true when the theme changed.
@@ -450,7 +466,11 @@ struct DuiApp
             _lastCaretNode = NodeId.init;
         }
         if (paintHints.hasLiveAnimations)
+        {
+            if (!needsRebuild)
+                markLayoutValid();
             changed = true;
+        }
         return changed;
     }
 
@@ -504,6 +524,19 @@ struct DuiApp
         scrollbars.resolvePendingScrollTo(dew.ui.store, dew.root);
         if (tooltips.needsAnchorSync)
             tooltips.syncAfterLayout(dew.ui.store, dew.root, paintHints, lastPointerX, lastPointerY);
+        if (spotlight.isActive())
+        {
+            const step = spotlight.current();
+            if (step.anchorId.length && step.anchorId != spotlight.revealedAnchor)
+            {
+                spotlight.revealedAnchor = step.anchorId;
+                scrollbars.scrollToAnchor(step.anchorId, 180f, 12f);
+            }
+            if (scrollbars.hasPendingScrollTo())
+                scrollbars.resolvePendingScrollTo(dew.ui.store, dew.root);
+            spotlight.syncAfterLayout(dew.ui.store, dew.root);
+            spotlight.layoutCallout(dew.width, dew.height);
+        }
         dew.windowBackground = theme.current.colors.windowBackground;
         dew.list.clear();
         dew.list.renderPolicy = dew.renderPolicy;
@@ -555,6 +588,7 @@ struct DuiApp
             overlays.renderOverlay(buildOverlay, dew.width, dew.height, dew.list, theme.current, interaction);
         paintAutoLoadOverlay();
         paintAttentionParentOverlays();
+        paintSpotlight();
         tooltips.paint(dew.list, theme.current, dew.width, dew.height);
         if (inspectorEnabled)
         {
@@ -600,6 +634,29 @@ struct DuiApp
             if (sb.captureRgba(rgba, w, h) && rgba.length)
                 publishRendererFrame(rgba, w, h);
         }
+    }
+
+    private void paintSpotlight() @safe
+    {
+        if (!spotlight.isActive())
+        {
+            if (desktopSpotlightOverlayActive())
+                endDesktopSpotlightOverlay();
+            return;
+        }
+        const bool desktop = spotlight.scope_ == SpotlightScope.desktop && hostHwnd !is null;
+        if (desktop)
+        {
+            auto dim = theme.current.colors.backdrop;
+            if (dim.a < 140)
+                dim.a = 150;
+            syncDesktopSpotlightOverlay(hostHwnd, true, spotlight.targetValid,
+                spotlight.targetX, spotlight.targetY, spotlight.targetW, spotlight.targetH,
+                dim, theme.current.colors.warning);
+        }
+        else if (desktopSpotlightOverlayActive())
+            endDesktopSpotlightOverlay();
+        spotlight.paint(dew.list, theme.current, dew.width, dew.height, !desktop);
     }
 
     private void paintAttentionParentOverlays() @safe
@@ -729,6 +786,14 @@ struct DuiApp
                 onOpenLoadReportUrl(_autoReportUrl);
             return true;
         }
+        if (spotlight.isActive() && spotlight.handlePointer(ev))
+        {
+            tooltips.dismiss();
+            hoverFlyouts.dismissImmediate();
+            if (!spotlight.isActive())
+                endDesktopSpotlightOverlay();
+            return true;
+        }
         if (overlays.isOpen() && overlays.handlePointer(dew.pointers, ev))
         {
             tooltips.dismiss();
@@ -805,6 +870,12 @@ struct DuiApp
     bool key(KeyEvent ev) @safe
     {
         tooltips.dismiss();
+        if (spotlight.isActive() && spotlight.handleKey(ev))
+        {
+            if (!spotlight.isActive())
+                endDesktopSpotlightOverlay();
+            return true;
+        }
         if (scrollbars.isAutoScrolling() && ev.phase == KeyPhase.Down && ev.key == "Escape")
         {
             scrollbars.cancelAutoScroll();
@@ -822,6 +893,8 @@ struct DuiApp
 
     bool textInput(TextInputEvent ev) @safe
     {
+        if (spotlight.isActive())
+            return true;
         if (overlays.isOpen() && overlays.handleTextInput(dew.pointers, ev))
             return true;
         return dew.textInput(ev);
@@ -834,6 +907,8 @@ struct DuiApp
         lastPointerY = ev.y;
         if (scrollbars.isAutoScrolling())
             scrollbars.cancelAutoScroll();
+        if (spotlight.isActive())
+            return true;
         if (overlays.isOpen() && overlays.handleWheel(ev, scrollbars.wheelStepPx))
             return true;
         if (hoverFlyouts.isVisible() && hoverFlyouts.handleWheel(ev, scrollbars.wheelStepPx))

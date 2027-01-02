@@ -305,31 +305,52 @@ private Widget railIconButton(const(IconGlyph)* icon, bool selected, ClickHandle
     return box;
 }
 
+/// Sidebar collapse / expand control. Apps usually place this in the top bar
+/// beside other sidebar and macro tools, not inside the rail header.
+Widget SidebarCollapseButton(bool collapsed, ClickHandler onToggleCollapse,
+    string anchor = "nav:toggle-collapse") @trusted
+{
+    return railIconButton(lucidePanelLeft(), false, onToggleCollapse,
+        "item:__toggle__", false, collapsed ? "Expand sidebar" : "Collapse sidebar", anchor)
+        .anchorId(anchor);
+}
+
 /// Composable sidebar supporting full expanded mode and compact icon-only rail mode.
 /// Groups collapse to a single section icon; static items collapse to their own icons.
+/// Pass `showCollapseToggle = false` when the host puts `SidebarCollapseButton` in the top bar.
 Widget CollapsibleSidebar(const(SidebarEntry)[] entries, bool collapsed,
     ClickHandler onToggleCollapse, float expandedWidth = 228f, float collapsedWidth = 56f,
-    Widget[] header = null, Widget[] footer = null, string scrollAnchor = "sidebar-nav") @trusted
+    Widget[] header = null, Widget[] footer = null, string scrollAnchor = "sidebar-nav",
+    bool showCollapseToggle = true) @trusted
 {
-    auto toggleIcon = railIconButton(lucidePanelLeft(), false, onToggleCollapse,
-        "item:__toggle__", false, collapsed ? "Expand sidebar" : "Collapse sidebar", "nav:toggle-collapse");
-
     Widget[] topKids;
-    if (collapsed)
+    if (showCollapseToggle)
     {
-        topKids ~= HStack(toggleIcon)
-            .width(Length.percent(100))
-            .justifyContent(JustifyContent.Center)
-            .alignItems(AlignItems.Center);
+        auto toggleIcon = SidebarCollapseButton(collapsed, onToggleCollapse);
+        if (collapsed)
+        {
+            topKids ~= HStack(toggleIcon)
+                .width(Length.percent(100))
+                .justifyContent(JustifyContent.Center)
+                .alignItems(AlignItems.Center);
+        }
+        else
+        {
+            Widget[] rowKids;
+            rowKids ~= header;
+            if (!header.length)
+                rowKids ~= Spacer();
+            rowKids ~= toggleIcon;
+            topKids ~= HStack(rowKids)
+                .spacing(6)
+                .paddingXY(8, 2)
+                .width(Length.percent(100))
+                .alignItems(AlignItems.Center);
+        }
     }
-    else
+    else if (!collapsed && header.length)
     {
-        Widget[] rowKids;
-        rowKids ~= header;
-        if (!header.length)
-            rowKids ~= Spacer();
-        rowKids ~= toggleIcon;
-        topKids ~= HStack(rowKids)
+        topKids ~= HStack(header)
             .spacing(6)
             .paddingXY(8, 2)
             .width(Length.percent(100))
@@ -774,6 +795,26 @@ unittest
                 if (cmd.op == DrawOp.FillRoundedRect && cmd.color == cols.hoverBackground)
                     sawRailHover = true;
             assert(sawRailHover);
+        }
+
+        // 6b. Host can omit the built-in collapse toggle and place it in the top bar.
+        {
+            import dui.app : DuiApp;
+            import dew.backend.software : SoftwareBackend;
+            import dew.probe : findNodeByAnchor;
+            import dui.theme : ThemeMode;
+            ClickHandler noop = () @safe {};
+            SidebarEntry[] entries = [
+                SidebarEntry.item(SidebarActionItem("home", null, "Home", "", true, noop, "nav.home")),
+            ];
+            DuiApp sideApp;
+            sideApp.theme.reset(ThemeMode.light);
+            sideApp.init((ref UiBuilder ui) {
+                return CollapsibleSidebar(entries, false, noop, 224f, 56f, null, null, "test.sidebar.scroll", false);
+            }, new SoftwareBackend(224, 400));
+            sideApp.dew.resize(224, 400);
+            sideApp.frame();
+            assert(!findNodeByAnchor(sideApp.dew.ui.store, sideApp.dew.root, "nav:toggle-collapse").valid);
         }
 
         // 7. Compact rail chin overlays scrolling icons and hides the scrollbar.
