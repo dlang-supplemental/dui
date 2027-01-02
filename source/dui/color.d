@@ -32,12 +32,21 @@ float relativeLuminance(ColorRgba c) @safe @nogc pure nothrow
     return (0.2126f * c.r + 0.7152f * c.g + 0.0722f * c.b) / 255.0f;
 }
 
+/// Highest sRGB channel for ordinary near-neutral light ink on dark surfaces.
+enum ubyte darkModeTextCeiling = 216;
+
+/// Near-neutral light ink used on dark surfaces, including text fields.
+ColorRgba darkModeContrastInk() @safe @nogc pure nothrow
+{
+    return ColorRgba.rgb(212, 212, 216);
+}
+
 /// Pick crisp dark ink or light ink depending on background luminance.
 ColorRgba contrastTextFor(ColorRgba bg) @safe @nogc pure nothrow
 {
     return relativeLuminance(bg) > 0.54f
         ? ColorRgba.rgb(18, 18, 22)
-        : ColorRgba.rgb(246, 247, 250);
+        : darkModeContrastInk();
 }
 
 /// Derive a dark-theme or light-theme variant for any arbitrary base `ColorRgba` (including custom colors).
@@ -393,7 +402,8 @@ unittest
     const darkYellow = resolveStickyThemeColor(defaultStickyColors[0].light, true);
     assert(relativeLuminance(darkYellow) < 0.35f);
     const ink = contrastTextFor(darkYellow);
-    assert(relativeLuminance(ink) > 0.8f);
+    assert(ink.r <= darkModeTextCeiling && ink.g <= darkModeTextCeiling && ink.b <= darkModeTextCeiling);
+    assert(relativeLuminance(ink) > 0.6f);
 
     // applyChromaToLuma preserves identity at strength == 0 and preserves lightness hierarchy at full strength
     const baseDarkBorder = ColorRgba.rgb(92, 92, 102);

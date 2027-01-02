@@ -5,6 +5,7 @@ import core.time : MonoTime;
 import dew;
 import dui.anim : easeOutCubic;
 import dui.caret : CaretStyle;
+import dui.color : darkModeContrastInk, darkModeTextCeiling;
 import dui.ink : InteractionStyle;
 
 enum ThemeMode
@@ -879,31 +880,31 @@ private ThemeTokens darkTokens() @safe @nogc pure nothrow
     t.colors.groupedBackground = ColorRgba.rgb(20, 20, 24);
     t.colors.sidebarBackground = ColorRgba.rgb(20, 20, 24);
     t.colors.toolbarBackground = ColorRgba.rgb(20, 20, 24);
-    t.colors.label = ColorRgba.rgb(245, 245, 248);
-    t.colors.settingLabel = ColorRgba.rgb(209, 213, 219);
-    t.colors.secondaryLabel = ColorRgba.rgb(166, 166, 178);
-    t.colors.tertiaryLabel = ColorRgba.rgb(150, 150, 166);
-    t.colors.quaternaryLabel = ColorRgba.rgb(134, 134, 150);
-    t.colors.separator = ColorRgba.rgb(44, 44, 52);
+    t.colors.label = darkModeContrastInk();
+    t.colors.settingLabel = ColorRgba.rgb(184, 187, 193);
+    t.colors.secondaryLabel = ColorRgba.rgb(160, 160, 172);
+    t.colors.tertiaryLabel = ColorRgba.rgb(146, 146, 160);
+    t.colors.quaternaryLabel = ColorRgba.rgb(132, 132, 146);
+    t.colors.separator = ColorRgba.rgb(34, 34, 40);
     t.colors.accent = ColorRgba.rgb(242, 242, 246);
     t.colors.accentPressed = ColorRgba.rgb(214, 214, 222);
     t.colors.onAccent = ColorRgba.rgb(15, 15, 18);
-    t.colors.controlBorder = ColorRgba.rgb(62, 62, 74);
+    t.colors.controlBorder = ColorRgba.rgb(50, 50, 60);
     t.colors.focusRing = ColorRgba.rgb(96, 165, 250);
     t.colors.destructive = ColorRgba.rgb(208, 42, 42);
     t.colors.onDestructive = ColorRgba.rgb(255, 255, 255);
     t.colors.textFieldBackground = ColorRgba.rgb(24, 24, 29);
     t.colors.searchFieldBackground = ColorRgba.rgb(24, 24, 29);
     t.colors.selectedContentBackground = ColorRgba.rgb(46, 46, 56);
-    t.colors.selectedText = ColorRgba.rgb(248, 248, 252);
-    t.colors.checkboxStroke = ColorRgba.rgb(112, 112, 128);
+    t.colors.selectedText = ColorRgba.rgb(220, 220, 226);
+    t.colors.checkboxStroke = ColorRgba.rgb(100, 100, 114);
     t.colors.checkboxFill = ColorRgba.rgb(242, 242, 246);
     t.colors.switchTrackOff = ColorRgba.rgb(46, 46, 56);
     t.colors.switchTrackOn = ColorRgba.rgb(242, 242, 246);
     t.colors.switchThumb = ColorRgba.rgb(15, 15, 18);
 
     t.colors.cardBackground = ColorRgba.rgb(25, 25, 30);
-    t.colors.cardBorder = ColorRgba.rgb(44, 44, 52);
+    t.colors.cardBorder = ColorRgba.rgb(34, 34, 40);
     t.colors.popoverBackground = ColorRgba.rgb(28, 28, 34);
     t.colors.mutedBackground = ColorRgba.rgb(30, 30, 36);
     t.colors.secondaryControlBackground = ColorRgba.rgb(22, 22, 27);
@@ -917,15 +918,15 @@ private ThemeTokens darkTokens() @safe @nogc pure nothrow
     t.colors.link = ColorRgba.rgb(96, 165, 250);
     t.colors.highlightTint = ColorRgba.rgba(96, 165, 250, 38);
     t.colors.meterTrackBackground = ColorRgba.rgb(48, 50, 60);
-    t.colors.meterTrackBorder = ColorRgba.rgb(80, 84, 98);
+    t.colors.meterTrackBorder = ColorRgba.rgb(72, 76, 88);
     t.colors.alertInfoBg = ColorRgba.rgb(22, 31, 48);
     t.colors.alertSuccessBg = ColorRgba.rgb(18, 36, 29);
     t.colors.alertWarningBg = ColorRgba.rgb(40, 32, 18);
     t.colors.alertDestructiveBg = ColorRgba.rgb(46, 22, 24);
     t.colors.recordAccent = ColorRgba.rgb(232, 58, 86);
     t.colors.waveformBar = ColorRgba.rgb(112, 114, 128);
-    t.colors.waveformPlayed = ColorRgba.rgb(240, 240, 246);
-    t.colors.waveformGrid = ColorRgba.rgb(48, 48, 58);
+    t.colors.waveformPlayed = ColorRgba.rgb(212, 212, 216);
+    t.colors.waveformGrid = ColorRgba.rgb(36, 36, 44);
     return t;
 }
 
@@ -989,6 +990,13 @@ unittest
     ctrl.tick(100f);
     assert(!ctrl.animating);
     assert(ctrl.current.colors.windowBackground.r == 15);
+    assert(ctrl.current.colors.label.r <= darkModeTextCeiling);
+    assert(ctrl.current.colors.label.g <= darkModeTextCeiling);
+    assert(ctrl.current.colors.settingLabel.r < ctrl.current.colors.label.r);
+    assert(ctrl.current.colors.selectedText.r > ctrl.current.colors.label.r);
+    assert(ctrl.current.colors.separator.r <= 36);
+    assert(ctrl.current.colors.cardBorder.r <= 36);
+    assert(ctrl.current.colors.controlBorder.r < 56);
 
     ctrl.setMeterStyle(MeterStyle.segmentedRounded);
     assert(ctrl.current.meter == MeterStyle.segmentedRounded);

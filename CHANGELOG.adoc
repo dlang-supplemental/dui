@@ -15,6 +15,12 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 * Path shapes honor Bodymovin in/out tangents, so curved outlines stay curved instead of collapsing to the vertex polygon.
 * Detail: xref:changelog-details/2027-01-02 - native lottie gear is a cog.adoc[Native Lottie gear is a cog].
 
+=== Dark mode text and hairline ceiling
+
+* Ordinary dark-mode labels, text fields, and other non-selected ink now top out at channel 216. Setting and muted labels scale down with that ceiling. Selected text stays one step brighter.
+* Separators, card borders, control borders, and checkbox strokes are dimmer so 1px layout lines sit closer to the dark chrome.
+* Detail: xref:changelog-details/2027-01-02 - dark mode text and hairline ceiling.adoc[Dark mode text and hairline ceiling].
+
 === Overlay menus block hits to layers underneath (0.8.37)
 
 * Dropdowns, popovers, dialogs, and hover flyouts absorb pointer, wheel, and hover hits so empty padding no longer activates the controls painted underneath.

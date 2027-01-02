@@ -1,0 +1,10 @@
+= 2027-01-02
+
+:hide-page:
+:navtree-parent: changelog.adoc
+
+== Dark mode text and hairline ceiling
+
+Dark-mode body ink sat near white (`label` at 245) and layout hairlines used a lighter gray than the surrounding chrome needed. Fine 1px dividers and ordinary labels both read hotter than the rest of the dark studio palette.
+
+Ordinary dark text, including labels and text-field ink, now tops out at channel 216 (`212, 212, 216`). Setting, secondary, tertiary, and quaternary labels scale down with that ceiling. Selected text stays one step brighter so a selection still reads. Separators, card borders, control borders, and checkbox strokes are dimmer. Light mode tokens are unchanged. Body and secondary text still clear WCAG AA on the dark window and card surfaces.
