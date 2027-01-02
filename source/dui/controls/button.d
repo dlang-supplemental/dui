@@ -171,6 +171,26 @@ Widget IconLabelButton(const(IconGlyph)* glyph, const(char)[] label, ClickHandle
     return hintSurface(row, role, border, 6);
 }
 
+/// Circular modal close control: a Lucide X inside a filled circle.
+/// Dialogs use this instead of a text `"X"` glyph.
+Widget DialogCloseButton(ClickHandler onClick, float boxSize = 28f, float iconSz = 13f,
+    const(char)[] tooltip = "Close") @safe
+{
+    const pad = (boxSize - iconSz) * 0.5f;
+    auto ic = Icon(lucideX(), iconSz).width(iconSz).height(iconSz);
+    auto box = HStack(ic)
+        .width(boxSize)
+        .height(boxSize)
+        .padding(pad > 0 ? pad : 0)
+        .alignItems(AlignItems.Center)
+        .justifyContent(JustifyContent.Center);
+    box = applyButtonBase(box, false, 0f).margin(0);
+    if (onClick !is null)
+        box = box.onClick(onClick);
+    auto w = hintSurface(box, SurfaceRole.controlButton, true, boxSize * 0.5f);
+    return tooltip.length ? hintTooltip(w, tooltip) : w;
+}
+
 /// Soft rounded `X` close/hide button modeled after Google Antigravity (0.1s ease-out transparent -> red fade on hover).
 Widget SoftCloseButton(ClickHandler onClick, AnimationRegistry* anims = null,
     bool hovered = false, float boxSize = 28f, float iconSz = 14f, string animKey = "soft-close",

@@ -2,7 +2,7 @@
 module dui.overlays.dialog;
 
 import dew;
-import dui.controls.button : IconButton;
+import dui.controls.button : DialogCloseButton;
 import dui.display.text : Label;
 import dui.layout.stack : Separator;
 import dui.state;
@@ -18,7 +18,7 @@ Widget Dialog(ref State!bool open, const(char)[] title, Widget bodyContent, Widg
     auto header = HStack(
         Label(title, LabelStyle.title2),
         Spacer(),
-        IconButton("X", () { open = false; }, ButtonVariant.plain)
+        DialogCloseButton(() @safe { open = false; })
     ).width(Length.percent(100)).alignItems(AlignItems.Center);
 
     Widget[] dialogKids = [header, Separator(false), bodyContent];
@@ -39,4 +39,39 @@ Widget Dialog(ref State!bool open, const(char)[] title, Widget bodyContent, Widg
             .alignItems(AlignItems.Center)
             .justifyContent(JustifyContent.Center),
         SurfaceRole.dialogBackdrop);
+}
+
+unittest
+{
+    import dew.backend.software : SoftwareBackend;
+    import dui.app : DuiApp;
+    import dui.controls.button : StyledButton;
+
+    State!bool open = State!bool(true);
+    DuiApp app;
+    app.bind(open);
+    app.init((ref UiBuilder ui) @trusted {
+        return Dialog(open, "Example", Label("Body", LabelStyle.body),
+            StyledButton("OK", ButtonVariant.accent, () @safe { open = false; }));
+    }, new SoftwareBackend(520, 360));
+    app.dew.resize(520, 360);
+    app.requestRebuild();
+    app.frame(0);
+
+    bool sawTitle;
+    bool sawLiteralX;
+    bool sawCloseIcon;
+    foreach (ref n; app.dew.ui.store.nodes)
+    {
+        if (n.text == "Example")
+            sawTitle = true;
+        if ((n.kind == NodeKind.Text || n.kind == NodeKind.Button)
+            && (n.text == "X" || n.text == "x" || n.text == "×"))
+            sawLiteralX = true;
+        if (n.kind == NodeKind.Icon && n.icon !is null)
+            sawCloseIcon = true;
+    }
+    assert(sawTitle);
+    assert(!sawLiteralX);
+    assert(sawCloseIcon);
 }

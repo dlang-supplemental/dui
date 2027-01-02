@@ -1,0 +1,10 @@
+= 2027-01-02
+
+:hide-page:
+:navtree-parent: changelog.adoc
+
+== Modal close uses a circled icon
+
+Stock `Dialog` closed with `IconButton("X")`, so the control was a letter sitting in a square button. People read that as text, not as a close mark.
+
+`DialogCloseButton` draws the Lucide X icon inside a circular `controlButton` surface and keeps a Close tooltip. `Dialog` uses that control.

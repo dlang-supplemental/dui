@@ -4,6 +4,11 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2027-01-02
 
+=== Modal close uses a circled icon
+
+* `Dialog` close is `DialogCloseButton`: a Lucide X inside a filled circle. The old control was a text `"X"` on `IconButton`.
+* Detail: xref:changelog-details/2027-01-02 - modal close uses a circled icon.adoc[Modal close uses a circled icon].
+
 === Overlay menus block hits to layers underneath (0.8.37)
 
 * Dropdowns, popovers, dialogs, and hover flyouts absorb pointer, wheel, and hover hits so empty padding no longer activates the controls painted underneath.
