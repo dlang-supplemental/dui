@@ -2,7 +2,7 @@
 module dui_demo.ui_root;
 
 import dui;
-import dui_demo.demo_pages : buildDemoShell, demoHelpTopics, startDemoHelpTopic, startDemoTour;
+import dui_demo.demo_pages : DemoHelpTopic, buildDemoShell, demoHelpTopics, startDemoHelpTopic, startDemoTour;
 import dui_demo.state;
 import std.conv : to;
 import std.string : indexOf, toLower;
@@ -101,17 +101,21 @@ Widget buildDemoRoot(ref DuiApp app, DemoAppState st) @trusted
         rows ~= Label("Search help topics, then highlight the matching control.", LabelStyle.secondary)
             .wrap(true).width(Length.percent(100));
         size_t shown;
+        ClickHandler helpTopicClick(DemoHelpTopic topic) @safe
+        {
+            return () @safe {
+                stPtr.helpOpen = false;
+                stPtr.helpQuery = "";
+                startDemoHelpTopic(*appPtr, stPtr, topic);
+                rebuild();
+            };
+        }
         foreach (topic; demoHelpTopics)
         {
             if (q.length && topic.title.toLower.indexOf(q) < 0 && topic.keywords.toLower.indexOf(q) < 0)
                 continue;
-            const captured = topic;
-            rows ~= StyledButton(topic.title, ButtonVariant.plain, () @safe {
-                stPtr.helpOpen = false;
-                stPtr.helpQuery = "";
-                startDemoHelpTopic(*appPtr, stPtr, captured);
-                rebuild();
-            }).width(Length.percent(100));
+            rows ~= StyledButton(topic.title, ButtonVariant.plain, helpTopicClick(topic))
+                .width(Length.percent(100));
             shown++;
         }
         if (!shown)
