@@ -4,6 +4,10 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2027-01-01
 
+=== Demo uses App Updater launch gate
+
+* DUI Demo now depends on `app-essentials` `~>0.3.2`, so opening the demo asks the suite updater before the window.
+
 === Parent stays clear after What's new loses focus (0.8.36)
 
 * Clicking the parent while What's new is still open clears the dim. The parent no longer paints a dark band around its contents.
