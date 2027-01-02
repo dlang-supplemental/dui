@@ -4,6 +4,10 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2027-01-01
 
+=== Bundled App Updater feed config
+
+* Bundled App Updater feed config so the suite updater can check this app without a client-supplied feed URL.
+
 === Demo uses App Updater launch gate
 
 * DUI Demo now depends on `app-essentials` `~>0.3.2`, so opening the demo asks the suite updater before the window.

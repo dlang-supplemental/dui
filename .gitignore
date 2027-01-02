@@ -77,3 +77,5 @@ tools/**/dub.selections.json
 tools/**/.dub/
 examples/**/*.ttf
 examples/**/OFL.txt
+!/demo/update-config.kdl
+!/demo/**

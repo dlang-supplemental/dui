@@ -1,0 +1,5 @@
+updates {
+    channel "stable"
+    repo "dlang-supplemental/dui"
+    feed "https://github.com/dlang-supplemental/dui/releases/latest/download/latest.json"
+}
