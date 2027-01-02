@@ -9,6 +9,12 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 * `Dialog` close is `DialogCloseButton`: a Lucide X inside a filled circle. The old control was a text `"X"` on `IconButton`.
 * Detail: xref:changelog-details/2027-01-02 - modal close uses a circled icon.adoc[Modal close uses a circled icon].
 
+=== Native Lottie gear is a cog
+
+* The built-in `dui.lottie` gear sample is a six-lobe cog outline with a hub hole, matching the Lucide settings mark. The previous sample stroked a square and a circle, so the spinning tile did not read as a gear.
+* Path shapes honor Bodymovin in/out tangents, so curved outlines stay curved instead of collapsing to the vertex polygon.
+* Detail: xref:changelog-details/2027-01-02 - native lottie gear is a cog.adoc[Native Lottie gear is a cog].
+
 === Overlay menus block hits to layers underneath (0.8.37)
 
 * Dropdowns, popovers, dialogs, and hover flyouts absorb pointer, wheel, and hover hits so empty padding no longer activates the controls painted underneath.

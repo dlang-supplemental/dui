@@ -1,0 +1,10 @@
+= 2027-01-02
+
+:hide-page:
+:navtree-parent: changelog.adoc
+
+== Native Lottie gear is a cog
+
+The showcase tile labeled Gear played `lottieGearJson` from `dui.lottie`. That sample stroked an 11×11 square and a 14×14 circle, then rotated the layer. The player also ignored path `i`/`o` tangents, so a real Bodymovin outline would have collapsed to its vertices.
+
+The sample now uses the Lucide settings outline: a closed six-lobe cog with Bezier tangents, plus a hub circle of radius 3. The player flattens those cubics before trim and stroke, so the spinning tile reads as a gear.

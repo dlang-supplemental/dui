@@ -1,6 +1,7 @@
 /// Lightweight native D Lottie vector animation player (Bodymovin JSON subset).
-/// Supports animated shapes (`rc`, `el`, `sh`), fill (`fl`), stroke (`st`), trim paths (`tm`),
-/// transforms (`p`, `s`, `r`, `o`), cubic easing keyframes, and optional theme tinting.
+/// Supports animated shapes (`rc`, `el`, `sh` with Bezier tangents `i`/`o`), fill (`fl`),
+/// stroke (`st`), trim paths (`tm`), transforms (`p`, `s`, `r`, `o`), cubic easing
+/// keyframes, and optional theme tinting.
 module dui.lottie;
 
 import dew;
@@ -9,7 +10,7 @@ import dui.theme : ThemeTokens;
 import dui.theme_paint : hintCustomPaint, hintLiveAnimation;
 import std.algorithm : clamp, max, min;
 import std.json : JSONType, JSONValue, parseJSON;
-import std.math : PI, cos, sin, sqrt;
+import std.math : PI, abs, cos, sin, sqrt;
 
 struct LottieVec2
 {
@@ -123,6 +124,8 @@ struct LottieShapeItem
     LottieProp size;
     LottieProp roundness;
     LottieVec2[] vertices;
+    LottieVec2[] inTangents;
+    LottieVec2[] outTangents;
     bool closed;
 }
 
@@ -196,6 +199,77 @@ private float[] jsonFloatArray(const ref JSONValue v) @trusted
         res ~= jsonFloat(v);
     }
     return res;
+}
+
+private LottieVec2[] jsonVec2Array(const ref JSONValue v) @trusted
+{
+    LottieVec2[] res;
+    if (v.type != JSONType.array)
+        return res;
+    foreach (ref item; v.array)
+    {
+        auto pair = jsonFloatArray(item);
+        if (pair.length >= 2)
+            res ~= LottieVec2(pair[0], pair[1]);
+        else
+            res ~= LottieVec2(0f, 0f);
+    }
+    return res;
+}
+
+private void padTangents(ref LottieVec2[] tangents, size_t n) @safe pure nothrow
+{
+    while (tangents.length < n)
+        tangents ~= LottieVec2(0f, 0f);
+    if (tangents.length > n)
+        tangents.length = n;
+}
+
+private bool nearlyZero(LottieVec2 v) @safe @nogc pure nothrow
+{
+    return abs(v.x) < 0.0001f && abs(v.y) < 0.0001f;
+}
+
+private float evalCubic(float p0, float p1, float p2, float p3, float t) @safe @nogc pure nothrow
+{
+    const float u = 1f - t;
+    return u * u * u * p0 + 3f * u * u * t * p1 + 3f * u * t * t * p2 + t * t * t * p3;
+}
+
+/// Flatten a Lottie path (vertices + optional in/out tangents) into a polyline.
+private LottieVec2[] flattenShapePath(const ref LottieShapeItem sh) @safe pure nothrow
+{
+    LottieVec2[] pts;
+    if (sh.vertices.length == 0)
+        return pts;
+    pts ~= sh.vertices[0];
+    const n = sh.vertices.length;
+    const size_t segs = sh.closed ? n : (n > 0 ? n - 1 : 0);
+    foreach (i; 0 .. segs)
+    {
+        const j = (i + 1) % n;
+        const auto p0 = sh.vertices[i];
+        const auto p3 = sh.vertices[j];
+        const auto outT = i < sh.outTangents.length ? sh.outTangents[i] : LottieVec2(0f, 0f);
+        const auto inT = j < sh.inTangents.length ? sh.inTangents[j] : LottieVec2(0f, 0f);
+        if (nearlyZero(outT) && nearlyZero(inT))
+        {
+            pts ~= p3;
+            continue;
+        }
+        const auto p1 = LottieVec2(p0.x + outT.x, p0.y + outT.y);
+        const auto p2 = LottieVec2(p3.x + inT.x, p3.y + inT.y);
+        enum int steps = 8;
+        foreach (s; 1 .. steps + 1)
+        {
+            const float t = cast(float) s / steps;
+            pts ~= LottieVec2(
+                evalCubic(p0.x, p1.x, p2.x, p3.x, t),
+                evalCubic(p0.y, p1.y, p2.y, p3.y, t)
+            );
+        }
+    }
+    return pts;
 }
 
 private LottieProp parseProp(const JSONValue* obj, float[] defaultStatic = null) @trusted
@@ -305,6 +379,12 @@ private void parseShapeItems(const ref JSONValue itemsVal, ref LottieLayer layer
                                     }
                                 }
                             }
+                            if (auto inn = "i" in *k)
+                                sh.inTangents = jsonVec2Array(*inn);
+                            if (auto outn = "o" in *k)
+                                sh.outTangents = jsonVec2Array(*outn);
+                            padTangents(sh.inTangents, sh.vertices.length);
+                            padTangents(sh.outTangents, sh.vertices.length);
                         }
                     }
                 }
@@ -510,13 +590,21 @@ void emitLottieFrame(ref DisplayList list, const ref LottieAnimation anim, float
                 {
                     if (sh.vertices.length < 2)
                         break;
-                    // Build polyline points (closing loop if requested).
+                    // Flatten Bezier tangents, then transform (closing loop if requested).
+                    const auto localPts = flattenShapePath(sh);
+                    if (localPts.length < 2)
+                        break;
                     LottieVec2[] pts;
-                    pts.reserve(sh.vertices.length + (sh.closed ? 1 : 0));
-                    foreach (ref v; sh.vertices)
+                    pts.reserve(localPts.length + (sh.closed ? 1 : 0));
+                    foreach (ref v; localPts)
                         pts ~= xform(v.x, v.y);
                     if (sh.closed)
-                        pts ~= pts[0];
+                    {
+                        const dx = pts[$ - 1].x - pts[0].x;
+                        const dy = pts[$ - 1].y - pts[0].y;
+                        if (dx * dx + dy * dy > 0.0001f)
+                            pts ~= pts[0];
+                    }
 
                     // Compute cumulative lengths for accurate Trim Paths (`tm`).
                     float totalLen = 0f;
@@ -631,8 +719,8 @@ enum string lottieGearJson = `{
       "nm": "cog",
       "ks": { "p": { "a": 0, "k": [12, 12] }, "r": { "a": 1, "k": [ { "t": 0, "s": [0], "e": [360], "o": {"x":[0],"y":[0]}, "i": {"x":[1],"y":[1]} }, { "t": 120, "s": [360] } ] }, "s": { "a": 0, "k": [100, 100] }, "o": { "a": 0, "k": 100 } },
       "shapes": [
-        { "ty": "rc", "p": { "a": 0, "k": [0, 0] }, "s": { "a": 0, "k": [11, 11] }, "r": { "a": 0, "k": 2 } },
-        { "ty": "el", "p": { "a": 0, "k": [0, 0] }, "s": { "a": 0, "k": [14, 14] } },
+        { "ty": "sh", "ks": { "k": { "c": true, "v": [[-2.329, -7.864], [0.0, -9.983], [2.33, -7.864], [3.491, -6.043], [5.649, -5.949], [8.643, -4.989], [7.979, -1.916], [6.983, -0.001], [7.979, 1.915], [8.643, 4.988], [5.649, 5.948], [3.491, 6.042], [2.33, 7.863], [0.001, 9.982], [-2.329, 7.863], [-3.491, 6.042], [-5.649, 5.948], [-8.643, 4.988], [-7.979, 1.915], [-6.983, -0.001], [-7.979, -1.916], [-8.641, -4.987], [-5.65, -5.949], [-3.492, -6.043]], "i": [[-0.067, 0.76], [-1.207, 0.0], [-0.114, -1.201], [-0.661, -0.381], [-0.692, 0.322], [-0.602, -1.042], [0.979, -0.701], [0.0, -0.763], [-0.624, -0.438], [0.602, -1.042], [1.096, 0.498], [0.661, -0.381], [0.067, -0.76], [1.207, 0.0], [0.114, 1.201], [0.661, 0.381], [0.692, -0.323], [0.602, 1.042], [-0.979, 0.701], [0.0, 0.763], [0.624, 0.438], [-0.602, 1.042], [-1.096, -0.496], [-0.661, 0.381]], "o": [[0.114, -1.201], [1.207, 0.0], [0.067, 0.76], [0.661, 0.381], [1.096, -0.498], [0.602, 1.042], [-0.624, 0.438], [0.0, 0.763], [0.979, 0.701], [-0.602, 1.042], [-0.692, -0.322], [-0.661, 0.381], [-0.114, 1.201], [-1.207, 0.0], [-0.067, -0.76], [-0.661, -0.381], [-1.096, 0.498], [-0.602, -1.042], [0.624, -0.438], [0.0, -0.763], [-0.977, -0.701], [0.602, -1.042], [0.692, 0.322], [0.661, -0.381]] } } },
+        { "ty": "el", "p": { "a": 0, "k": [0, 0] }, "s": { "a": 0, "k": [6, 6] } },
         { "ty": "st", "c": { "a": 0, "k": [0.23, 0.51, 0.96, 1] }, "w": { "a": 0, "k": 1.8 }, "o": { "a": 0, "k": 100 } }
       ]
     }
@@ -681,6 +769,29 @@ unittest
 
     auto gear = parseLottieJson(lottieGearJson);
     assert(gear.valid && gear.durationFrames() >= 100f);
+    assert(gear.layers.length == 1);
+    bool gearHasPath = false;
+    bool gearHasRect = false;
+    foreach (ref sh; gear.layers[0].shapes)
+    {
+        if (sh.kind == LottieShapeKind.rect)
+            gearHasRect = true;
+        if (sh.kind == LottieShapeKind.path)
+        {
+            gearHasPath = true;
+            assert(sh.closed);
+            assert(sh.vertices.length >= 20);
+            assert(sh.inTangents.length == sh.vertices.length);
+            assert(sh.outTangents.length == sh.vertices.length);
+            const flat = flattenShapePath(sh);
+            assert(flat.length > sh.vertices.length);
+        }
+    }
+    assert(gearHasPath);
+    assert(!gearHasRect);
+    DisplayList gearList;
+    emitLottieFrame(gearList, gear, 0.0f, 0, 0, 40, 40, true);
+    assert(gearList.cmds.length > 8);
     auto bell = parseLottieJson(lottieBellJson);
     assert(bell.valid);
 }
