@@ -111,9 +111,14 @@ struct DuiApp
     OverlayBuilder buildOverlay;
     OverlayBuilder buildHoverFlyout;
     bool needsRebuild = true;
+    /// When false (default), `resize` only updates the viewport. Set true when
+    /// `buildRoot` branches on window width or height.
+    bool rebuildOnResize = false;
     private bool skipNextLayout;
     private float _lastPaintedScaleX = -1f;
     private float _lastPaintedScaleY = -1f;
+    private float _lastLaidOutW = -1f;
+    private float _lastLaidOutH = -1f;
     /// When true, `frame` paints with `theme.current` instead of dew defaults.
     bool themedPaint = true;
     ThemeController theme;
@@ -514,10 +519,16 @@ struct DuiApp
         const eff = dew.effectiveScale;
         if (_lastPaintedScaleX > 0 && (fabs(eff.x - _lastPaintedScaleX) > 1e-4f || fabs(eff.y - _lastPaintedScaleY) > 1e-4f))
             skipNextLayout = false;
+        if (_lastLaidOutW != dew.width || _lastLaidOutH != dew.height)
+            skipNextLayout = false;
         _lastPaintedScaleX = eff.x;
         _lastPaintedScaleY = eff.y;
         if (!skipNextLayout)
+        {
             layoutTree(dew.ui.store, dew.root, dew.width, dew.height);
+            _lastLaidOutW = dew.width;
+            _lastLaidOutH = dew.height;
+        }
         skipNextLayout = false;
         restorePointerHover();
         scrollbars.restoreAnchoredScrolls(dew.ui.store, dew.root);
@@ -1006,8 +1017,17 @@ struct DuiApp
     void resize(float w, float h) @safe
     {
         dew.resize(w, h);
-        needsRebuild = true;
         skipNextLayout = false;
+        if (rebuildOnResize)
+            needsRebuild = true;
+    }
+
+    /// Keep the next paint from skipping layout after a host framebuffer resize.
+    void noteLiveResize() @safe @nogc nothrow
+    {
+        skipNextLayout = false;
+        if (rebuildOnResize)
+            needsRebuild = true;
     }
 
     void clearHover() @safe

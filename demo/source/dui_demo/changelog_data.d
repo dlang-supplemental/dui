@@ -9,6 +9,28 @@ alias ChangelogRelease = WhatsNewRelease;
 
 static immutable ChangelogRelease[] demoChangelogReleases = [
     ChangelogRelease(
+        "0.8.39",
+        "Dragging or resizing the demo window keeps the current page tree and reuses the GDI bitmap.",
+        "GitHub",
+        "https://github.com/dlang-supplemental/dui/releases/tag/v0.8.39",
+        [
+            ChangelogHighlight(
+                "sparkles",
+                "Resize no longer rebuilds the page",
+                "Caption drag and edge resize keep the current widget tree. The window reuses a bucketed GDI bitmap and paints immediately while each frame stays cheap.",
+                "",
+                ""
+            ),
+            ChangelogHighlight(
+                "layers",
+                "Splash preview reuses its last frame",
+                "The Nav and Overlays launch-splash preview keeps its raster and GDI text scratch across paints instead of recreating them every frame.",
+                "",
+                ""
+            ),
+        ]
+    ),
+    ChangelogRelease(
         "0.8.38",
         "The sidebar collapse control moved into the top bar, and Help can spotlight a control with a short tour.",
         "GitHub",

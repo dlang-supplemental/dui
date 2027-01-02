@@ -1,0 +1,12 @@
+= 2027-01-02
+
+:hide-page:
+:navtree-parent: changelog.adoc
+
+== Live resize stays on the current tree
+
+Dragging or resizing a DUI window used to rebuild the widget tree, recreate the GDI bitmap, and paint the whole client area on every `WM_SIZE`. Caption drag also kept a VBlank paint loop alive for blink-only carets. The Nav & Overlays launch-splash preview added a per-frame SDF raster and a fresh GDI text bitmap on top of that full-window paint.
+
+`DuiApp.resize` now updates the viewport without rebuilding unless the app sets `rebuildOnResize`. Win32 hosts share `dui.window.win32_live`: they apply the new client size, keep an immediate paint while each frame stays cheap, and drive blink-only carets from a 250 ms timer. The shared DIB backend grows in 256 px buckets and reuses the bitmap while the window stays inside that bucket. Splash preview reuses its raster and GDI scratch across paints.
+
+ClearType GDI remains the DUI Demo default so text, dump-shots, and zero-DLL hosts stay the same. Flutter still composites a GPU child view on a raster thread, so a remaining gap is the CPU present path rather than a second tree rebuild.

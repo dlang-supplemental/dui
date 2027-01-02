@@ -517,6 +517,7 @@ version (Windows)
     import dui.theme_paint : SurfaceRole, hintSurface;
     import dui.window.frame_chrome : syncNativeWindowFrame;
     import dui.window.win32_host_backend : DuiWin32DibBackend, initDuiWin32Measure, setDuiWin32MeasureScale;
+    import dui.window.win32_live : applyDuiWin32ClientResize, WM_EXITSIZEMOVE_LIVE;
     import dui.window.win32_startup : prepareDuiWin32Host;
     import std.algorithm : max;
     import std.string : splitLines;
@@ -634,10 +635,14 @@ version (Windows)
             {
                 RECT rc;
                 GetClientRect(hwnd, &rc);
-                host.app.dew.resize(max(1, rc.right - rc.left), max(1, rc.bottom - rc.top));
-                host.app.requestRebuild();
-                InvalidateRect(hwnd, null, TRUE);
+                applyDuiWin32ClientResize(host.app, max(1, rc.right - rc.left), max(1, rc.bottom - rc.top), host.scale);
+                InvalidateRect(hwnd, null, FALSE);
             }
+            return 0;
+        case WM_EXITSIZEMOVE_LIVE:
+            if (host.gdi !is null)
+                host.gdi.trim();
+            InvalidateRect(hwnd, null, FALSE);
             return 0;
         case WM_LBUTTONDOWN:
             SetCapture(hwnd);

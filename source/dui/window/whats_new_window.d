@@ -8,8 +8,6 @@ version (Windows)
 {
     import core.sys.windows.windows;
     import dew;
-    import dew.backend.win32_text : drawWin32SmoothTextW, Win32GdiVariableFontSmoothCutoffPx;
-    import dew.raster;
     import dui.app : DuiApp;
     import dui.theme : ThemeMode, ThemeTokens, tryGetActiveTheme;
     import dui.window.parent_theme : registerParentThemeFollower, unregisterParentThemeFollower;
@@ -17,10 +15,12 @@ version (Windows)
     import dui.window.font_defaults : loadDuiDefaultFonts, resolveDuiDefaultFontFamily;
     import dui.window.frame_chrome : syncHelperWindowFrame;
     import dui.window.frame_pacer : Win32FramePacer, WM_APP_FRAME_TICK;
-    import dui.window.win32_startup : applyDuiRasterPolicy, duiGdiFontQuality, prepareDuiWin32Host;
+    import dui.window.win32_host_backend : DuiWin32DibBackend, initDuiWin32Measure, setDuiWin32MeasureScale;
+    import dui.window.win32_live : applyDuiWin32ClientResize, handleDuiWin32BlinkTimer, handleDuiWin32FrameTick,
+        syncDuiWin32Pacer, WM_ENTERSIZEMOVE_LIVE, WM_EXITSIZEMOVE_LIVE;
+    import dui.window.win32_startup : duiGdiFontQuality, prepareDuiWin32Host;
     import std.algorithm : max, min;
     import std.math : ceil;
-    import std.utf : toUTF16;
 
     pragma(lib, "user32");
     pragma(lib, "gdi32");
@@ -151,217 +151,13 @@ version (Windows)
         setTextMeasureWithFont(&measureGdi);
     }
 
-    private final class WhatsNewGdiBackend : RenderBackend
-    {
-        HDC memDc;
-        HBITMAP dib;
-        HGDIOBJ oldBmp;
-        uint* bits;
-        uint width, height;
-        HDC target;
-        ColorRgba clearColor = ColorRgba(248, 249, 251, 255);
-        private int clipDepth;
-
-        this() @trusted
-        {
-            memDc = CreateCompatibleDC(null);
-        }
-
-        override void resize(uint w, uint h) @trusted
-        {
-            w = max(1u, w);
-            h = max(1u, h);
-            if (w == width && h == height && dib !is null)
-                return;
-            if (dib !is null)
-            {
-                SelectObject(memDc, oldBmp);
-                DeleteObject(dib);
-            }
-            BITMAPINFO bi;
-            bi.bmiHeader.biSize = BITMAPINFOHEADER.sizeof;
-            bi.bmiHeader.biWidth = cast(int) w;
-            bi.bmiHeader.biHeight = -cast(int) h;
-            bi.bmiHeader.biPlanes = 1;
-            bi.bmiHeader.biBitCount = 32;
-            bi.bmiHeader.biCompression = BI_RGB;
-            void* p;
-            dib = CreateDIBSection(memDc, &bi, DIB_RGB_COLORS, &p, null, 0);
-            bits = cast(uint*) p;
-            oldBmp = SelectObject(memDc, dib);
-            width = w;
-            height = h;
-        }
-
-        override void shutdown() @trusted
-        {
-            if (dib !is null)
-            {
-                SelectObject(memDc, oldBmp);
-                DeleteObject(dib);
-                dib = null;
-            }
-            if (memDc !is null)
-            {
-                DeleteDC(memDc);
-                memDc = null;
-            }
-        }
-
-        override void present(ref DisplayList list, uint w, uint h) @trusted
-        {
-            resize(w, h);
-            if (bits is null)
-                return;
-            if (list.hasClearColor)
-                clearColor = list.clearColor;
-            applyDuiRasterPolicy(list.renderPolicy);
-            gFontSmoothing = list.renderPolicy.fontSmoothing;
-            const nextQuality = duiGdiFontQuality(gFontSmoothing);
-            if (nextQuality != gFontQuality)
-            {
-                foreach (ref row; gFontCache)
-                    foreach (ref cached; row)
-                        if (cached !is null)
-                        {
-                            DeleteObject(cached);
-                            cached = null;
-                        }
-                gFontQuality = nextQuality;
-            }
-            const uint bg = (cast(uint) clearColor.r << 16) | (cast(uint) clearColor.g << 8) | clearColor.b;
-            const n = cast(size_t) width * height;
-            bits[0 .. n] = bg;
-
-            PixelSurface surf = PixelSurface(cast(ubyte*) bits, width, height, width * 4, true,
-                RasterClip(0, 0, cast(int) width, cast(int) height));
-            RasterClip[32] clips;
-            clipDepth = 0;
-            RasterPath rpath;
-            SetBkMode(memDc, TRANSPARENT);
-            SetTextAlign(memDc, TA_BASELINE | TA_LEFT | TA_NOUPDATECP);
-            foreach (ref cmd; list.cmds)
-            {
-                final switch (cmd.op)
-                {
-                case DrawOp.FillRect:
-                    fillRectRaster(surf, cmd.x, cmd.y, cmd.w, cmd.h,
-                        cmd.color.r, cmd.color.g, cmd.color.b, cmd.color.a);
-                    break;
-                case DrawOp.StrokeRect:
-                    strokeRoundedRectRaster(surf, cmd.x, cmd.y, cmd.w, cmd.h, cmd.cornerRadius,
-                        max(1.0f, cmd.param), cmd.color.r, cmd.color.g, cmd.color.b, cmd.color.a);
-                    break;
-                case DrawOp.FillRoundedRect:
-                    fillRoundedRectRaster(surf, cmd.x, cmd.y, cmd.w, cmd.h, cmd.param,
-                        cmd.color.r, cmd.color.g, cmd.color.b, cmd.color.a);
-                    break;
-                case DrawOp.GlassRegion:
-                    {
-                        import std.algorithm : clamp;
-                        const ubyte effA = cast(ubyte)(cmd.color.a * clamp(cmd.c1y, 0.12f, 0.9f));
-                        fillRoundedRectRaster(surf, cmd.x, cmd.y, cmd.w, cmd.h, cmd.param,
-                            cmd.color.r, cmd.color.g, cmd.color.b, effA);
-                    }
-                    break;
-                case DrawOp.FillCircle:
-                    fillCircleRaster(surf, cmd.x, cmd.y, cmd.param,
-                        cmd.color.r, cmd.color.g, cmd.color.b, cmd.color.a);
-                    break;
-                case DrawOp.StrokeCircle:
-                    strokeCircleRaster(surf, cmd.x, cmd.y, cmd.param, max(1.0f, cmd.cornerRadius),
-                        cmd.color.r, cmd.color.g, cmd.color.b, cmd.color.a);
-                    break;
-                case DrawOp.Line:
-                    strokeLineRaster(surf, cmd.x, cmd.y, cmd.w, cmd.h, max(1.0f, cmd.param),
-                        cmd.color.r, cmd.color.g, cmd.color.b, cmd.color.a);
-                    break;
-                case DrawOp.TextRun:
-                    if (cmd.text.length)
-                    {
-                        GdiFlush();
-                        const px = max(1, cast(int)(cmd.fontSize + 0.5f));
-                        const tx = cast(int)(cmd.x + 0.5f);
-                        const ty = cast(int)(cmd.y + 0.5f);
-                        const fam = cmd.fontFamily.length ? cmd.fontFamily : resolveDuiDefaultFontFamily();
-                        auto wt = toUTF16(cmd.text);
-                        if (px >= Win32GdiVariableFontSmoothCutoffPx)
-                        {
-                            if (drawWin32SmoothTextW(memDc, tx, ty, wt, px, fam, cmd.bold,
-                                    cmd.color.r, cmd.color.g, cmd.color.b,
-                                    true, false,
-                                    surf.clip.x0, surf.clip.y0,
-                                    surf.clip.x1 - surf.clip.x0, surf.clip.y1 - surf.clip.y0))
-                            {
-                                GdiFlush();
-                                break;
-                            }
-                        }
-                        SelectObject(memDc, fontFor(px, cmd.bold, fam));
-                        SetTextColor(memDc, RGB(cmd.color.r, cmd.color.g, cmd.color.b));
-                        RECT cr = RECT(surf.clip.x0, surf.clip.y0, surf.clip.x1, surf.clip.y1);
-                        ExtTextOutW(memDc, tx, ty, ETO_CLIPPED, &cr, wt.ptr, cast(UINT) wt.length, null);
-                        GdiFlush();
-                    }
-                    break;
-                case DrawOp.ClipPush:
-                    if (clipDepth < clips.length)
-                    {
-                        clips[clipDepth++] = surf.clip;
-                        surf.clip.x0 = max(surf.clip.x0, cast(int) cmd.x);
-                        surf.clip.y0 = max(surf.clip.y0, cast(int) cmd.y);
-                        surf.clip.x1 = min(surf.clip.x1, cast(int)(cmd.x + cmd.w));
-                        surf.clip.y1 = min(surf.clip.y1, cast(int)(cmd.y + cmd.h));
-                    }
-                    break;
-                case DrawOp.ClipPop:
-                    if (clipDepth > 0)
-                        surf.clip = clips[--clipDepth];
-                    break;
-                case DrawOp.PathBegin:
-                    rpath.begin();
-                    break;
-                case DrawOp.PathMoveTo:
-                    rpath.moveTo(cmd.x, cmd.y);
-                    break;
-                case DrawOp.PathLineTo:
-                    rpath.lineTo(cmd.x, cmd.y);
-                    break;
-                case DrawOp.PathQuadTo:
-                    rpath.quadTo(cmd.c1x, cmd.c1y, cmd.x, cmd.y);
-                    break;
-                case DrawOp.PathCubicTo:
-                    rpath.cubicTo(cmd.c1x, cmd.c1y, cmd.c2x, cmd.c2y, cmd.x, cmd.y);
-                    break;
-                case DrawOp.PathClose:
-                    rpath.close();
-                    break;
-                case DrawOp.PathFill:
-                    rpath.fill(surf, cmd.color.r, cmd.color.g, cmd.color.b, cmd.color.a);
-                    break;
-                case DrawOp.PathStroke:
-                    rpath.stroke(surf, max(1.0f, cmd.param),
-                        cmd.color.r, cmd.color.g, cmd.color.b, cmd.color.a, cmd.roundCap);
-                    break;
-                case DrawOp.ImageBlit:
-                    blitImageSurface(surf, cmd.x, cmd.y, cmd.w, cmd.h, cmd.srcW, cmd.srcH,
-                        cmd.pixels, cmd.alpha, cmd.imageFit, cmd.imageAlignX, cmd.imageAlignY,
-                        cmd.imageTileScale, cmd.cornerRadius);
-                    break;
-                }
-            }
-            GdiFlush();
-            if (target !is null)
-                BitBlt(target, 0, 0, cast(int) width, cast(int) height, memDc, 0, 0, SRCCOPY);
-        }
-    }
 
     private final class WhatsNewPopup
     {
         HWND hwnd;
         HWND owner;
         DuiApp app;
-        WhatsNewGdiBackend gdi;
+        DuiWin32DibBackend gdi;
         Win32FramePacer pacer;
         float scale = 1.0f;
         bool buttonHeld;
@@ -377,8 +173,8 @@ version (Windows)
 
         this() @trusted
         {
-            initGdiMeasure();
-            gdi = new WhatsNewGdiBackend();
+            initDuiWin32Measure();
+            gdi = new DuiWin32DibBackend();
             pacer = new Win32FramePacer();
         }
 
@@ -435,7 +231,7 @@ version (Windows)
 
             const dpi = GetDpiForWindow(hwnd);
             scale = dpi > 0 ? cast(float) dpi / 96.0f : 1.0f;
-            gMeasureScale = scale;
+            setDuiWin32MeasureScale(scale);
             px = cast(int)(WhatsNewLogicalW * scale + 0.5f);
             py = cast(int)(WhatsNewLogicalH * scale + 0.5f);
 
@@ -494,11 +290,11 @@ version (Windows)
             return true;
         }
 
-        void syncPacer() @trusted nothrow
+        void syncPacer() @trusted
         {
             if (pacer !is null)
             {
-                try { pacer.setActive(app.hasActiveAnimations()); } catch (Exception) {}
+                syncDuiWin32Pacer(hwnd, pacer, app);
             }
         }
 
@@ -567,16 +363,14 @@ version (Windows)
                 {
                     RECT rc;
                     GetClientRect(hwnd, &rc);
-                    app.dew.syncFromFramebuffer(max(1, rc.right - rc.left), max(1, rc.bottom - rc.top),
-                        ScaleFactor.uniform(scale));
-                    app.requestRebuild();
+                    applyDuiWin32ClientResize(app, max(1, rc.right - rc.left), max(1, rc.bottom - rc.top), scale);
                     applyRoundedChrome();
                     RedrawWindow(hwnd, null, null, RDW_INVALIDATE_ | RDW_UPDATENOW_ | RDW_NOERASE_);
                 }
                 return 0;
             case WM_DPICHANGED_:
                 scale = HIWORD(wp) / 96.0f;
-                gMeasureScale = scale;
+                setDuiWin32MeasureScale(scale);
                 invalidate();
                 return 0;
             case WM_NCHITTEST:
@@ -669,15 +463,23 @@ version (Windows)
                 }
                 break;
             case WM_APP_FRAME_TICK:
-                {
-                    scope (exit)
-                        if (pacer !is null)
-                            pacer.acknowledgeTick();
-                    if (app.tickAnimations())
-                        invalidate();
-                    syncPacer();
-                }
+                if (handleDuiWin32FrameTick(pacer, app))
+                    invalidate();
+                syncPacer();
                 return 0;
+            case WM_TIMER:
+                if (handleDuiWin32BlinkTimer(wp, app))
+                    invalidate();
+                syncPacer();
+                return 0;
+            case WM_ENTERSIZEMOVE_LIVE:
+                syncPacer();
+                break;
+            case WM_EXITSIZEMOVE_LIVE:
+                if (gdi !is null)
+                    gdi.trim();
+                invalidate();
+                break;
             case WM_MOUSEWHEEL:
                 {
                     const delta = cast(short) HIWORD(wp);

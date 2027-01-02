@@ -114,6 +114,8 @@ version (Windows)
     import dui.window.frame_pacer : Win32FramePacer, WM_APP_FRAME_TICK;
     import dui.window.parent_theme : registerParentThemeFollower, unregisterParentThemeFollower;
     import dui.window.win32_host_backend : DuiWin32DibBackend, initDuiWin32Measure, setDuiWin32MeasureScale;
+    import dui.window.win32_live : applyDuiWin32ClientResize, handleDuiWin32BlinkTimer, handleDuiWin32FrameTick,
+        syncDuiWin32Pacer, WM_ENTERSIZEMOVE_LIVE, WM_EXITSIZEMOVE_LIVE;
     import dui.window.win32_startup : prepareDuiWin32Host;
     import std.algorithm : max;
 
@@ -302,11 +304,11 @@ version (Windows)
             return true;
         }
 
-        void syncPacer() @trusted nothrow
+        void syncPacer() @trusted
         {
             if (pacer !is null)
             {
-                try { pacer.setActive(app.hasActiveAnimations()); } catch (Exception) {}
+                syncDuiWin32Pacer(hwnd, pacer, app);
             }
         }
 
@@ -375,9 +377,7 @@ version (Windows)
                 {
                     RECT rc;
                     GetClientRect(hwnd, &rc);
-                    app.dew.syncFromFramebuffer(max(1, rc.right - rc.left), max(1, rc.bottom - rc.top),
-                        ScaleFactor.uniform(scale));
-                    app.requestRebuild();
+                    applyDuiWin32ClientResize(app, max(1, rc.right - rc.left), max(1, rc.bottom - rc.top), scale);
                     applyRoundedChrome();
                     RedrawWindow(hwnd, null, null, RDW_INVALIDATE_ | RDW_UPDATENOW_ | RDW_NOERASE_);
                 }
@@ -477,15 +477,23 @@ version (Windows)
                 }
                 break;
             case WM_APP_FRAME_TICK:
-                {
-                    scope (exit)
-                        if (pacer !is null)
-                            pacer.acknowledgeTick();
-                    if (app.tickAnimations())
-                        invalidate();
-                    syncPacer();
-                }
+                if (handleDuiWin32FrameTick(pacer, app))
+                    invalidate();
+                syncPacer();
                 return 0;
+            case WM_TIMER:
+                if (handleDuiWin32BlinkTimer(wp, app))
+                    invalidate();
+                syncPacer();
+                return 0;
+            case WM_ENTERSIZEMOVE_LIVE:
+                syncPacer();
+                break;
+            case WM_EXITSIZEMOVE_LIVE:
+                if (gdi !is null)
+                    gdi.trim();
+                invalidate();
+                break;
             case WM_KEYDOWN:
                 if (wp == VK_ESCAPE)
                 {

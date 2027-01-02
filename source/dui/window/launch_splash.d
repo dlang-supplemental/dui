@@ -14,6 +14,15 @@ import dui.theme : defaultDuiFontFamily;
 import std.algorithm : max, min;
 import std.math : abs, cos, fabs, pow, sin, sqrt, PI;
 
+private __gshared Mutex gSplashRenderMutex;
+
+private Mutex splashRenderMutex() @trusted
+{
+    if (gSplashRenderMutex is null)
+        gSplashRenderMutex = new Mutex();
+    return gSplashRenderMutex;
+}
+
 version (Windows)
 {
     import core.sys.windows.windows;
@@ -423,33 +432,13 @@ private void compositeTextOverlay(const ref LaunchSplashConfig cfg, const ref Fi
         {
             loadDuiDefaultFonts();
             const fam = resolveDuiDefaultFontFamily();
-
-            HDC hdc = CreateCompatibleDC(null);
-            if (hdc is null)
+            auto scratch = tlsSplashTextScratch();
+            if (!scratch.ensure(w, h))
                 return;
-            scope (exit)
-                DeleteDC(hdc);
-
-            BITMAPINFO bi;
-            bi.bmiHeader.biSize = BITMAPINFOHEADER.sizeof;
-            bi.bmiHeader.biWidth = cast(int) w;
-            bi.bmiHeader.biHeight = -cast(int) h;
-            bi.bmiHeader.biPlanes = 1;
-            bi.bmiHeader.biBitCount = 32;
-            bi.bmiHeader.biCompression = BI_RGB;
-            void* bitsPtr = null;
-            HBITMAP dib = CreateDIBSection(hdc, &bi, DIB_RGB_COLORS, &bitsPtr, null, 0);
-            if (dib is null || bitsPtr is null)
-                return;
-            auto oldBmp = SelectObject(hdc, dib);
-            scope (exit)
-            {
-                SelectObject(hdc, oldBmp);
-                DeleteObject(dib);
-            }
+            auto hdc = scratch.hdc;
 
             // Copy current metallic RGB into scratch BGRA DIB (opaque alpha so GDI+ blends crisply).
-            auto bgra = (cast(uint*) bitsPtr)[0 .. cast(size_t) w * h];
+            auto bgra = scratch.bits[0 .. cast(size_t) w * h];
             foreach (i; 0 .. bgra.length)
             {
                 const r = rgba[i * 4 + 0];
@@ -458,17 +447,13 @@ private void compositeTextOverlay(const ref LaunchSplashConfig cfg, const ref Fi
                 bgra[i] = 0xFF000000u | (cast(uint) r << 16) | (cast(uint) g << 8) | b;
             }
 
-            // Helper to measure & draw horizontally centered text with TextRenderingHintAntiAlias.
             void drawCentered(string txt, int px, int yBase, bool bold, ubyte tr, ubyte tg, ubyte tb) @trusted nothrow
             {
                 if (!txt.length)
                     return;
                 px = max(8, px);
                 int estW = 0;
-                // Measure exact advance with GDI on the same loaded Google Sans face
-                auto hf = CreateFontW(-px, 0, 0, 0, bold ? FW_SEMIBOLD : FW_NORMAL, 0, 0, 0,
-                    DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, 4 /* ANTIALIASED */,
-                    DEFAULT_PITCH | FF_SWISS, "Google Sans"w.ptr);
+                auto hf = scratch.fontFor(px, bold);
                 if (hf !is null)
                 {
                     auto prevF = SelectObject(hdc, hf);
@@ -478,7 +463,6 @@ private void compositeTextOverlay(const ref LaunchSplashConfig cfg, const ref Fi
                     if (GetTextExtentPoint32W(hdc, wt.ptr, cast(int) wt.length, &sz))
                         estW = sz.cx;
                     SelectObject(hdc, prevF);
-                    DeleteObject(hf);
                 }
                 if (estW <= 0)
                     estW = cast(int)(txt.length * px * 0.50f);
@@ -493,7 +477,6 @@ private void compositeTextOverlay(const ref LaunchSplashConfig cfg, const ref Fi
             drawCentered(cfg.statusText, cast(int)(10 * s + 0.5f), statusY, false, sr, sg, sb);
 
             GdiFlush();
-            // Copy RGB back ONLY, preserving exact SDF transparency alpha channel!
             foreach (i; 0 .. bgra.length)
             {
                 const px = bgra[i];
@@ -511,10 +494,92 @@ private void compositeTextOverlay(const ref LaunchSplashConfig cfg, const ref Fi
     }
 }
 
+version (Windows)
+{
+    private struct SplashTextScratch
+    {
+        HDC hdc;
+        HBITMAP dib;
+        HGDIOBJ oldBmp;
+        uint* bits;
+        uint w, h;
+        HFONT[16] fonts;
+        int[16] fontPx;
+        bool[16] fontBold;
+        size_t fontCount;
+
+        bool ensure(uint nw, uint nh) @trusted nothrow
+        {
+            if (hdc is null)
+                hdc = CreateCompatibleDC(null);
+            if (hdc is null)
+                return false;
+            if (dib !is null && w == nw && h == nh && bits !is null)
+                return true;
+            if (dib !is null)
+            {
+                SelectObject(hdc, oldBmp);
+                DeleteObject(dib);
+                dib = null;
+                bits = null;
+            }
+            BITMAPINFO bi;
+            bi.bmiHeader.biSize = BITMAPINFOHEADER.sizeof;
+            bi.bmiHeader.biWidth = cast(int) nw;
+            bi.bmiHeader.biHeight = -cast(int) nh;
+            bi.bmiHeader.biPlanes = 1;
+            bi.bmiHeader.biBitCount = 32;
+            bi.bmiHeader.biCompression = BI_RGB;
+            void* bitsPtr = null;
+            dib = CreateDIBSection(hdc, &bi, DIB_RGB_COLORS, &bitsPtr, null, 0);
+            if (dib is null || bitsPtr is null)
+                return false;
+            oldBmp = SelectObject(hdc, dib);
+            bits = cast(uint*) bitsPtr;
+            w = nw;
+            h = nh;
+            return true;
+        }
+
+        HFONT fontFor(int px, bool bold) @trusted nothrow
+        {
+            foreach (i; 0 .. fontCount)
+                if (fontPx[i] == px && fontBold[i] == bold)
+                    return fonts[i];
+            auto f = CreateFontW(-px, 0, 0, 0, bold ? FW_SEMIBOLD : FW_NORMAL, 0, 0, 0,
+                DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, 4,
+                DEFAULT_PITCH | FF_SWISS, "Google Sans"w.ptr);
+            if (f is null)
+                return null;
+            if (fontCount < fonts.length)
+            {
+                fonts[fontCount] = f;
+                fontPx[fontCount] = px;
+                fontBold[fontCount] = bold;
+                fontCount++;
+                return f;
+            }
+            DeleteObject(f);
+            return fonts[0];
+        }
+    }
+
+    private __gshared SplashTextScratch gSplashTextScratch;
+
+    private SplashTextScratch* tlsSplashTextScratch() @trusted nothrow
+    {
+        return &gSplashTextScratch;
+    }
+}
+
 /// Render one RGBA8 frame (straight alpha) of the artistic launch splash overlay into `outRgba`.
 /// Safe for both native Win32 `UpdateLayeredWindow` and inline `LaunchSplashPreview`.
 void renderSplashFrameRgba(const ref LaunchSplashConfig cfg, float timeSec, uint w, uint h, ref ubyte[] outRgba) @trusted
 {
+    auto mtx = splashRenderMutex();
+    mtx.lock();
+    scope (exit)
+        mtx.unlock();
     w = max(96u, w);
     h = max(96u, h);
     const size_t need = cast(size_t) w * h * 4;

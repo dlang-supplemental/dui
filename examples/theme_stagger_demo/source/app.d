@@ -757,8 +757,8 @@ version (Windows)
                         lastFrameMs = nowMs;
                     }
 
-                    const bool animating = app.hasActiveAnimations();
-                    pacer.setActive(animating);
+                    import dui.window.win32_live : syncDuiWin32Pacer;
+                    syncDuiWin32Pacer(hwnd, pacer, app);
                     if (queue !is null)
                         queue.updateAnimationState(app.theme.animating);
                     if (trackingWave && !app.theme.animating)
@@ -766,13 +766,10 @@ version (Windows)
                 }
                 return 0;
             case WM_APP_FRAME_TICK:
-                pacer.acknowledgeTick();
-                const bool ticked = app.tickAnimations();
-                const bool still = app.hasActiveAnimations();
-                if (ticked || still)
+                import dui.window.win32_live : handleDuiWin32FrameTick, syncDuiWin32Pacer;
+                if (handleDuiWin32FrameTick(pacer, app))
                     InvalidateRect(hwnd, null, FALSE);
-                else
-                    pacer.setActive(false);
+                syncDuiWin32Pacer(hwnd, pacer, app);
                 if (queue !is null)
                     queue.updateAnimationState(app.theme.animating);
                 if (trackingWave && !app.theme.animating)
@@ -795,6 +792,12 @@ version (Windows)
                     startNextBenchWave();
                     return 0;
                 }
+                {
+                    import dui.window.win32_live : handleDuiWin32BlinkTimer, syncDuiWin32Pacer;
+                    if (handleDuiWin32BlinkTimer(wp, app))
+                        InvalidateRect(hwnd, null, FALSE);
+                    syncDuiWin32Pacer(hwnd, pacer, app);
+                }
                 break;
             case WM_SETTINGCHANGE:
                 if (queue !is null)
@@ -806,11 +809,16 @@ version (Windows)
                     RECT rc;
                     GetClientRect(hwnd, &rc);
                     setDuiWin32MeasureScale(scale);
-                    app.dew.syncFromFramebuffer(max(1, rc.right - rc.left), max(1, rc.bottom - rc.top), ScaleFactor.uniform(scale));
-                    app.requestRebuild();
+                    import dui.window.win32_live : applyDuiWin32ClientResize;
+                    applyDuiWin32ClientResize(app, max(1, rc.right - rc.left), max(1, rc.bottom - rc.top), scale);
                     RedrawWindow(hwnd, null, null, RDW_INVALIDATE_ | RDW_UPDATENOW_ | RDW_NOERASE_);
                 }
                 return 0;
+            case 0x0232: // WM_EXITSIZEMOVE
+                if (gdi !is null)
+                    gdi.trim();
+                InvalidateRect(hwnd, null, FALSE);
+                break;
             case WM_DPICHANGED_:
                 scale = HIWORD(wp) / 96.0f;
                 setDuiWin32MeasureScale(scale);

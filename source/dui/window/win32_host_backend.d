@@ -144,12 +144,59 @@ version (Windows)
         return f;
     }
 
+    private struct MeasureCacheEntry
+    {
+        ulong hash;
+        uint len;
+        int px;
+        bool bold;
+        int quality;
+        float scaleQ;
+        float width;
+        char[48] fam;
+        ubyte famLen;
+        char[64] text;
+        ubyte textLen;
+    }
+
+    private __gshared MeasureCacheEntry[64] gMeasureCache;
+    private __gshared size_t gMeasureCacheCursor;
+
+    private ulong hashMeasureKey(const(char)[] text, int px, bool bold, const(char)[] fam) @trusted @nogc nothrow
+    {
+        ulong h = 14695981039346656037UL;
+        foreach (c; text)
+        {
+            h ^= cast(ubyte) c;
+            h *= 1099511628211UL;
+        }
+        h ^= cast(uint) px;
+        h *= 1099511628211UL;
+        h ^= bold ? 1 : 0;
+        h *= 1099511628211UL;
+        foreach (c; fam)
+        {
+            h ^= cast(ubyte) c;
+            h *= 1099511628211UL;
+        }
+        return h;
+    }
+
     private float measureGdi(const(char)[] text, float fontSize, bool bold, const(char)[] fam) @trusted @nogc nothrow
     {
         if (!text.length || gMeasureDc is null)
             return defaultTextMeasure(text, fontSize, bold);
         const s = gMeasureScale > 0 ? gMeasureScale : 1.0f;
         const physPx = max(1, cast(int)(fontSize * s + 0.5f));
+        const key = hashMeasureKey(text, physPx, bold, fam);
+        foreach (ref e; gMeasureCache)
+        {
+            if (e.len == text.length && e.px == physPx && e.bold == bold && e.hash == key
+                && e.quality == gFontQuality && e.scaleQ == s
+                && e.famLen == fam.length && e.fam[0 .. e.famLen] == fam
+                && e.textLen == text.length && e.text[0 .. e.textLen] == text)
+                return e.width;
+        }
         wchar[2048] buf = void;
         const n = duiUtf8ToUtf16(text, buf[]);
         auto f = duiWin32FontFor(physPx, bold, fam);
@@ -158,7 +205,24 @@ version (Windows)
         SIZE sz;
         if (!GetTextExtentPoint32W(gMeasureDc, buf.ptr, cast(int) n, &sz))
             return defaultTextMeasure(text, fontSize, bold);
-        return ceil(cast(float) sz.cx / s) + 1.0f;
+        const measured = ceil(cast(float) sz.cx / s) + 1.0f;
+        if (fam.length <= 48 && text.length <= 64)
+        {
+            ref slot = gMeasureCache[gMeasureCacheCursor % gMeasureCache.length];
+            gMeasureCacheCursor++;
+            slot.hash = key;
+            slot.len = cast(uint) text.length;
+            slot.px = physPx;
+            slot.bold = bold;
+            slot.quality = gFontQuality;
+            slot.scaleQ = s;
+            slot.width = measured;
+            slot.famLen = cast(ubyte) fam.length;
+            slot.fam[0 .. fam.length] = fam[];
+            slot.textLen = cast(ubyte) text.length;
+            slot.text[0 .. text.length] = text[];
+        }
+        return measured;
     }
 
     private float measureGdi3(const(char)[] text, float fontSize, bool bold) @trusted @nogc nothrow
@@ -185,6 +249,7 @@ version (Windows)
         HGDIOBJ oldBmp;
         uint* bits;
         uint width, height;
+        uint allocW, allocH;
         HDC target;
         ColorRgba clearColor = ColorRgba(246, 247, 249, 255);
         /// When true, clears and blends in premultiplied BGRA32 so DWM backdrops show through.
@@ -200,40 +265,12 @@ version (Windows)
             memDc = CreateCompatibleDC(null);
         }
 
-        override void resize(uint w, uint h) @trusted
+        private uint stridePx() const @safe @nogc pure nothrow
         {
-            w = max(1u, w);
-            h = max(1u, h);
-            if (w == width && h == height && dib !is null)
-                return;
-            if (dib !is null)
-            {
-                SelectObject(memDc, oldBmp);
-                DeleteObject(dib);
-                dib = null;
-                bits = null;
-                width = 0;
-                height = 0;
-            }
-            BITMAPINFO bi;
-            bi.bmiHeader.biSize = BITMAPINFOHEADER.sizeof;
-            bi.bmiHeader.biWidth = cast(int) w;
-            bi.bmiHeader.biHeight = -cast(int) h;
-            bi.bmiHeader.biPlanes = 1;
-            bi.bmiHeader.biBitCount = 32;
-            bi.bmiHeader.biCompression = BI_RGB;
-            void* p;
-            auto newDib = CreateDIBSection(memDc, &bi, DIB_RGB_COLORS, &p, null, 0);
-            if (newDib is null || p is null)
-                return;
-            dib = newDib;
-            bits = cast(uint*) p;
-            oldBmp = SelectObject(memDc, dib);
-            width = w;
-            height = h;
+            return allocW ? allocW : width;
         }
 
-        override void shutdown() @trusted
+        private void releaseDib() @trusted nothrow
         {
             if (dib !is null)
             {
@@ -242,12 +279,81 @@ version (Windows)
                 dib = null;
                 oldBmp = null;
             }
+            bits = null;
+            allocW = 0;
+            allocH = 0;
+        }
+
+        private bool allocateDib(uint aw, uint ah) @trusted
+        {
+            BITMAPINFO bi;
+            bi.bmiHeader.biSize = BITMAPINFOHEADER.sizeof;
+            bi.bmiHeader.biWidth = cast(int) aw;
+            bi.bmiHeader.biHeight = -cast(int) ah;
+            bi.bmiHeader.biPlanes = 1;
+            bi.bmiHeader.biBitCount = 32;
+            bi.bmiHeader.biCompression = BI_RGB;
+            void* p;
+            auto newDib = CreateDIBSection(memDc, &bi, DIB_RGB_COLORS, &p, null, 0);
+            if (newDib is null || p is null)
+                return false;
+            dib = newDib;
+            bits = cast(uint*) p;
+            oldBmp = SelectObject(memDc, dib);
+            allocW = aw;
+            allocH = ah;
+            return true;
+        }
+
+        override void resize(uint w, uint h) @trusted
+        {
+            import dui.window.win32_live : bucketDim256;
+            w = max(1u, w);
+            h = max(1u, h);
+            if (dib !is null && w <= allocW && h <= allocH)
+            {
+                width = w;
+                height = h;
+                return;
+            }
+            releaseDib();
+            width = 0;
+            height = 0;
+            if (!allocateDib(bucketDim256(w), bucketDim256(h)))
+                return;
+            width = w;
+            height = h;
+        }
+
+        /// Shrink an oversized bucketed DIB back toward the current client size.
+        void trim() @trusted
+        {
+            import dui.window.win32_live : bucketDim256;
+            if (dib is null || width == 0 || height == 0)
+                return;
+            const wantW = bucketDim256(width);
+            const wantH = bucketDim256(height);
+            if (allocW <= wantW + 256 && allocH <= wantH + 256)
+                return;
+            const keepW = width;
+            const keepH = height;
+            releaseDib();
+            width = 0;
+            height = 0;
+            if (!allocateDib(wantW, wantH))
+                return;
+            width = keepW;
+            height = keepH;
+        }
+
+        override void shutdown() @trusted
+        {
+            releaseDib();
             if (memDc !is null)
             {
                 DeleteDC(memDc);
                 memDc = null;
             }
-            bits = null;
             width = 0;
             height = 0;
             imageColorCache.clear();
@@ -266,53 +372,41 @@ version (Windows)
             h = height;
             const n = cast(size_t) width * height;
             rgba.length = n * 4;
-            foreach (i; 0 .. n)
+            const stride = stridePx();
+            foreach (y; 0 .. height)
             {
-                const px = bits[i];
-                const ubyte a = translucentBackdrop ? cast(ubyte)((px >> 24) & 0xFF) : 255;
-                ubyte r = cast(ubyte)((px >> 16) & 0xFF);
-                ubyte g = cast(ubyte)((px >> 8) & 0xFF);
-                ubyte b = cast(ubyte)(px & 0xFF);
-                if (translucentBackdrop && a > 0 && a < 255)
+                const srcRow = cast(size_t) y * stride;
+                const dstRow = cast(size_t) y * width;
+                foreach (x; 0 .. width)
                 {
-                    r = cast(ubyte) min(255u, cast(uint) r * 255u / a);
-                    g = cast(ubyte) min(255u, cast(uint) g * 255u / a);
-                    b = cast(ubyte) min(255u, cast(uint) b * 255u / a);
+                    const i = dstRow + x;
+                    const px = bits[srcRow + x];
+                    const ubyte a = translucentBackdrop ? cast(ubyte)((px >> 24) & 0xFF) : 255;
+                    ubyte r = cast(ubyte)((px >> 16) & 0xFF);
+                    ubyte g = cast(ubyte)((px >> 8) & 0xFF);
+                    ubyte b = cast(ubyte)(px & 0xFF);
+                    if (translucentBackdrop && a > 0 && a < 255)
+                    {
+                        r = cast(ubyte) min(255u, cast(uint) r * 255u / a);
+                        g = cast(ubyte) min(255u, cast(uint) g * 255u / a);
+                        b = cast(ubyte) min(255u, cast(uint) b * 255u / a);
+                    }
+                    rgba[i * 4 + 0] = r;
+                    rgba[i * 4 + 1] = g;
+                    rgba[i * 4 + 2] = b;
+                    rgba[i * 4 + 3] = 255;
                 }
-                rgba[i * 4 + 0] = r;
-                rgba[i * 4 + 1] = g;
-                rgba[i * 4 + 2] = b;
-                rgba[i * 4 + 3] = 255;
             }
             return true;
         }
 
         bool writePng(string path) @trusted
         {
-            if (bits is null || width == 0 || height == 0)
+            ubyte[] rgba;
+            uint w, h;
+            if (!captureRgbaTrusted(rgba, w, h))
                 return false;
-            const n = cast(size_t) width * height;
-            auto rgba = new ubyte[n * 4];
-            foreach (i; 0 .. n)
-            {
-                const px = bits[i];
-                const ubyte a = translucentBackdrop ? cast(ubyte)((px >> 24) & 0xFF) : 255;
-                ubyte r = cast(ubyte)((px >> 16) & 0xFF);
-                ubyte g = cast(ubyte)((px >> 8) & 0xFF);
-                ubyte b = cast(ubyte)(px & 0xFF);
-                // Unpremultiply for standard PNG viewing when translucent.
-                if (translucentBackdrop && a > 0 && a < 255)
-                {
-                    r = cast(ubyte) min(255u, cast(uint) r * 255u / a);
-                    g = cast(ubyte) min(255u, cast(uint) g * 255u / a);
-                    b = cast(ubyte) min(255u, cast(uint) b * 255u / a);
-                }
-                rgba[i * 4 + 0] = r;
-                rgba[i * 4 + 1] = g;
-                rgba[i * 4 + 2] = b;
-                rgba[i * 4 + 3] = 255;
-            }
-            auto png = encodeRgbaToPng(rgba, width, height);
+            auto png = encodeRgbaToPng(rgba, w, h);
             if (!png.length)
                 return false;
             write(path, png);
@@ -373,7 +467,7 @@ version (Windows)
 
             const bool usePremul = translucentBackdrop;
             const ColorRgba bgMapped = pipe.mapRgba8(clearColor);
-            PixelSurface surf = PixelSurface(cast(ubyte*) bits, width, height, width * 4, true,
+            PixelSurface surf = PixelSurface(cast(ubyte*) bits, width, height, stridePx() * 4, true,
                 RasterClip(0, 0, cast(int) width, cast(int) height), usePremul);
             clearSurface(surf, bgMapped.r, bgMapped.g, bgMapped.b, usePremul ? bgMapped.a : 255);
 
@@ -538,7 +632,7 @@ version (Windows)
                         {
                             flushGdi();
                             drawWin32AlphaTextW(cast(ubyte*) bits, cast(int) width, cast(int) height,
-                                cast(int)(width * 4), tx, ty, wt, px, fam, cmd.bold,
+                                cast(int)(stridePx() * 4), tx, ty, wt, px, fam, cmd.bold,
                                 c1.r, c1.g, c1.b, c1.a,
                                 false, surf.clip.x0, surf.clip.y0,
                                 surf.clip.x1 - surf.clip.x0, surf.clip.y1 - surf.clip.y0);

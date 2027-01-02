@@ -19,6 +19,7 @@ public import dui.window.single_instance;
 public import dui.window.theme_queue;
 public import dui.window.win32_cursor;
 public import dui.window.win32_host_backend;
+public import dui.window.win32_live;
 public import dui.window.win32_startup;
 public import dui.window.whats_new_window;
 public import dui.window.confirm_window;

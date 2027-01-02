@@ -4,6 +4,13 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2027-01-02
 
+=== Live resize stays on the current tree (0.8.39)
+
+* Window drag and edge resize keep the current widget tree unless the app sets `rebuildOnResize`. Hosts reuse a 256 px bucketed DIB, paint immediately while each frame stays cheap, and blink carets on a 250 ms timer instead of VBlank.
+* The launch-splash preview reuses its SDF raster and GDI text scratch. ClearType GDI stays the DUI Demo default.
+* Detail: xref:changelog-details/2027-01-02 - live resize stays on the current tree.adoc[Live resize stays on the current tree].
+* Synced `VERSION`, `DUI_VERSION`, `dub.sdl`, and `demo/dub.sdl` to `0.8.39`. Depends on `dew` `~>0.1.36`.
+
 === Helper windows use a themed custom frame
 
 * In-process helper windows no longer use the standard OS caption. History navigation, backdrop previews, detached Settings, What's new, and confirm dialogs draw a dark-grey rim that stays distinct from the window background and follows dark mode.

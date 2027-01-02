@@ -7,7 +7,9 @@ import core.time : MonoTime;
 import dew;
 import dui.theme : ThemeTokens;
 import dui.theme_paint : hintCustomPaint, hintLiveAnimation;
-import dui.window.launch_splash : LaunchSplashConfig, renderSplashFrameRgba, SplashFinish, SplashShape;
+import dew.display_list : ColorRgba;
+import dui.window.launch_splash : LaunchSplashConfig, renderSplashFrameRgba, SplashArtworkFn,
+    SplashFinish, SplashShape, SplashShapeSdfFn;
 import std.algorithm : max, min;
 import std.string : toLower;
 
@@ -108,12 +110,80 @@ Widget LaunchSplashPreview(LaunchSplashConfig cfg, float previewW = 300f, float 
         }
 
         const float t = (fixedTimeSec >= 0.0f) ? fixedTimeSec : livePreviewElapsedSec();
-        ubyte[] rgba;
-        renderSplashFrameRgba(cfg, t, texW, texH, rgba);
-        list.imageBlit(x, y, w, h, texW, texH, rgba, 1.0f, ImageFit.contain);
+        auto rgba = cachedSplashPreviewFrame(cfg, t, texW, texH, fixedTimeSec >= 0.0f);
+        list.imageBlit(x, y, w, h, texW, texH, snapshotSplashPreviewBlit(rgba), 1.0f, ImageFit.contain);
     });
 
     if (cfg.animated && fixedTimeSec < 0.0f)
         hintLiveAnimation(box);
     return box;
+}
+
+private struct SplashPreviewCache
+{
+    uint w, h;
+    float timeQ;
+    bool frozen;
+    SplashShape shape;
+    SplashFinish finish;
+    ColorRgba accent;
+    float progress;
+    bool animated;
+    SplashArtworkFn customArtwork;
+    SplashShapeSdfFn customSdf;
+    string appName;
+    string editionTag;
+    string versionText;
+    string statusText;
+    ubyte[] rgba;
+}
+
+private SplashPreviewCache gSplashPreviewCache;
+
+private const(ubyte)[] cachedSplashPreviewFrame(LaunchSplashConfig cfg, float t, uint texW, uint texH, bool frozen) @trusted
+{
+    const float timeQ = frozen ? t : (cast(int)(t * 60.0f + 0.5f) / 60.0f);
+    if (gSplashPreviewCache.rgba.length == cast(size_t) texW * texH * 4
+        && gSplashPreviewCache.w == texW && gSplashPreviewCache.h == texH
+        && gSplashPreviewCache.timeQ == timeQ && gSplashPreviewCache.frozen == frozen
+        && gSplashPreviewCache.shape == cfg.shape && gSplashPreviewCache.finish == cfg.finish
+        && gSplashPreviewCache.accent == cfg.accent
+        && gSplashPreviewCache.customArtwork is cfg.customArtwork
+        && gSplashPreviewCache.customSdf is cfg.customSdf
+        && gSplashPreviewCache.progress == cfg.progress && gSplashPreviewCache.animated == cfg.animated
+        && gSplashPreviewCache.appName == cfg.appName && gSplashPreviewCache.editionTag == cfg.editionTag
+        && gSplashPreviewCache.versionText == cfg.versionText && gSplashPreviewCache.statusText == cfg.statusText)
+        return gSplashPreviewCache.rgba;
+
+    renderSplashFrameRgba(cfg, t, texW, texH, gSplashPreviewCache.rgba);
+    gSplashPreviewCache.w = texW;
+    gSplashPreviewCache.h = texH;
+    gSplashPreviewCache.timeQ = timeQ;
+    gSplashPreviewCache.frozen = frozen;
+    gSplashPreviewCache.shape = cfg.shape;
+    gSplashPreviewCache.finish = cfg.finish;
+    gSplashPreviewCache.accent = cfg.accent;
+    gSplashPreviewCache.customArtwork = cfg.customArtwork;
+    gSplashPreviewCache.customSdf = cfg.customSdf;
+    gSplashPreviewCache.progress = cfg.progress;
+    gSplashPreviewCache.animated = cfg.animated;
+    gSplashPreviewCache.appName = cfg.appName;
+    gSplashPreviewCache.editionTag = cfg.editionTag;
+    gSplashPreviewCache.versionText = cfg.versionText;
+    gSplashPreviewCache.statusText = cfg.statusText;
+    return gSplashPreviewCache.rgba;
+}
+
+private ubyte[][3] gSplashPreviewBlit;
+private uint gSplashPreviewBlitSlot;
+
+private const(ubyte)[] snapshotSplashPreviewBlit(const(ubyte)[] src) @trusted
+{
+    gSplashPreviewBlitSlot = (gSplashPreviewBlitSlot + 1) % gSplashPreviewBlit.length;
+    auto dst = gSplashPreviewBlit[gSplashPreviewBlitSlot];
+    if (dst.length != src.length)
+        dst.length = src.length;
+    dst[] = src[];
+    gSplashPreviewBlit[gSplashPreviewBlitSlot] = dst;
+    return dst;
 }

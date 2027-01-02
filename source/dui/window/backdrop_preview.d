@@ -21,6 +21,7 @@ version (Windows)
     import dui.window.frame_chrome : HelperWindowPopupStyle, applyWindowBackdrop,
         hitTestHelperWindow, syncHelperWindowFrame;
     import dui.window.win32_host_backend : DuiWin32DibBackend, setDuiWin32MeasureScale;
+    import dui.window.win32_live : applyDuiWin32ClientResize, WM_EXITSIZEMOVE_LIVE;
     import dui.window.parent_theme : registerParentThemeFollower, unregisterParentThemeFollower;
     import dui.window.win32_startup : prepareDuiWin32Host;
     import std.algorithm : max;
@@ -79,9 +80,8 @@ version (Windows)
                         GetClientRect(hwnd, &rc);
                         const uint w = max(1, rc.right - rc.left);
                         const uint h = max(1, rc.bottom - rc.top);
-                        st.app.dew.contentScale = ScaleFactor.uniform(st.dpiScale);
                         setDuiWin32MeasureScale(st.dpiScale);
-                        st.app.resize(cast(float) w / st.dpiScale, cast(float) h / st.dpiScale);
+                        applyDuiWin32ClientResize(st.app, w, h, st.dpiScale);
                         InvalidateRect(hwnd, null, FALSE);
                     }
                     return 0;
@@ -138,6 +138,11 @@ version (Windows)
                         InvalidateRect(hwnd, null, FALSE);
                         return 0;
                     }
+                case WM_EXITSIZEMOVE_LIVE:
+                    if (st.backend !is null)
+                        st.backend.trim();
+                    InvalidateRect(hwnd, null, FALSE);
+                    break;
                 case WM_DESTROY:
                     unregisterParentThemeFollower(cast(void*) hwnd);
                     gPreviews.remove(hwnd);

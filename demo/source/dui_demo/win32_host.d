@@ -21,6 +21,8 @@ import dui.window.frame_pacer : Win32FramePacer, WM_APP_FRAME_TICK;
 import dui.window.theme_queue : ThemeTransitionCoordinator;
 import dui.window.win32_cursor : applyDuiWin32HoverCursor;
 import dui.window.win32_host_backend : DuiWin32DibBackend, duiUtf8ToUtf16, initDuiWin32Measure, setDuiWin32MeasureScale;
+import dui.window.win32_live : applyDuiWin32ClientResize, handleDuiWin32BlinkTimer, handleDuiWin32FrameTick,
+    syncDuiWin32Pacer, WM_ENTERSIZEMOVE_LIVE, WM_EXITSIZEMOVE_LIVE;
 import dui.window.win32_startup : prepareDuiWin32Host;
 import std.algorithm : max;
 import std.conv : to;
@@ -198,7 +200,7 @@ final class Win32DemoHost
         pacer.attach(cast(void*) hwnd);
         ShowWindow(hwnd, SW_SHOWNORMAL);
         UpdateWindow(hwnd);
-        pacer.setActive(app.hasActiveAnimations());
+        syncDuiWin32Pacer(hwnd, pacer, *app);
         return true;
     }
 
@@ -413,20 +415,31 @@ final class Win32DemoHost
                 gdi.target = dc;
                 app.frame(0);
                 gdi.target = null;
-                pacer.setActive(app.hasActiveAnimations());
+                syncDuiWin32Pacer(hwnd, pacer, *app);
                 if (themeQueue !is null)
                     themeQueue.updateAnimationState(app.theme.animating);
             }
             return 0;
         case WM_APP_FRAME_TICK:
-            pacer.acknowledgeTick();
-            if (app.tickAnimations() || app.hasActiveAnimations())
+            if (handleDuiWin32FrameTick(pacer, *app))
                 invalidate();
-            else
-                pacer.setActive(false);
+            syncDuiWin32Pacer(hwnd, pacer, *app);
             if (themeQueue !is null)
                 themeQueue.updateAnimationState(app.theme.animating);
             return 0;
+        case WM_TIMER:
+            if (handleDuiWin32BlinkTimer(wp, *app))
+                invalidate();
+            syncDuiWin32Pacer(hwnd, pacer, *app);
+            return 0;
+        case WM_ENTERSIZEMOVE_LIVE:
+            syncDuiWin32Pacer(hwnd, pacer, *app);
+            break;
+        case WM_EXITSIZEMOVE_LIVE:
+            if (gdi !is null)
+                gdi.trim();
+            invalidate();
+            break;
         case WM_ACTIVATE:
             if (wp != 0)
                 syncBackdrop(activeBackdrop, app.theme.mode == ThemeMode.dark);
@@ -473,8 +486,7 @@ final class Win32DemoHost
                 const pw = max(1, rc.right - rc.left);
                 const ph = max(1, rc.bottom - rc.top);
                 setDuiWin32MeasureScale(scale);
-                app.dew.syncFromFramebuffer(pw, ph, ScaleFactor.uniform(scale));
-                app.requestRebuild();
+                applyDuiWin32ClientResize(*app, pw, ph, scale);
                 RedrawWindow(hwnd, null, null, RDW_INVALIDATE_ | RDW_UPDATENOW_ | RDW_NOERASE_);
             }
             return 0;
@@ -493,33 +505,33 @@ final class Win32DemoHost
                 RedrawWindow(hwnd, null, null, RDW_INVALIDATE_ | RDW_UPDATENOW_ | RDW_NOERASE_);
             else
                 invalidate();
-            pacer.setActive(app.hasActiveAnimations());
+            syncDuiWin32Pacer(hwnd, pacer, *app);
             return 0;
         case WM_LBUTTONDOWN:
             SetCapture(hwnd);
             buttonHeld = true;
             app.pointer(mouseDown(cast(short) LOWORD(lp) / scale, cast(short) HIWORD(lp) / scale));
             invalidate();
-            pacer.setActive(app.hasActiveAnimations());
+            syncDuiWin32Pacer(hwnd, pacer, *app);
             return 0;
         case WM_LBUTTONUP:
             ReleaseCapture();
             buttonHeld = false;
             app.pointer(mouseUp(cast(short) LOWORD(lp) / scale, cast(short) HIWORD(lp) / scale));
             invalidate();
-            pacer.setActive(app.hasActiveAnimations());
+            syncDuiWin32Pacer(hwnd, pacer, *app);
             return 0;
         case WM_MBUTTONDOWN:
             SetCapture(hwnd);
             app.pointer(mouseDown(cast(short) LOWORD(lp) / scale, cast(short) HIWORD(lp) / scale, PointerButton.Middle));
             invalidate();
-            pacer.setActive(app.hasActiveAnimations());
+            syncDuiWin32Pacer(hwnd, pacer, *app);
             return 0;
         case WM_MBUTTONUP:
             if (!buttonHeld) ReleaseCapture();
             app.pointer(mouseUp(cast(short) LOWORD(lp) / scale, cast(short) HIWORD(lp) / scale, PointerButton.Middle));
             invalidate();
-            pacer.setActive(app.hasActiveAnimations());
+            syncDuiWin32Pacer(hwnd, pacer, *app);
             return 0;
         case WM_XBUTTONUP_:
             {
@@ -548,7 +560,7 @@ final class Win32DemoHost
                 if (app.wheel(wheelEvent(pt.x / scale, pt.y / scale, 0, delta / 120.0f)))
                 {
                     invalidate();
-                    pacer.setActive(app.hasActiveAnimations());
+                    syncDuiWin32Pacer(hwnd, pacer, *app);
                 }
             }
             return 0;
@@ -668,7 +680,7 @@ final class Win32DemoHost
                 catch (Exception) {}
             }
             invalidate();
-            pacer.setActive(app.hasActiveAnimations());
+            syncDuiWin32Pacer(hwnd, pacer, *app);
             return 0;
         case WM_DESTROY:
             if (themeQueue !is null)

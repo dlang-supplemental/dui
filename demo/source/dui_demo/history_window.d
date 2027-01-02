@@ -9,6 +9,7 @@ version (Windows)
     import dui.window.frame_chrome : HelperWindowPopupStyle, hitTestHelperWindow, syncHelperWindowFrame;
     import dui.window.parent_theme : registerParentThemeFollower, unregisterParentThemeFollower;
     import dui.window.win32_host_backend : DuiWin32DibBackend, initDuiWin32Measure, setDuiWin32MeasureScale;
+    import dui.window.win32_live : applyDuiWin32ClientResize, WM_EXITSIZEMOVE_LIVE;
     import dui.window.win32_startup : prepareDuiWin32Host;
     import std.algorithm : max;
 
@@ -146,12 +147,15 @@ version (Windows)
                     {
                         RECT rc;
                         GetClientRect(hwnd, &rc);
-                        st.app.dew.syncFromFramebuffer(max(1, rc.right - rc.left), max(1, rc.bottom - rc.top),
-                            ScaleFactor.uniform(st.scale));
-                        st.app.requestRebuild();
+                        applyDuiWin32ClientResize(st.app, max(1, rc.right - rc.left), max(1, rc.bottom - rc.top), st.scale);
                         InvalidateRect(hwnd, null, FALSE);
                     }
                     return 0;
+                case WM_EXITSIZEMOVE_LIVE:
+                    if (st.backend !is null)
+                        st.backend.trim();
+                    InvalidateRect(hwnd, null, FALSE);
+                    break;
                 case WM_MOUSEMOVE:
                     st.app.pointer(mouseMove(cast(short) LOWORD(lp) / st.scale, cast(short) HIWORD(lp) / st.scale, st.buttonHeld));
                     InvalidateRect(hwnd, null, FALSE);

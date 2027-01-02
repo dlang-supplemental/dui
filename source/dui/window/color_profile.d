@@ -140,19 +140,32 @@ version (Windows)
         return true;
     }
 
+    private __gshared FnMonitorFromWindow gMonitorFromWindow;
+    private __gshared FnMonitorFromPoint gMonitorFromPoint;
+    private __gshared bool gMonitorFnsReady;
+
+    private void ensureMonitorFns() @trusted nothrow
+    {
+        if (gMonitorFnsReady)
+            return;
+        HMODULE u32 = GetModuleHandleW("user32.dll"w.ptr);
+        if (u32 !is null)
+        {
+            gMonitorFromWindow = cast(FnMonitorFromWindow) GetProcAddress(u32, "MonitorFromWindow");
+            gMonitorFromPoint = cast(FnMonitorFromPoint) GetProcAddress(u32, "MonitorFromPoint");
+        }
+        gMonitorFnsReady = true;
+    }
+
     /// Cheap `HMONITOR` handle query for detecting monitor moves in `WM_WINDOWPOSCHANGED`.
     void* monitorHandleForWindow(void* hwnd) @trusted nothrow
     {
-        HMODULE u32 = GetModuleHandleW("user32.dll"w.ptr);
-        if (u32 is null) return null;
-        if (hwnd !is null)
-        {
-            auto mfw = cast(FnMonitorFromWindow) GetProcAddress(u32, "MonitorFromWindow");
-            if (mfw !is null)
-                return cast(void*) mfw(cast(HWND) hwnd, MONITOR_DEFAULTTONEAREST_);
-        }
-        auto mfp = cast(FnMonitorFromPoint) GetProcAddress(u32, "MonitorFromPoint");
-        return mfp !is null ? cast(void*) mfp(POINT(0, 0), MONITOR_DEFAULTTOPRIMARY_) : null;
+        ensureMonitorFns();
+        if (hwnd !is null && gMonitorFromWindow !is null)
+            return cast(void*) gMonitorFromWindow(cast(HWND) hwnd, MONITOR_DEFAULTTONEAREST_);
+        return gMonitorFromPoint !is null
+            ? cast(void*) gMonitorFromPoint(POINT(0, 0), MONITOR_DEFAULTTOPRIMARY_)
+            : null;
     }
 
     /// Probe the monitor hosting `hwnd` (or primary monitor when `hwnd is null`) for
