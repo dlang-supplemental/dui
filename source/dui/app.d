@@ -234,7 +234,8 @@ struct DuiApp
             && _lastPublishedMode == theme.mode && _lastPublishedTokens == tok)
             return;
         publishParentTheme(tok, theme.mode);
-        registerActiveTheme(theme.targetTokens(), theme.mode);
+        const publishedTarget = theme.targetTokens();
+        registerActiveTheme(publishedTarget, theme.mode);
         _lastPublishedTokens = tok;
         _lastPublishedMode = theme.mode;
         _publishedParentTheme = true;
