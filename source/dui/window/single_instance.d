@@ -8,6 +8,42 @@ import std.math : cos, PI, sin;
 /// Default duration of the brief foreground activation pulse glow in milliseconds.
 enum uint defaultPulseGlowDurationMs = 750;
 
+/// Sanitize an exact app version string for Win32 mutex names, window classes, and lockfiles.
+/// Preserves prerelease (`-rc.1`) and build metadata (`+sha`) so distinct versions never collide.
+string sanitizeVersionToken(string appVersion) @safe pure nothrow
+{
+    import std.string : strip;
+
+    const trimmed = appVersion.strip;
+    if (!trimmed.length)
+        return null;
+    char[] buf;
+    buf.reserve(trimmed.length);
+    foreach (char c; trimmed)
+    {
+        const bool ok = (c >= 'A' && c <= 'Z')
+            || (c >= 'a' && c <= 'z')
+            || (c >= '0' && c <= '9')
+            || c == '.' || c == '_' || c == '+' || c == '-';
+        buf ~= ok ? c : '_';
+    }
+    return buf.idup;
+}
+
+/// Scope a single-instance mutex/lock name to an exact app version string.
+string versionScopedSingletonName(string baseName, string appVersion) @safe pure nothrow
+{
+    const tok = sanitizeVersionToken(appVersion);
+    return tok.length ? (baseName ~ ".v" ~ tok) : baseName;
+}
+
+/// Scope a Win32 window class name to an exact app version string.
+string versionScopedWindowClass(string baseClass, string appVersion) @safe pure nothrow
+{
+    const tok = sanitizeVersionToken(appVersion);
+    return tok.length ? (baseClass ~ "_v" ~ tok) : baseClass;
+}
+
 /// Compute normalized pulse glow intensity in [0, 1] for normalized progress `t ∈ [0, 1]`.
 /// Smooth quick rise, subtle soft double-swell, clean decay to 0 at both endpoints.
 float pulseGlowEnvelope(float t) @safe @nogc pure nothrow
@@ -448,22 +484,25 @@ version (Windows)
         pulseWindowGlow(nativeHwnd, accent, restoreBorder, hasRestoreBorder, durationMs);
     }
 
-    /// Acquire a named Win32 single-instance mutex. If already running, grant foreground rights,
-    /// restore if minimized, forward optional payload via `WM_COPYDATA`, and send synchronous `activateMsg`.
+    /// Acquire a named Win32 single-instance mutex, optionally scoped to `appVersion` so different
+    /// exact versions can run side by side. If the same version is already running, grant foreground
+    /// rights, restore if minimized, forward optional payload via `WM_COPYDATA`, and send synchronous `activateMsg`.
     SingleInstanceGuard acquireSingleInstance(string mutexName, string windowClass,
         uint activateMsg = WM_APP + 2, string launchPayload = null,
-        size_t copyDataTag = 0x44434E54) @trusted
+        size_t copyDataTag = 0x44434E54, string appVersion = null) @trusted
     {
+        const effMutex = versionScopedSingletonName(mutexName, appVersion);
+        const effClass = windowClass.length ? versionScopedWindowClass(windowClass, appVersion) : null;
         SingleInstanceGuard g;
-        g.handle = cast(void*) CreateMutexW(null, FALSE, mutexName.toUTF16z);
+        g.handle = cast(void*) CreateMutexW(null, FALSE, effMutex.toUTF16z);
         if (g.handle !is null && GetLastError() == ERROR_ALREADY_EXISTS_)
         {
             g.alreadyRunning = true;
             CloseHandle(cast(HANDLE) g.handle);
             g.handle = null;
-            if (windowClass.length)
+            if (effClass.length)
             {
-                auto existing = FindWindowW(windowClass.toUTF16z, null);
+                auto existing = FindWindowW(effClass.toUTF16z, null);
                 if (existing !is null)
                 {
                     DWORD pid = 0;
@@ -496,7 +535,7 @@ else
     void allowAnyForeground() @safe nothrow @nogc {}
     void pulseWindowGlow(void*, ColorRgba, ColorRgba = ColorRgba.init, bool = false, uint = defaultPulseGlowDurationMs) @safe nothrow {}
     void bringWindowToForegroundAndPulse(void*, ColorRgba, ColorRgba = ColorRgba.init, bool = false, uint = defaultPulseGlowDurationMs) @safe nothrow {}
-    SingleInstanceGuard acquireSingleInstance(string, string, uint = 0, string = null, size_t = 0) @safe nothrow
+    SingleInstanceGuard acquireSingleInstance(string, string, uint = 0, string = null, size_t = 0, string = null) @safe nothrow
     {
         return SingleInstanceGuard.init;
     }
@@ -524,6 +563,12 @@ unittest
     pulseWindowGlow(null, ColorRgba(45, 212, 191, 255));
     bringWindowToForegroundAndPulse(null, ColorRgba(45, 212, 191, 255));
 
+    // Version-scoping helpers preserve exact SemVer strings including build metadata.
+    assert(sanitizeVersionToken(" 0.1.5+abc/def ") == "0.1.5+abc_def");
+    assert(versionScopedSingletonName("Local\\DevCentr.Foo", "0.1.5") == "Local\\DevCentr.Foo.v0.1.5");
+    assert(versionScopedWindowClass("DevCentrFooWnd", "0.1.5+abc") == "DevCentrFooWnd_v0.1.5+abc");
+    assert(versionScopedSingletonName("Local\\DevCentr.Foo", "") == "Local\\DevCentr.Foo");
+
     version (Windows)
     {
         auto name = "Local\\DuiSingleInstanceTest_" ~ __TIMESTAMP__;
@@ -535,5 +580,19 @@ unittest
         auto g3 = acquireSingleInstance(name, null);
         assert(!g3.alreadyRunning && g3.handle !is null);
         g3.release();
+
+        // Version-scoped singletons: same exact version collides; different versions coexist.
+        auto vBase = "Local\\DuiVersionedTest_" ~ __TIMESTAMP__;
+        auto v1a = acquireSingleInstance(vBase, null, WM_APP + 2, null, 0x44434E54, "1.0.0+a");
+        assert(!v1a.alreadyRunning && v1a.handle !is null);
+        auto v1aDup = acquireSingleInstance(vBase, null, WM_APP + 2, null, 0x44434E54, "1.0.0+a");
+        assert(v1aDup.alreadyRunning && v1aDup.handle is null);
+        auto v1b = acquireSingleInstance(vBase, null, WM_APP + 2, null, 0x44434E54, "1.0.0+b");
+        assert(!v1b.alreadyRunning && v1b.handle !is null);
+        auto v2 = acquireSingleInstance(vBase, null, WM_APP + 2, null, 0x44434E54, "1.0.1");
+        assert(!v2.alreadyRunning && v2.handle !is null);
+        v1a.release();
+        v1b.release();
+        v2.release();
     }
 }

@@ -10,6 +10,7 @@ import dew;
 import dui.controls.button : IconLabelButton, StyledButton, ThemeToggleButton;
 import dui.controls.text : SearchField;
 import dui.display.badge : Badge, BadgeVariant;
+import dui.display.status : ConfigInvalidSummaryBanner, ConfigIssueNotice;
 import dui.display.text : Label, VectorIcon;
 import dui.icons_lucide;
 import dui.layout.stack : Separator;
@@ -38,6 +39,8 @@ struct SettingsShellState
     string activeCategoryId;
     bool showAllResults;
     bool isDetached;
+    /// Active invalid-config notices rendered at top of Settings (data supplied by host / config engine).
+    ConfigIssueNotice[] configNotices;
 
     void selectCategory(string id) @safe
     {
@@ -59,6 +62,8 @@ struct SettingsChromeActions
     bool isDark = true;
     ClickHandler onOpenUniConfig;
     const(IconGlyph)* uniConfigIcon;
+    /// Callback invoked when the user clicks an invalid-config notice to open its file/line in an editor.
+    void delegate(const ref ConfigIssueNotice) @safe onOpenConfigIssue;
     string title = "Settings";
     string appBadge;
 }
@@ -224,11 +229,16 @@ Widget SettingsShell(const(SettingsCategorySpec)[] categories, ref SettingsShell
     }
     pageHeaderKids ~= HStack(filterRowKids).spacing(8).width(Length.percent(100)).alignItems(AlignItems.Center);
 
+    Widget[] rightBodyKids;
+    if (st.configNotices.length)
+        rightBodyKids ~= ConfigInvalidSummaryBanner(st.configNotices, actions.onOpenConfigIssue);
+    rightBodyKids ~= contentBody;
+
     auto rightPane = VStack(
         VStack(pageHeaderKids).spacing(6).paddingXY(18, 12).width(Length.percent(100)).alignItems(AlignItems.Stretch),
         Separator(false),
         ScrollView(
-            VStack(contentBody).spacing(12).padding(16).width(Length.percent(100)).alignItems(AlignItems.Stretch)
+            VStack(rightBodyKids).spacing(12).padding(16).width(Length.percent(100)).alignItems(AlignItems.Stretch)
         ).flexGrow(1).minWidth(0).width(Length.percent(100)).clipContent(true).middleClickScroll(true)
             .alignItems(AlignItems.Stretch)
     ).spacing(0).flexGrow(1).minWidth(0).height(Length.percent(100)).alignItems(AlignItems.Stretch);

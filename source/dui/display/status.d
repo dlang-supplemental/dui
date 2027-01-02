@@ -2,11 +2,15 @@
 module dui.display.status;
 
 import dew;
-import dui.controls.button : StyledButton;
+import dui.controls.button : IconLabelButton, StyledButton;
+import dui.display.badge : Badge, BadgeVariant;
 import dui.display.text : Label;
+import dui.icons_lucide : lucideExternalLink;
 import dui.theme;
 import dui.theme_paint;
 import std.algorithm : max, min;
+import std.format : format;
+import std.path : baseName;
 
 // ---------------------------------------------------------------------------
 // Text metrics used to size indicators to the adjacent text
@@ -614,4 +618,131 @@ unittest
         "Alert left bar must stay inside the rounded corner when the host clip is rectangular");
     assert(pRectBar.r == accentCol.r && pRectBar.g == accentCol.g && pRectBar.b == accentCol.b,
         "Alert left accent bar must still render inside the card when the host clip is rectangular");
+}
+
+// ---------------------------------------------------------------------------
+// Config validation status alerts (pure UI — no RPC/SHM/editor launching here)
+// ---------------------------------------------------------------------------
+
+/// Plain UI display data for an invalid config entry notice.
+/// Transport, file watching, SQLite storage, and editor launching live outside DUI (e.g. `uniconfig-core`).
+struct ConfigIssueNotice
+{
+    string filePath;
+    string fieldPath;
+    uint lineNumber;
+    uint columnNumber;
+    string code;
+    string message;
+    string severity = "error";
+}
+
+/// Compact error status alert placed under an invalid setting row.
+/// Invokes `onOpenLine` when the user clicks to open the flagged file/line in their editor.
+Widget ConfigFieldInvalidAlert(const ref ConfigIssueNotice notice, ClickHandler onOpenLine = null) @trusted
+{
+    const bool hasLine = notice.lineNumber > 0;
+    const title = hasLine
+        ? format("Invalid configuration (line %u)", notice.lineNumber)
+        : "Invalid configuration";
+    const btnLabel = hasLine
+        ? format("Open line %u in editor", notice.lineNumber)
+        : "Open file in editor";
+
+    Widget[] hdr = [
+        StatusIcon(UiStatus.error, 14),
+        Label(title, LabelStyle.headline).margin(0),
+        notice.code.length ? Badge(notice.code, BadgeVariant.destructive) : Spacer(0),
+        Spacer(),
+    ];
+    if (onOpenLine !is null)
+        hdr ~= IconLabelButton(lucideExternalLink(), btnLabel, onOpenLine, ButtonVariant.bordered).margin(0);
+
+    Widget[] kids = [
+        HStack(hdr).spacing(6).width(Length.percent(100)).alignItems(AlignItems.Center),
+    ];
+    if (notice.message.length)
+        kids ~= Label(notice.message, LabelStyle.caption).wrap(true).width(Length.percent(100)).margin(0);
+
+    return hintSurface(
+        VStack(kids).spacing(4).paddingXY(10, 8)
+            .width(Length.percent(100)).alignItems(AlignItems.Stretch),
+        SurfaceRole.card, true);
+}
+
+/// Top-of-Settings status alert banner listing all invalid config entries with click-to-open callbacks.
+Widget ConfigInvalidSummaryBanner(const(ConfigIssueNotice)[] notices,
+    void delegate(const ref ConfigIssueNotice) @safe onOpenNotice = null) @trusted
+{
+    if (!notices.length)
+        return Spacer(0);
+
+    const header = notices.length == 1
+        ? "1 invalid configuration entry was ignored — last valid value remains active."
+        : format("%u invalid configuration entries were ignored — last valid values remain active.", notices.length);
+
+    Widget[] rows = [
+        HStack(
+            StatusIcon(UiStatus.error, 16),
+            Label(header, LabelStyle.headline).wrap(true).flexGrow(1).margin(0),
+            Badge("Invalid Config", BadgeVariant.destructive)
+        ).spacing(8).width(Length.percent(100)).alignItems(AlignItems.Center),
+    ];
+
+    foreach (ref item; notices)
+    {
+        const copyItem = item;
+        const fieldText = copyItem.fieldPath.length ? copyItem.fieldPath : baseName(copyItem.filePath);
+        const lineText = copyItem.lineNumber > 0 ? format("line %u", copyItem.lineNumber) : "file";
+        const btnLabel = copyItem.lineNumber > 0 ? format("Open line %u", copyItem.lineNumber) : "Open file";
+        Widget[] rowKids = [
+            Badge(lineText, BadgeVariant.outline),
+            Label(fieldText ~ ": " ~ copyItem.message, LabelStyle.caption).wrap(true).flexGrow(1).margin(0),
+        ];
+        if (onOpenNotice !is null)
+        {
+            ClickHandler onClick = () @trusted { onOpenNotice(copyItem); };
+            rowKids ~= StyledButton(btnLabel, ButtonVariant.bordered, onClick).margin(0);
+        }
+        rows ~= HStack(rowKids).spacing(8).width(Length.percent(100)).alignItems(AlignItems.Center);
+    }
+
+    return hintSurface(
+        VStack(rows).spacing(6).padding(12)
+            .width(Length.percent(100)).alignItems(AlignItems.Stretch),
+        SurfaceRole.card, true);
+}
+
+/// Wrap any setting row so invalid-config notices appear automatically directly beneath it.
+Widget SettingRowWithValidation(Widget settingRow, const(ConfigIssueNotice)[] notices,
+    ClickHandler onOpenLine = null) @trusted
+{
+    if (!notices.length)
+        return settingRow;
+    Widget[] kids = [settingRow];
+    foreach (ref n; notices)
+        kids ~= ConfigFieldInvalidAlert(n, onOpenLine);
+    return VStack(kids).spacing(4).width(Length.percent(100)).alignItems(AlignItems.Stretch);
+}
+
+unittest
+{
+    import dew.dsl : beginUi, UiBuilder;
+
+    UiBuilder b;
+    beginUi(b);
+    ConfigIssueNotice n = ConfigIssueNotice(
+        `C:\demo\settings.json`, "window.opacity", 4, 5, "below_minimum", "Value below minimum", "error");
+    bool clicked = false;
+    auto alertW = ConfigFieldInvalidAlert(n, () @safe { clicked = true; });
+    assert(alertW.id.valid);
+    auto bannerW = ConfigInvalidSummaryBanner([n], (const ref ConfigIssueNotice x) @safe {
+        assert(x.lineNumber == 4);
+    });
+    assert(bannerW.id.valid);
+    auto wrapped = SettingRowWithValidation(Label("Opacity", LabelStyle.body), [n]);
+    assert(wrapped.id.valid);
+    auto clean = SettingRowWithValidation(Label("Opacity", LabelStyle.body), null);
+    assert(clean.id.valid);
+    assert(!clicked);
 }
