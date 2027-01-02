@@ -3,7 +3,7 @@ description "Official pure-stock DUI component showcase with local version switc
 authors "amdphreak"
 copyright "Copyright © 2026, dlang-supplemental contributors"
 license "BSL-1.0"
-version "0.8.36"
+version "0.8.37"
 
 targetType "executable"
 targetName "dui-demo"
@@ -13,7 +13,7 @@ stringImportPaths ".." "." "assets/icons"
 copyFiles "assets/icons/dui-demo.ico"
 
 dependency "dui" path=".."
-dependency "dew" version="~>0.1.34"
+dependency "dew" version="~>0.1.35"
 dependency "tgc" version="~>0.2.0"
 dependency "app-essentials" version="~>0.3.2"
 

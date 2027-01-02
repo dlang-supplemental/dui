@@ -2,7 +2,8 @@
 
 - DUB `dui`; repo `dlang-supplemental/dui`
 - Depends on `dew` (engine). Touch/hit-test/focus live in dew; dui adds State + DuiApp + theming + 5 role-based widget packages
-- Keep the committed DUB dependency registry-safe (`dew` `~>0.1.31` or newer); use a local `dub.selections.json` path override only during co-development (never commit local paths)
+- Keep the committed DUB dependency registry-safe (`dew` `~>0.1.35` or newer); use a local `dub.selections.json` path override only during co-development (never commit local paths)
+- Overlay hit testing: popover, dialog, tooltip, and flyout surfaces block hits to layers underneath. Apps that need a custom zone set `.onHitTest` on the overlay node.
 - Keep `VERSION`, `DUI_VERSION`, and `dub.sdl` `version` in sync (string import uses `DUI_VERSION`)
 - Legacy DUB `rmgui` was removed — never depend on it
 - Use `DuiApp.tap` in tests (buttons click on pointer Up)

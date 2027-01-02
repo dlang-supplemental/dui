@@ -250,6 +250,9 @@ Widget hintSurface(Widget w, SurfaceRole role, bool border = false, float radius
         h.border = border;
         h.radiusOverride = radiusOverride;
     }
+    if (w.id.valid && (role == SurfaceRole.popover || role == SurfaceRole.dialogSurface
+            || role == SurfaceRole.dialogBackdrop || role == SurfaceRole.tooltip))
+        w = w.blockHitTest();
     return w;
 }
 

@@ -1,0 +1,10 @@
+= 2027-01-02
+
+:hide-page:
+:navtree-parent: changelog.adoc
+
+== Overlay menus block hits to layers underneath
+
+A Help-style dropdown is painted above the page, but hit testing still treated the overlay as a separate picture. Empty padding on the menu, and the first click after open, could still reach the button or row underneath. Hover restore after layout did the same thing, so the covered control kept its hover fill.
+
+Popover, dialog, tooltip, and flyout surfaces now use Dew's blocking hit mode. `OverlayManager` records the menu rectangle when the overlay opens, swallows wheel events over that rectangle, and `DuiApp` restores hover and cursor from the overlay tree while the pointer is over the menu. ComboBox, SelectBox, and PopupMenu inherit the same popover default.

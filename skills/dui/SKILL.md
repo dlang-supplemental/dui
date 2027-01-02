@@ -36,5 +36,6 @@ Drive **DUI** applications with typed D code, `dub test --compiler=ldc2`, headle
 ## Constraints
 
 - Keep `VERSION`, `DUI_VERSION`, `dub.sdl` `version`, and git tag `vX.Y.Z` in sync.
-- Keep committed `dew` dependency registry-safe (`~>0.1.23`).
+- Keep committed `dew` dependency registry-safe (`~>0.1.35`).
+- Overlay surfaces (`popover`, dialog, tooltip, flyout) block hit-test descent. Custom zones use Dew `.onHitTest`.
 - Never depend on removed package `rmgui`.

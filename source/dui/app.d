@@ -258,6 +258,20 @@ struct DuiApp
     {
         if (lastPointerX < 0f || lastPointerY < 0f)
             return;
+        if (overlays.isOpen() && overlays.contains(lastPointerX, lastPointerY))
+        {
+            hoveredNode = overlays.overlayHovered;
+            return;
+        }
+        if (hoverFlyouts.isVisible() && hoverFlyouts.bounds.valid
+            && lastPointerX >= hoverFlyouts.bounds.x
+            && lastPointerX <= hoverFlyouts.bounds.x + hoverFlyouts.bounds.w
+            && lastPointerY >= hoverFlyouts.bounds.y
+            && lastPointerY <= hoverFlyouts.bounds.y + hoverFlyouts.bounds.h)
+        {
+            hoveredNode = hoverFlyouts.flyoutHovered;
+            return;
+        }
         hoveredNode = hitTestInteractive(dew.ui.store, dew.root, lastPointerX, lastPointerY);
     }
 
@@ -886,6 +900,12 @@ struct DuiApp
         const sbCur = scrollbars.cursorAt(x, y);
         if (sbCur != CursorShape.Default)
             return sbCur;
+        if (overlays.isOpen() && overlays.contains(x, y) && overlays.overlayRoot.valid)
+            return dew.pointers.hoveredCursor(overlays.overlayBuilder.store, overlays.overlayRoot, x, y);
+        if (hoverFlyouts.isVisible() && hoverFlyouts.flyoutRoot.valid
+            && x >= hoverFlyouts.bounds.x && x <= hoverFlyouts.bounds.x + hoverFlyouts.bounds.w
+            && y >= hoverFlyouts.bounds.y && y <= hoverFlyouts.bounds.y + hoverFlyouts.bounds.h)
+            return dew.pointers.hoveredCursor(hoverFlyouts.flyoutBuilder.store, hoverFlyouts.flyoutRoot, x, y);
         if (isWindowCaptionRoleAt(dew.ui.store, dew.root, x, y))
             return CursorShape.Default;
         return dew.pointers.hoveredCursor(dew.ui.store, dew.root, x, y);
@@ -939,33 +959,21 @@ struct DuiApp
     }
 }
 
-private NodeId hitTestInteractive(ref NodeStore store, NodeId id, float px, float py) @safe @nogc nothrow
+private NodeId hitTestInteractive(ref NodeStore store, NodeId id, float px, float py) @safe
 {
     if (!id.valid)
         return NodeId.init;
-    ref Node n = store[id];
-    float lx = px, ly = py;
-    n.transform.inversePoint(lx, ly, n.x, n.y, n.w, n.h);
-    const inside = lx >= n.x && ly >= n.y && lx <= n.x + n.w && ly <= n.y + n.h;
-    if (!inside && n.clipContent)
+    auto hit = hitInteractive(store, id, px, py, mouseMove(px, py, false));
+    if (!hit.valid)
         return NodeId.init;
-
-    NodeId found;
-    for (auto ch = n.firstChild; ch.valid; ch = store[ch].nextSibling)
-    {
-        auto sub = hitTestInteractive(store, ch, lx, ly);
-        if (sub.valid)
-            found = sub;
-    }
-    if (found.valid)
-        return found;
-
-    if (inside && (n.kind == NodeKind.Button || n.kind == NodeKind.TextField
+    const ref n = store[hit];
+    if (n.kind == NodeKind.Button || n.kind == NodeKind.TextField
             || n.kind == NodeKind.CheckBox || n.onClick !is null || n.onPointer !is null
             || n.hitRole == HitTestRole.minimizeButton
             || n.hitRole == HitTestRole.maximizeButton
-            || n.hitRole == HitTestRole.closeButton))
-        return id;
+            || n.hitRole == HitTestRole.closeButton
+            || n.focusable)
+        return hit;
     return NodeId.init;
 }
 
@@ -1400,4 +1408,35 @@ unittest
     const edge = sample(parentSw, 2, 2);
     assert(edge.r == undimmedEdge.r && edge.g == undimmedEdge.g && edge.b == undimmedEdge.b,
         "clicking the parent must not paint a dark frame around the contents");
+}
+
+unittest
+{
+    import dui.controls.button : StyledButton;
+    import dui.display.text : Label;
+
+    int underClicks;
+    DuiApp app;
+    app.init((ref UiBuilder ui) {
+        return StyledButton("Under", ButtonVariant.plain, () { underClicks++; })
+            .width(200).height(160);
+    }, new SoftwareBackend(200, 160));
+    app.buildOverlay = (ref UiBuilder ui, float w, float h) {
+        return Label("Menu").width(w).height(h);
+    };
+    app.dew.resize(200, 160);
+    app.frame();
+
+    app.overlays.openMenuBelowAnchor("help-menu", 8, 8, 40, 20, 120, 80);
+    app.frame();
+    assert(app.overlays.contains(20, 40));
+
+    const hoverBefore = app.hoveredNode;
+    app.pointer(mouseMove(20, 40, false));
+    app.frame();
+    assert(app.hoveredNode != hoverBefore || !app.hoveredNode.valid
+        || app.dew.ui.store[app.hoveredNode].kind != NodeKind.Button);
+
+    assert(app.tap(20, 40));
+    assert(underClicks == 0);
 }

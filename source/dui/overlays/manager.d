@@ -50,6 +50,8 @@ struct OverlayManager
     OverlayRect bounds;
     NodeId overlayHovered;
     NodeId overlayPressed;
+    float lastViewportW;
+    float lastViewportH;
 
     void delegate(float w, float h) @safe onResized;
     void delegate() @safe onDismiss;
@@ -101,6 +103,7 @@ struct OverlayManager
         cursorAnchored = false;
         scrollY = 0;
         resizing = false;
+        placeBounds(lastViewportW, lastViewportH);
     }
 
     /// Open a compact dropdown menu directly below an anchor box (clamping/flipping to viewport).
@@ -116,6 +119,7 @@ struct OverlayManager
     {
         open(id, x, y, 0, 0, w, h, false, false, minW, minH);
         cursorAnchored = true;
+        placeBounds(lastViewportW, lastViewportH);
     }
 
     /// Build, lay out, clamp to viewport, and paint the overlay into `list`.
@@ -126,32 +130,13 @@ struct OverlayManager
         if (!isOpen() || contentBuilder is null)
             return;
 
-        float pw = clampVal(width, activeMinWidth, min(maxWidth, max(activeMinWidth, viewportW - 24)));
-        float ph = clampVal(height, activeMinHeight, min(maxHeight, max(activeMinHeight, viewportH - 24)));
-
-        float px, py;
-        if (cursorAnchored)
-        {
-            px = anchorX;
-            py = anchorY;
-            if (px + pw > viewportW - 8)
-                px = max(8.0f, anchorX - pw);
-            if (py + ph > viewportH - 8)
-                py = max(8.0f, anchorY - ph);
-        }
-        else
-        {
-            px = openRightOfAnchor ? (anchorX + anchorW + 8) : anchorX;
-            py = openRightOfAnchor ? anchorY : (anchorY + anchorH + 6);
-            if (px + pw > viewportW - 10)
-                px = max(10.0f, viewportW - pw - 10);
-            if (py + ph > viewportH - 10)
-            {
-                const aboveY = anchorY - ph - 6;
-                py = aboveY >= 10 ? aboveY : max(10.0f, viewportH - ph - 10);
-            }
-        }
-        bounds = OverlayRect(px, py, pw, ph, true);
+        lastViewportW = viewportW;
+        lastViewportH = viewportH;
+        placeBounds(viewportW, viewportH);
+        const pw = bounds.w;
+        const ph = bounds.h;
+        const px = bounds.x;
+        const py = bounds.y;
 
         overlayBuilder.beginFrame();
         overlayHints.clear();
@@ -166,7 +151,8 @@ struct OverlayManager
                 .width(pw)
                 .height(ph)
                 .padding(6)
-                .clipContent(true),
+                .clipContent(true)
+                .blockHitTest(),
             SurfaceRole.popover, true);
         overlayRoot = shell.id;
 
@@ -193,8 +179,10 @@ struct OverlayManager
 
     bool handlePointer(ref PointerRouter router, PointerEvent ev) @safe
     {
-        if (!isOpen() || !bounds.valid)
+        if (!isOpen())
             return false;
+        if (!bounds.valid)
+            return true;
 
         if (resizing)
         {
@@ -290,10 +278,60 @@ struct OverlayManager
             && ev.y >= bounds.y && ev.y <= bounds.y + bounds.h;
         if (!inside)
             return false;
-        return wheelScroll(overlayBuilder.store, ev.x, ev.y, -ev.dy * wheelStepPx);
+        wheelScroll(overlayBuilder.store, ev.x, ev.y, -ev.dy * wheelStepPx);
+        return true;
+    }
+
+    bool contains(float x, float y) const @safe @nogc pure nothrow
+    {
+        return bounds.valid
+            && x >= bounds.x && x <= bounds.x + bounds.w
+            && y >= bounds.y && y <= bounds.y + bounds.h;
     }
 
 private:
+    void placeBounds(float viewportW, float viewportH) @safe @nogc nothrow
+    {
+        const bool clampToViewport = viewportW > 1f && viewportH > 1f;
+        float pw = width;
+        float ph = height;
+        if (clampToViewport)
+        {
+            pw = clampVal(width, activeMinWidth, min(maxWidth, max(activeMinWidth, viewportW - 24)));
+            ph = clampVal(height, activeMinHeight, min(maxHeight, max(activeMinHeight, viewportH - 24)));
+        }
+
+        float px, py;
+        if (cursorAnchored)
+        {
+            px = anchorX;
+            py = anchorY;
+            if (clampToViewport)
+            {
+                if (px + pw > viewportW - 8)
+                    px = max(8.0f, anchorX - pw);
+                if (py + ph > viewportH - 8)
+                    py = max(8.0f, anchorY - ph);
+            }
+        }
+        else
+        {
+            px = openRightOfAnchor ? (anchorX + anchorW + 8) : anchorX;
+            py = openRightOfAnchor ? anchorY : (anchorY + anchorH + 6);
+            if (clampToViewport)
+            {
+                if (px + pw > viewportW - 10)
+                    px = max(10.0f, viewportW - pw - 10);
+                if (py + ph > viewportH - 10)
+                {
+                    const aboveY = anchorY - ph - 6;
+                    py = aboveY >= 10 ? aboveY : max(10.0f, viewportH - ph - 10);
+                }
+            }
+        }
+        bounds = OverlayRect(px, py, pw, ph, true);
+    }
+
     static void shiftSubtree(ref NodeStore store, NodeId id, float dx, float dy) @safe @nogc nothrow
     {
         if (!id.valid)
@@ -563,7 +601,8 @@ struct HoverFlyoutController
                 .width(pw)
                 .height(activeIsGroup ? Length.px(ph) : Length.px(ph))
                 .padding(activeIsGroup ? 6 : 0)
-                .clipContent(true),
+                .clipContent(true)
+                .blockHitTest(),
             SurfaceRole.popover, true, 8f);
         flyoutRoot = shell.id;
 
@@ -699,18 +738,19 @@ struct HoverFlyoutController
             router.dispatch(flyoutBuilder.store, flyoutRoot, ev);
             return true;
         }
-        return false;
+        return true;
     }
 
     bool handleWheel(WheelEvent ev, float wheelStepPx = 108.0f) @safe
     {
-        if (!isVisible() || !bounds.valid || !activeIsGroup)
+        if (!isVisible() || !bounds.valid)
             return false;
         const inside = ev.x >= bounds.x && ev.x <= bounds.x + bounds.w
             && ev.y >= bounds.y && ev.y <= bounds.y + bounds.h;
         if (!inside)
             return false;
-        return wheelScroll(flyoutBuilder.store, ev.x, ev.y, -ev.dy * wheelStepPx);
+        wheelScroll(flyoutBuilder.store, ev.x, ev.y, -ev.dy * wheelStepPx);
+        return true;
     }
 
 private:

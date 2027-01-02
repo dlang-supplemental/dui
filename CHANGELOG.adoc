@@ -2,6 +2,15 @@
 
 See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlang-supplemental Docs Hub Changelog].
 
+== 2027-01-02
+
+=== Overlay menus block hits to layers underneath (0.8.37)
+
+* Dropdowns, popovers, dialogs, and hover flyouts absorb pointer, wheel, and hover hits so empty padding no longer activates the controls painted underneath.
+* Overlay placement is known as soon as a menu opens, including the Help-style dropdown, so the first click cannot fall through before the first paint.
+* Detail: xref:changelog-details/2027-01-02 - overlay menus block hits to layers underneath.adoc[Overlay menus block hits to layers underneath].
+* Synced `VERSION`, `DUI_VERSION`, `dub.sdl`, and `demo/dub.sdl` to `0.8.37`. Depends on `dew` `~>0.1.35`.
+
 == 2027-01-01
 
 === Bundled App Updater feed config
