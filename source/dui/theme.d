@@ -220,6 +220,15 @@ ColorRgba chromaButtonBorder(ColorRgba border, ChromaAccent accent) @safe @nogc 
     return applyChromaToLuma(border, accent.chroma, accent.strength * 0.85f);
 }
 
+/// Outer rim for in-process helper windows. Distinct from `windowBackground`
+/// so a popup still reads as a framed window in both light and dark mode.
+ColorRgba helperWindowFrameColor(const ref ThemeColors c) @safe @nogc pure nothrow
+{
+    if (c.windowBackground.r < 128)
+        return ColorRgba.rgb(62, 62, 72);
+    return ColorRgba.rgb(168, 168, 180);
+}
+
 /// Return a copy of `base` with `accent` chroma applied only to the targeted semantic slots.
 /// Border chroma is stored on `tokens.chroma` and applied to button outlines at paint time,
 /// so shared `controlBorder` / `cardBorder` tokens stay available for untinted app chrome.
@@ -997,6 +1006,15 @@ unittest
     assert(ctrl.current.colors.separator.r <= 36);
     assert(ctrl.current.colors.cardBorder.r <= 36);
     assert(ctrl.current.colors.controlBorder.r < 56);
+    const darkFrame = helperWindowFrameColor(ctrl.current.colors);
+    assert(darkFrame != ctrl.current.colors.windowBackground);
+    assert(darkFrame.r > ctrl.current.colors.windowBackground.r + 30);
+    assert(darkFrame.r == darkFrame.g && darkFrame.g < darkFrame.b);
+    ctrl.setMode(ThemeMode.light, 0f);
+    ctrl.tick(0f);
+    const lightFrame = helperWindowFrameColor(ctrl.current.colors);
+    assert(lightFrame != ctrl.current.colors.windowBackground);
+    assert(lightFrame.r < ctrl.current.colors.windowBackground.r);
 
     ctrl.setMeterStyle(MeterStyle.segmentedRounded);
     assert(ctrl.current.meter == MeterStyle.segmentedRounded);

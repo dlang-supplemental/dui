@@ -1,0 +1,10 @@
+= 2027-01-02
+
+:hide-page:
+:navtree-parent: changelog.adoc
+
+== Helper windows use a themed custom frame
+
+Sub-demo and other in-process helper windows were still created with the standard Windows caption. In dark mode that caption stayed light, and the frame color matched neither the DUI chrome nor the window background.
+
+Those windows now open as popups with a custom title bar, a close control, and a painted dark-grey rim. The rim is lighter than the dark window background and darker than the light window background, so the helper still reads as a framed window. The frame follows the parent theme. The main demo executable, and other windows that live in their own process, keep the OS frame.

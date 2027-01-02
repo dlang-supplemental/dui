@@ -4,6 +4,7 @@ module dui.layout.chrome;
 import dew;
 import dui.anim : AnimationRegistry;
 import dui.controls.button : SoftCloseButton, VectorIconButton;
+import dui.display.text : Label;
 import dui.theme;
 import dui.theme_paint;
 
@@ -114,6 +115,45 @@ Widget StatusBar(Widget left, Widget right) @safe
             .height(StandardStatusBarHeight)
             .alignItems(AlignItems.Center),
         SurfaceRole.toolbar, true);
+}
+
+/// Logical thickness of the painted rim on in-process helper windows.
+enum float HelperWindowFramePx = 3f;
+
+/// Close-only custom chrome for an in-process helper window.
+/// The host creates a popup (no OS caption) and hit-tests the title as a drag region.
+Widget HelperWindowChrome(string title, Widget content, ClickHandler onClose,
+    Widget[] trailing = null) @safe
+{
+    Widget[] right;
+    foreach (k; trailing)
+        right ~= k;
+    right ~= SoftCloseButton(onClose, null, false, 32f, 14f)
+        .margin(0)
+        .cursor(CursorShape.Default)
+        .hitTestRole(HitTestRole.closeButton)
+        .anchorId("helper-window.close");
+
+    auto titleLabel = Label(title, LabelStyle.title3).margin(0).flexGrow(1).windowDragRegion(true);
+    auto header = hintSurface(
+        HStack(titleLabel, HStack(right).spacing(6).alignItems(AlignItems.Center))
+            .spacing(8)
+            .paddingXY(12, 8)
+            .width(Length.percent(100))
+            .height(StandardTopBarHeight)
+            .alignItems(AlignItems.Center)
+            .windowDragRegion(true),
+        SurfaceRole.titleBar, false);
+
+    return hintSurface(
+        VStack(
+            header,
+            content.flexGrow(1).width(Length.percent(100))
+        ).spacing(0)
+            .width(Length.percent(100))
+            .height(Length.percent(100))
+            .alignItems(AlignItems.Stretch),
+        SurfaceRole.window, true);
 }
 
 /// Windows 11-metric native-style window caption buttons (minimize, maximize/restore, close)
@@ -387,4 +427,45 @@ unittest
         }
         assert(capChecked == 2);
     }
+}
+
+unittest
+{
+    import dew.backend.software : SoftwareBackend;
+    import dew.event : hitTestWindowRole;
+    import dew.probe : findNodeByAnchor;
+    import dui.app : DuiApp;
+    import dui.theme : Theme, helperWindowFrameColor;
+
+    bool closed;
+    DuiApp app;
+    app.theme.reset(ThemeMode.dark);
+    app.init((ref UiBuilder ui) @safe {
+        return HelperWindowChrome("History navigation", Label("Body", LabelStyle.body), () @safe {
+            closed = true;
+        });
+    }, new SoftwareBackend(640, 360));
+    app.dew.resize(640, 360);
+    app.frame();
+
+    auto closeBtn = findNodeByAnchor(app.dew.ui.store, app.dew.root, "helper-window.close");
+    assert(closeBtn.valid);
+    const n = app.dew.ui.store[closeBtn];
+    const cx = n.x + n.w * 0.5f;
+    const cy = n.y + n.h * 0.5f;
+    assert(hitTestWindowRole(app.dew.ui.store, app.dew.root, cx, cy) == HitTestRole.client);
+    assert(hitTestWindowRole(app.dew.ui.store, app.dew.root, 40f, cy) == HitTestRole.caption);
+
+    bool sawFrame;
+    const frame = helperWindowFrameColor(Theme.dark().tokens.colors);
+    foreach (ref cmd; app.dew.list.cmds)
+    {
+        if (cmd.op == DrawOp.StrokeRect && cmd.color == frame)
+            sawFrame = true;
+    }
+    assert(sawFrame);
+
+    app.pointerAndFrame(mouseDown(cx, cy));
+    app.pointerAndFrame(mouseUp(cx, cy));
+    assert(closed);
 }

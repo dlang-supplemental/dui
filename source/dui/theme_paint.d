@@ -746,6 +746,11 @@ private void paintSurfaceRole(ref DisplayList list, ref Node n, const ref NodePa
         break;
     case SurfaceRole.window:
         list.fillRect(n.x, n.y, n.w, n.h, c.windowBackground);
+        if (h.border && n.w > 4f && n.h > 4f)
+        {
+            const frame = helperWindowFrameColor(c);
+            list.strokeRect(n.x + 1.5f, n.y + 1.5f, n.w - 3f, n.h - 3f, frame, 3);
+        }
         break;
     case SurfaceRole.card:
         {
@@ -927,7 +932,7 @@ private void paintSurfaceRole(ref DisplayList list, ref Node n, const ref NodePa
                 ColorRgba(0, 0, 0, 64));
         }
         list.fillRoundedRect(n.x, n.y, n.w, n.h, m.radiusSheet, c.cardBackground);
-        list.strokeRect(n.x, n.y, n.w, n.h, c.cardBorder, 1, m.radiusSheet);
+        list.strokeRect(n.x, n.y, n.w, n.h, helperWindowFrameColor(c), 2, m.radiusSheet);
         break;
     case SurfaceRole.switchTrackOff:
         list.fillRoundedRect(n.x, n.y, n.w, n.h, r, c.switchTrackOff);

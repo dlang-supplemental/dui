@@ -12,12 +12,14 @@ version (Windows)
     import dui.controls.button : StyledButton;
     import dui.display.badge : Badge, BadgeVariant;
     import dui.display.text : Label, PageHeader;
+    import dui.layout.chrome : HelperWindowChrome;
     import dui.layout.stack : Card, Col, Row;
     import dui.theme : ButtonVariant, LabelStyle, Theme;
     import dui.theme_paint : SurfaceRole, hintSurface;
     import dui.window.backdrop : backdropMaterialDescription, backdropMaterialLabel,
         detectHostBackdropCapabilities, isTranslucentBackdrop, resolveBackdropTokens, resolveEffectiveBackdrop;
-    import dui.window.frame_chrome : applyWindowBackdrop;
+    import dui.window.frame_chrome : HelperWindowPopupStyle, applyWindowBackdrop,
+        hitTestHelperWindow, syncHelperWindowFrame;
     import dui.window.win32_host_backend : DuiWin32DibBackend, setDuiWin32MeasureScale;
     import dui.window.parent_theme : registerParentThemeFollower, unregisterParentThemeFollower;
     import dui.window.win32_startup : prepareDuiWin32Host;
@@ -56,6 +58,20 @@ version (Windows)
                 auto st = *stPtr;
                 switch (msg)
                 {
+                case WM_NCCALCSIZE:
+                    if (wp != 0)
+                        return 0;
+                    break;
+                case WM_NCHITTEST:
+                    {
+                        POINT pt = POINT(cast(short)(lp & 0xFFFF), cast(short)((lp >> 16) & 0xFFFF));
+                        POINT client = pt;
+                        ScreenToClient(hwnd, &client);
+                        const s = st.dpiScale > 0f ? st.dpiScale : 1f;
+                        const role = hitTestWindowRole(st.app.dew.ui.store, st.app.dew.root,
+                            client.x / s, client.y / s);
+                        return hitTestHelperWindow(hwnd, pt.x, pt.y, s, role == HitTestRole.caption);
+                    }
                 case WM_SIZE:
                     if (wp != SIZE_MINIMIZED)
                     {
@@ -76,17 +92,30 @@ version (Windows)
                     return 0;
                 case WM_ACTIVATE:
                     if (wp != 0)
+                    {
                         applyWindowBackdrop(hwnd, cast(int) st.effective, st.mode, st.app.theme.targetTokens().colors);
+                        syncHelperWindowFrame(cast(void*) hwnd, st.app.theme);
+                    }
                     break;
                 case WM_PAINT:
                     {
                         PAINTSTRUCT ps;
                         HDC hdc = BeginPaint(hwnd, &ps);
+                        syncHelperWindowFrame(cast(void*) hwnd, st.app.theme);
+                        st.backend.clearColor = st.app.theme.current.colors.windowBackground;
                         st.backend.target = hdc;
                         setDuiWin32MeasureScale(st.dpiScale);
                         st.app.frame(0f);
                         st.backend.target = null;
                         EndPaint(hwnd, &ps);
+                        return 0;
+                    }
+                case WM_MOUSEMOVE:
+                    {
+                        const float x = cast(float) cast(short)(lp & 0xFFFF) / st.dpiScale;
+                        const float y = cast(float) cast(short)((lp >> 16) & 0xFFFF) / st.dpiScale;
+                        st.app.pointer(mouseMove(x, y));
+                        InvalidateRect(hwnd, null, FALSE);
                         return 0;
                     }
                 case WM_ERASEBKGND:
@@ -150,7 +179,7 @@ version (Windows)
             0,
             clsName.ptr,
             toUTF16z(title),
-            WS_OVERLAPPEDWINDOW,
+            HelperWindowPopupStyle,
             CW_USEDEFAULT, CW_USEDEFAULT, 540, 380,
             cast(HWND) ownerHwnd, null, hInst, null);
         if (hwnd is null)
@@ -210,7 +239,9 @@ version (Windows)
                     )
                 )
             ).spacing(12).padding(20).width(Length.percent(100)).height(Length.percent(100)).alignItems(AlignItems.Stretch);
-            return hintSurface(c, SurfaceRole.window);
+            return HelperWindowChrome("Backdrop preview", hintSurface(c, SurfaceRole.window), () @trusted {
+                PostMessageW(st.hwnd, WM_CLOSE, 0, 0);
+            });
         }, st.backend);
 
         RECT rc;
@@ -222,6 +253,7 @@ version (Windows)
         if (st.followParent)
             registerParentThemeFollower(cast(void*) hwnd);
         applyWindowBackdrop(hwnd, cast(int) eff, mode, mode == ThemeMode.dark ? darkBase.colors : lightBase.colors);
+        syncHelperWindowFrame(cast(void*) hwnd, st.app.theme);
         ShowWindow(hwnd, SW_SHOWNORMAL);
         UpdateWindow(hwnd);
         return cast(void*) hwnd;

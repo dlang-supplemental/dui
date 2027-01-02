@@ -15,7 +15,7 @@ version (Windows)
     import dui.window.parent_theme : registerParentThemeFollower, unregisterParentThemeFollower;
     import dui.window.attention_child : beginAttentionChild, endAttentionChild, noteAttentionChildActivate;
     import dui.window.font_defaults : loadDuiDefaultFonts, resolveDuiDefaultFontFamily;
-    import dui.window.frame_chrome : syncNativeWindowFrame;
+    import dui.window.frame_chrome : syncHelperWindowFrame;
     import dui.window.frame_pacer : Win32FramePacer, WM_APP_FRAME_TICK;
     import dui.window.win32_startup : applyDuiRasterPolicy, duiGdiFontQuality, prepareDuiWin32Host;
     import std.algorithm : max, min;
@@ -405,7 +405,7 @@ version (Windows)
                 DWORD pref = DWMWCP_ROUND_;
                 gDwmSetAttr(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE_, &pref, DWORD.sizeof);
             }
-            syncNativeWindowFrame(cast(void*) hwnd, app.theme);
+            syncHelperWindowFrame(cast(void*) hwnd, app.theme);
         }
 
         bool open(HWND parent) @trusted
@@ -555,6 +555,7 @@ version (Windows)
                     PAINTSTRUCT ps;
                     auto dc = BeginPaint(hwnd, &ps);
                     scope (exit) EndPaint(hwnd, &ps);
+                    syncHelperWindowFrame(cast(void*) hwnd, app.theme);
                     gdi.clearColor = app.theme.current.colors.windowBackground;
                     gdi.target = dc;
                     app.frame(0);

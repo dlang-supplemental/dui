@@ -10,6 +10,9 @@ uint colorRefBgr(ColorRgba c) @safe @nogc pure nothrow
     return cast(uint) c.r | (cast(uint) c.g << 8) | (cast(uint) c.b << 16);
 }
 
+/// Win32 style for an in-process helper window: popup, resizable, no OS caption.
+enum uint HelperWindowPopupStyle = 0x8000_0000 | 0x0004_0000 | 0x0008_0000 | 0x0200_0000;
+
 /// Title bar integration mode for DUI desktop windows.
 /// On Windows 10/11, `extendedSeamless` extends client rendering to `y = 0` via
 /// `WM_NCCALCSIZE` + `DwmExtendFrameIntoClientArea(0,0,1,0)` so top gradients, tall
@@ -226,6 +229,40 @@ bool syncNativeWindowFrame(void* nativeWindowHandle, const ref ThemeController t
     return syncNativeWindowFrame(nativeWindowHandle, theme.mode, colors);
 }
 
+/// Sync an in-process helper window: dark-mode DWM attributes and a dark-grey
+/// border distinct from the window background. The host paints its own caption.
+bool syncHelperWindowFrame(void* nativeWindowHandle, ThemeMode mode, const ref ThemeColors colors) @trusted nothrow
+{
+    import dui.theme : helperWindowFrameColor;
+    if (!syncNativeWindowFrame(nativeWindowHandle, mode, colors))
+        return false;
+
+    version (Windows)
+    {
+        ensureDwm();
+        if (gDwmSetAttr is null)
+            return false;
+        HWND hwnd = cast(HWND) nativeWindowHandle;
+        enum DWORD DWMWA_BORDER_COLOR = 34;
+        DWORD border = colorRefBgr(helperWindowFrameColor(colors));
+        gDwmSetAttr(hwnd, DWMWA_BORDER_COLOR, &border, DWORD.sizeof);
+        SetWindowPos(hwnd, null, 0, 0, 0, 0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+        return true;
+    }
+    else
+    {
+        return true;
+    }
+}
+
+/// Convenience overload for helper windows.
+bool syncHelperWindowFrame(void* nativeWindowHandle, const ref ThemeController theme) @trusted nothrow
+{
+    const colors = resolvedFrameColors(theme);
+    return syncHelperWindowFrame(nativeWindowHandle, theme.mode, colors);
+}
+
 unittest
 {
     import dui.theme : Theme;
@@ -254,6 +291,9 @@ unittest
     assert(resolvedFrameColors(ctrl).windowBackground == Theme.light().tokens.colors.windowBackground);
     assert(resolvedFrameColors(ctrl).windowBackground.r > 200);
     assert(resolvedFrameColors(ctrl).label == Theme.light().tokens.colors.label);
+    ThemeController helperCtrl;
+    helperCtrl.reset(ThemeMode.dark);
+    assert(!syncHelperWindowFrame(null, helperCtrl));
 }
 
 /// Extend DWM's 1px top frame glass border into the client area so a seamless custom
@@ -362,6 +402,33 @@ version (Windows)
             return HTCLOSE;
         }
         if (ly >= 0f && ly < barHeightLogical && !isOverInteractiveControl)
+            return HTCAPTION;
+        return HTCLIENT;
+    }
+
+    /// Hit-test a popup helper window: resize edges, then caption drag, else client.
+    LRESULT hitTestHelperWindow(HWND hwnd, int screenX, int screenY, float scale,
+        bool overCaption, float resizeBorderPx = 6f) @trusted nothrow
+    {
+        RECT wr;
+        GetWindowRect(hwnd, &wr);
+        const int bw = cast(int)(resizeBorderPx * (scale > 0f ? scale : 1f) + 0.5f);
+        if (!IsZoomed(hwnd))
+        {
+            const bool onL = screenX < wr.left + bw;
+            const bool onR = screenX >= wr.right - bw;
+            const bool onT = screenY < wr.top + bw;
+            const bool onB = screenY >= wr.bottom - bw;
+            if (onT && onL) return HTTOPLEFT;
+            if (onT && onR) return HTTOPRIGHT;
+            if (onB && onL) return HTBOTTOMLEFT;
+            if (onB && onR) return HTBOTTOMRIGHT;
+            if (onT) return HTTOP;
+            if (onB) return HTBOTTOM;
+            if (onL) return HTLEFT;
+            if (onR) return HTRIGHT;
+        }
+        if (overCaption)
             return HTCAPTION;
         return HTCLIENT;
     }

@@ -165,7 +165,8 @@ version (Windows)
     import dui.app : DuiApp;
     import dui.theme : ThemeMode, ThemeTokens, tryGetActiveTheme;
     import dui.window.parent_theme : registerParentThemeFollower, unregisterParentThemeFollower;
-    import dui.window.frame_chrome : syncNativeWindowFrame;
+    import dui.layout.chrome : HelperWindowChrome;
+    import dui.window.frame_chrome : HelperWindowPopupStyle, hitTestHelperWindow, syncHelperWindowFrame;
     import dui.window.frame_pacer : Win32FramePacer, WM_APP_FRAME_TICK;
     import dui.window.win32_host_backend : DuiWin32DibBackend, initDuiWin32Measure, setDuiWin32MeasureScale;
     import dui.window.win32_startup : prepareDuiWin32Host;
@@ -221,7 +222,7 @@ version (Windows)
                 0,
                 clsName.ptr,
                 (title.length ? title : "Settings").toUTF16z,
-                WS_OVERLAPPEDWINDOW | WS_CLIPCHILDREN,
+                HelperWindowPopupStyle,
                 CW_USEDEFAULT, CW_USEDEFAULT, logicalW, logicalH,
                 owner, null, hInst, null);
             if (hwnd is null)
@@ -256,9 +257,14 @@ version (Windows)
                     app.theme.reset(explicitDark ? ThemeMode.dark : ThemeMode.light);
             }
 
+            auto host = this;
             app.init((ref UiBuilder ui) @safe {
                 const vw = app.dew.width > 0 ? app.dew.width : cast(float) logicalW;
-                return buildContent !is null ? buildContent(ui, vw) : Container();
+                auto body = buildContent !is null ? buildContent(ui, vw) : Container();
+                return HelperWindowChrome(title.length ? title : "Settings", body, () @trusted {
+                    if (host.hwnd !is null)
+                        PostMessageW(host.hwnd, WM_CLOSE, 0, 0);
+                });
             }, backend);
             if (!hasExplicitTheme)
                 registerParentThemeFollower(cast(void*) hwnd);
@@ -267,7 +273,7 @@ version (Windows)
             app.dew.syncFromFramebuffer(max(1, cr.right - cr.left), max(1, cr.bottom - cr.top),
                 ScaleFactor.uniform(scale));
             app.dew.backend = backend;
-            syncNativeWindowFrame(cast(void*) hwnd, app.theme);
+            syncHelperWindowFrame(cast(void*) hwnd, app.theme);
             pacer.attach(cast(void*) hwnd);
             ShowWindow(hwnd, SW_SHOWNORMAL);
             UpdateWindow(hwnd);
@@ -293,6 +299,20 @@ version (Windows)
         {
             switch (msg)
             {
+            case WM_NCCALCSIZE:
+                if (wp != 0)
+                    return 0;
+                break;
+            case WM_NCHITTEST:
+                {
+                    POINT pt = POINT(cast(short)(lp & 0xFFFF), cast(short)((lp >> 16) & 0xFFFF));
+                    POINT client = pt;
+                    ScreenToClient(hwnd, &client);
+                    const s = scale > 0f ? scale : 1f;
+                    const role = hitTestWindowRole(app.dew.ui.store, app.dew.root,
+                        client.x / s, client.y / s);
+                    return hitTestHelperWindow(hwnd, pt.x, pt.y, s, role == HitTestRole.caption);
+                }
             case WM_ERASEBKGND:
                 return 1;
             case WM_PAINT:
@@ -300,6 +320,7 @@ version (Windows)
                     PAINTSTRUCT ps;
                     auto dc = BeginPaint(hwnd, &ps);
                     scope (exit) EndPaint(hwnd, &ps);
+                    syncHelperWindowFrame(cast(void*) hwnd, app.theme);
                     backend.clearColor = app.theme.current.colors.windowBackground;
                     backend.target = dc;
                     app.frame(0);

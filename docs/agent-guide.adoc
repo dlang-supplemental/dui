@@ -37,6 +37,8 @@ A CLI that a person can start from a file manager wraps `main` with `dui.window.
 
 `import dui.whats_new` for `WhatsNewCards` in Settings, and `import dui.window.whats_new_window` for `showWhatsNewWindow`. The launch popup is edgeless and close-only. Card clicks open that highlight in the full release notes; nested **Open this setting** buttons keep their own hit target. The parent dims while What's new is focused. Clicking the parent clears that dim. Do not paint an extra frame around the parent contents.
 
+In-process helper windows use `HelperWindowChrome` and `syncHelperWindowFrame`. They have no OS caption. The painted rim uses `helperWindowFrameColor`, which stays distinct from `windowBackground` in both themes. A separate executable may keep the standard OS frame.
+
 == Confirmation and message windows
 
 `import dui.window.confirm_window` for `showConfirmWindow` and `showMessageWindow`. These are blocking DUI windows that follow the parent app theme. Use them in place of native `MessageBox`. File and folder pickers stay on the OS common item dialog.

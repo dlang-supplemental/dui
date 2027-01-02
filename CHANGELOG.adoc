@@ -4,6 +4,11 @@ See also the link:https://dlang-supplemental.github.io/docs/home/changelog/[dlan
 
 == 2027-01-02
 
+=== Helper windows use a themed custom frame
+
+* In-process helper windows no longer use the standard OS caption. History navigation, backdrop previews, detached Settings, What's new, and confirm dialogs draw a dark-grey rim that stays distinct from the window background and follows dark mode.
+* Detail: xref:changelog-details/2027-01-02 - helper windows use a themed custom frame.adoc[Helper windows use a themed custom frame].
+
 === Modal close uses a circled icon
 
 * `Dialog` close is `DialogCloseButton`: a Lucide X inside a filled circle. The old control was a text `"X"` on `IconButton`.
